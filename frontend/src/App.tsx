@@ -1,11 +1,16 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { apiGet } from "./api/client";
+import { ApiError, apiGet } from "./api/client";
 import { TabBar } from "./components/TabBar";
 
-export const queryClient = new QueryClient({
-  defaultOptions: { queries: { refetchOnWindowFocus: true } },
-});
+/** Never retry a 401 (the client already redirected to login); cap other retries at 2. */
+export const shouldRetry = (count: number, err: unknown) =>
+  !(err instanceof ApiError && err.status === 401) && count < 2;
+
+export const makeQueryClient = () =>
+  new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: shouldRetry } } });
+
+export const queryClient = makeQueryClient();
 
 const Placeholder = ({ text }: { text: string }) => (
   <div className="screen">
@@ -15,7 +20,18 @@ const Placeholder = ({ text }: { text: string }) => (
 
 export function AppRoutes() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me"), retry: false });
-  if (!me.data) return <div className="splash">{me.isError ? "" : "Loading…"}</div>;
+  if (me.isError) {
+    return (
+      <div className="splash">
+        <div style={{ textAlign: "center" }}>
+          <h2>Can't reach the Mac</h2>
+          <p>{me.error instanceof Error ? me.error.message : "Unknown error"}</p>
+          <button onClick={() => me.refetch()}>Retry</button>
+        </div>
+      </div>
+    );
+  }
+  if (!me.data) return <div className="splash">Loading…</div>;
   return (
     <div className="shell">
       <Routes>

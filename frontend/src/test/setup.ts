@@ -11,10 +11,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type Route = unknown | number | [number, unknown];
+/** A route value is a JSON body, a bare status number (empty body), or `[status, body]` where status is 100-599. */
+type Route = unknown;
 export type Call = [string, string] | [string, string, unknown];
 
-/** Keys: "/path?query" (GET) or "METHOD /path". Values: JSON body, status number, or [status, body]. */
+const isStatusPair = (v: unknown): v is [number, unknown] =>
+  Array.isArray(v) && v.length === 2 && typeof v[0] === "number" && v[0] >= 100 && v[0] <= 599;
+
+/** Keys: "/path?query" (GET) or "METHOD /path". Unmatched requests (including a non-GET to a GET-only key) return 404. */
 export function mockFetch(routes: Record<string, Route>): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -24,16 +28,16 @@ export function mockFetch(routes: Record<string, Route>): Call[] {
       const path = String(input);
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push(body === undefined ? [method, path] : [method, path, body]);
-      const hit = method === "GET" ? (routes[path] ?? routes[`GET ${path}`]) : routes[`${method} ${path}`];
-      const found = path in routes || `${method} ${path}` in routes;
-      if (!found) return new Response("{}", { status: 404 });
+      const key = method === "GET" && path in routes ? path : `${method} ${path}`;
+      if (!(key in routes)) return new Response("{}", { status: 404 });
+      const hit = routes[key];
       let status = 200;
       let payload: unknown = hit;
       if (typeof hit === "number") {
         status = hit;
         payload = undefined;
-      } else if (Array.isArray(hit) && hit.length === 2 && typeof hit[0] === "number") {
-        [status, payload] = hit as [number, unknown];
+      } else if (isStatusPair(hit)) {
+        [status, payload] = hit;
       }
       return new Response(payload === undefined ? null : JSON.stringify(payload), {
         status,
