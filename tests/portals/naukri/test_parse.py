@@ -97,3 +97,42 @@ def test_detail_malformed_fields_ignored(detail, expected):
     d = parse_job_detail({"jobDetails": detail})
     assert d == expected
     assert external_kind(d.external_url) is None
+
+
+def test_parse_live_fixture():
+    postings, skipped = parse_search_response(load("live_search.json"))
+    assert len(postings) > 0 and skipped <= 2
+    assert all(p.title and p.company and p.url.startswith("https://") and p.posted_at for p in postings)
+    assert all(p.job_type in ("full-time", "contract") for p in postings)
+    assert any(p.exp_min is not None for p in postings)
+    assert any(p.work_mode == "hybrid" for p in postings)
+
+
+def _live_item(**kw):
+    base = {"jobId": "1", "title": "Data Scientist", "companyName": "Acme", "jdURL": "/job-listings-x-1",
+            "createdDate": 1796207679943, "placeholders": []}
+    base.update(kw)
+    return {"jobDetails": [base]}
+
+
+def test_job_type_contract_whole_words_only():
+    def jt(**kw):
+        return parse_search_response(_live_item(**kw))[0][0].job_type
+
+    assert jt(title="Data Scientist (Contract)") == "contract"
+    assert jt(jobDescription="6 month C2H role") == "contract"
+    assert jt(jobDescription="Contractual position") == "contract"
+    assert jt(jobDescription="subcontracting and contracts") == "full-time"
+    assert jt() == "full-time"
+
+
+def test_relative_url_without_leading_slash():
+    p = parse_search_response(_live_item(jdURL="job-listings-x-1"))[0][0]
+    assert p.url == "https://www.naukri.com/job-listings-x-1"
+    p = parse_search_response(_live_item(jdURL="/job-listings-x-1"))[0][0]
+    assert p.url == "https://www.naukri.com/job-listings-x-1"
+
+
+def test_experience_falls_back_to_numeric_fields():
+    p = parse_search_response(_live_item(minimumExperience="3", maximumExperience="5"))[0][0]
+    assert (p.exp_min, p.exp_max) == (3, 5)

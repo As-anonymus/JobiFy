@@ -1,0 +1,583 @@
+{
+ "noOfJobs": 1366,
+ "clusters": {
+  "wfhType": [
+   {
+    "id": "0",
+    "count": 1076,
+    "label": "Work from office"
+   },
+   {
+    "id": "3",
+    "count": 272,
+    "label": "Hybrid"
+   },
+   {
+    "id": "2",
+    "count": 18,
+    "label": "Remote"
+   }
+  ],
+  "business_size": [
+   {
+    "id": "213",
+    "count": 464,
+    "label": "Foreign MNC"
+   },
+   {
+    "id": "211",
+    "count": 204,
+    "label": "Corporate"
+   },
+   {
+    "id": "217",
+    "count": 149,
+    "label": "Indian MNC"
+   },
+   {
+    "id": "62",
+    "count": 41,
+    "label": "Startup"
+   },
+   {
+    "id": "63",
+    "count": 1,
+    "label": "Others"
+   }
+  ],
+  "employement": [
+   {
+    "id": "1",
+    "count": 1161,
+    "label": "Company Jobs"
+   },
+   {
+    "id": "2",
+    "count": 205,
+    "label": "Consultant Jobs"
+   }
+  ]
+ },
+ "jobDetails": [
+  {
+   "title": "Data Scientist - Lead",
+   "jobId": "021226025498",
+   "companyName": "FedEx",
+   "tagsAndSkills": "Churn,Data Science,EDA,Leadership,SQL,Vertex,Science,Customer Analytics",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "8-13 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru, Mumbai (All Areas)"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-lead-fedex-pune-bengaluru-mumbai-all-areas-8-to-13-years-021226025498",
+   "jobDescription": "Preferred Qualifications-. Bachelors or Masters degree in computer science,Statistics,Mathematics,Data Science,Engineering,or a related quantitative discipline<br><br>Advanced degree preferred.  . <br><br>Minimum 8+ years of progressive experience in Data Science,with a strong track record of developing and deploying machine learning solutions that drive measurable business outcomes.  . .",
+   "createdDate": 1796207679943,
+   "minimumExperience": "8",
+   "maximumExperience": "13",
+   "experienceText": "Senior level"
+  },
+  {
+   "title": "Data Scientist",
+   "jobId": "041226502329",
+   "companyName": "CCR Technologies",
+   "tagsAndSkills": "Data mining,Time,Ml,Analysis,Regression,Arima,Time series,Statistics",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "2-3 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-ccr-technologies-pvt-ltd-pune-2-to-3-years-041226502329",
+   "jobDescription": "<div>Seeking a qualified professional (2-3 years) with a strong academic background (MSc./PhD in Statistics) to apply data mining, statistical analysis, and build prediction systems.`, groups : [ { label : `Required expertise`,items:[`Regression techniques`,`Decision Trees`,`ARIMA/GARCH`,`Time Series Analysis`,`Factor Analysis`,`Principal Component Analysis` ] }, { label : `Preferred`, items : [ `Prior AI/ML system building experience with financial datasets`]</div>\n\n Disclaimer: This job posting and Location has been aggregated from external source. Role details, content, and availability are subject to change. Applicants are advised to confirm the latest information directly on the company website before applying.",
+   "createdDate": 1796382775000,
+   "minimumExperience": "2",
+   "maximumExperience": "3",
+   "experienceText": "Associate level"
+  },
+  {
+   "title": "Data Scientist",
+   "jobId": "021226018094",
+   "companyName": "Tech Mahindra",
+   "tagsAndSkills": "Machine learning,SQL,AWS,Science,Healthcare,Languages,Healthcare Domain,DNS",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "5-10 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Hybrid - Pune, Hyderabad, Noida"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-tech-mahindra-noida-hyderabad-pune-5-to-10-years-021226018094",
+   "jobDescription": "<p>  </p><p><strong>Job Summary</strong><br /> We are seeking a Senior Data Scientist to build, deploy, and operate production-grade machine learning solutions. The role needs strong Python and ML engineering depth, hands-on AWS SageMaker experience, and domain understanding of pharmaceutical and healthcare data. We want candidates who have taken models into production and run them there, not only experimented with them.<br /> ________________________________________<br /> Key Responsibilities<br /> \u2022 Design, develop, and deploy ML models for pharmaceutical and healthcare use cases, including clinical analytics.<br /> \u2022 Build and operationalize models on AWS SageMaker, covering training, tuning, deployment, and monitoring.<br /> \u2022 Apply NLP techniques to clinical and unstructured healthcare text.<br /> \u2022 Implement MLOps practices: CI/CD for models, versioning, automated retraining, drift monitoring, and model governance.<br /> \u2022 Partner with data engineering, clinical, and business teams to turn problem statements into measurable ML solutions.<br /> \u2022 Evaluate model performance with appropriate metrics, including accuracy, bias, and drift.<br /> \u2022 Ensure compliance with data privacy, security, and responsible AI standards in a regulated environment.<br /> \u2022 Document models, experiments, and architecture, and present results to technical and business stakeholders.<br /> ________________________________________<br /> Must-Have Skills<br /> \u2022 8+ years of experience in Data Science and Machine Learning.<br /> \u2022 Strong Python programming skills (pandas, scikit-learn, and PyTorch or TensorFlow).<br /> \u2022 Hands-on model development and deployment, not limited to prototyping.<br /> \u2022 Production MLOps experience: model deployment, monitoring, CI/CD, and lifecycle management.<br /> \u2022 Hands-on experience with AWS SageMaker.<br /> \u2022 Strong SQL and data-handling skills.<br /> \u2022 Pharmaceutical or healthcare domain experience, especially clinical analytics.<br /> \u2022 NLP experience on healthcare or clinical text.<br /> ________________________________________<br /> Preferred Skills<br /> \u2022 Experience with clinical trial, real-world evidence (RWE), or life sciences datasets.<br /> \u2022 Familiarity with regulated-environment practices such as GxP and HIPAA.<br /> \u2022 Experience with containerization and orchestration tools such as Docker, Kubernetes, and Airflow.<br /> \u2022 Exposure to additional AWS services such as S3, Lambda, Glue, and Step Functions.</p>",
+   "createdDate": 1796195376532,
+   "minimumExperience": "5",
+   "maximumExperience": "10",
+   "experienceText": "Mid level"
+  },
+  {
+   "title": "Data Scientist",
+   "jobId": "011226030141",
+   "companyName": "Chaayos",
+   "tagsAndSkills": "SQL,Data,Python,Pandas",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "2-5 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "11-14 Lacs PA"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru, Mumbai"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-chaayos-mumbai-pune-bengaluru-2-to-5-years-011226030141",
+   "jobDescription": "IITs and NITs are highly preferred <br><br>Requirements . 3+ years of experience in Data Science / Data Analytics<br><br>Experience with loyalty programs or consumer-facing businesses is preferred<br><br>Experience: 3+ Years<br><br>Experience in customer segmentation and cohort analysis<br><br> Good to Have . <br><br>Experience in FMCG,QSR or retail",
+   "createdDate": 1796129125261,
+   "minimumExperience": "2",
+   "maximumExperience": "5",
+   "experienceText": "Associate level"
+  },
+  {
+   "title": "Senior Data Scientist",
+   "jobId": "041226500588",
+   "companyName": "Fractal Analytics",
+   "tagsAndSkills": "Machine,Kernel,Finance,Science,Compliance,Artificial Intelligence,Features,KYC",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "8-12 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune"
+    }
+   ],
+   "jdURL": "/job-listings-senior-data-scientist-fractal-analytics-ltd-pune-8-to-12-years-041226500588",
+   "jobDescription": "8-12 years of experience in Data Science,AI,and Machine Learning.  . Strong experience delivering Financial Crime,AML,KYC,Fraud,or Risk Analytics solutions.  . Hands-on expertise in Agentic AI,LLMs,and Generative AI solution development.  <br><br>Required Skills Experience <br><br>Preferred Qualifications <br><br>Experience with AWS,especially Amazon Bedrock,Bedrock Agents,Guardrails,and Eva",
+   "createdDate": 1796379757000,
+   "minimumExperience": "8",
+   "maximumExperience": "12",
+   "experienceText": "Senior level"
+  },
+  {
+   "title": "Lead Data Scientist- Gen AI-Pharma Domain",
+   "jobId": "221025022765",
+   "companyName": "Fractal Analytics",
+   "tagsAndSkills": "Data Science,Processing,Artificial Intelligence,Languages,DNS,Networking,Data,Python",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "10-16 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru, Delhi / NCR"
+    }
+   ],
+   "jdURL": "/job-listings-lead-data-scientist-gen-ai-pharma-domain-fractal-analytics-pune-bengaluru-delhi-ncr-10-to-16-years-221025022765",
+   "jobDescription": "<p> </p><p>Fractal is a strategic AI partner to Fortune 500 companies with a vision to power every human decision in the enterprise. Fractal is building a world where individual choices, freedom, and diversity are the greatest assets. An ecosystem where human imagination is at the heart of every decision. Where no possibility is written off, only challenged to get better. We believe that a true Fractalite is the one who empowers imagination with intelligence. Fractal has been featured as a Great Place to Work by The Economic Times in partnership with the Great Place to Work Institute and recognized as a Cool Vendor\u2019 and a \u2018Vendor to Watch\u2019 by Gartner.</p><p> </p><p> You will lead end-to-end AI product development from data ingestion and model building to deployment, monitoring, and continual improvement\u2014bringing deep expertise in text processing (NLU, SLU), RAG pipelines, and LLMs. You will also compare different models and select the most suitable ones for each solution, ensuring optimal performance and scalability.</p><br /><p>What You\u2019ll Do (Responsibilities)</p><br /><p>Design & Build AI Solutions</p><ul><li>Develop AI-driven solutions tailored to healthcare business challenges.</li><li>Compare and evaluate multiple models and architectures to select the best fit for each use case.</li><li>Quantize and optimize GenAI/LLM models for performance, cost, and accuracy.</li><li>Implement Agentic AI frameworks to build autonomous, multi-step workflows for healthcare applications.</li><li>Lead large, complex proof-of-concepts spanning on-premises and cloud environments for healthcare use cases.</li></ul><br /><p>End-to-End Product Development</p><ul><li>Own the full lifecycle: data ingestion & transformation, feature engineering, analysis & modeling, deployment, testing, performance monitoring, observability, and documentation.</li><li>Build robust RAG pipelines with vector databases for high-recall retrieval and LLM-driven generation.</li><li>Establish, document, and evangelize best practices for machine learning, deep learning, and GenAI development.</li></ul><br /><p>LLM Excellence</p><ul><li>Design, implement, and optimize prompts (including In-Context Learning) to improve reliability and task fidelity.</li><li>Integrate Langfuse and LangSmith for LLM observability, tracing, evaluation, and continuous improvement of model behavior in production.</li></ul><br /><p>Technical Leadership</p><ul><li>Prioritize and drive technology workstreams for ML, NLP, and GenAI products.</li><li>Mentor and train scientists/engineers on complex AI/ML topics and code quality standards.</li><li>Collaborate with cross-functional stakeholders to translate healthcare business needs into measurable AI outcomes.</li></ul><br /><p>Operational Excellence</p><ul><li>Implement monitoring, testing, and maintenance practices to keep models robust, fair, and compliant.</li><li>Manage the lifecycle and governance for a suite of NLP/ML models supporting multiple products.</li></ul><br /><p>What You\u2019ll Bring (Qualifications)</p><ul><li>7+ years applying computational algorithms and statistical methods to structured and unstructured data.</li><li>3+ years with AI Cloud services (e.g., Azure ML, Databricks, Azure OpenAI), or equivalent on GCP/AWS.</li><li>1+ year hands-on with LLMs, RAG (Retrieval-Augmented Generation), and Agentic AI frameworks.</li><li>Significant experience deploying scalable solutions end-to-end\u2014from problem definition to successful product launch.</li><li>Practical experience in model performance tuning (latency, throughput, accuracy) including quantization and optimization.</li><li>Strong Python development; expertise in machine learning and deep learning with TensorFlow or PyTorch (including distributed training).</li><li>Deep subject-matter expertise in text processing, NLU, and SLU.</li><li>Proven ability to design effective prompts and optimize them for task performance; experience applying ICL.</li><li>Data engineering fundamentals: ingestion, transformation, and management.</li><li>Mandatory: Hands-on experience with Agentic AI frameworks such as Microsoft AutoGen, LangChain, LangGraph, and Semantic Kernel.</li><li>Excellent communication, writing, and presentation skills.</li><li>Ability to decompose complex problems into clear, implementable solutions and lead cross-functional delivery.</li></ul><br /><p>Tools & Technologies</p><ul><li>Programming & DL: Python, TensorFlow, PyTorch, Hugging Face Transformers</li><li>LLM Observability & Evaluation: Langfuse, LangSmith</li><li>LLM & Orchestration: Azure OpenAI, LangChain, LangGraph, Semantic Kernel, Microsoft AutoGen</li><li>RAG & Vector DBs: Azure AI Search, FAISS, Pinecone, Weaviate</li><li>Cloud & Data: Azure ML, Databricks, Azure AI Foundry, Azure Data Factory (plus equivalents on GCP/AWS)</li><li>Infra & Ops: Docker, Kubernetes, CI/CD, Terraform (preferred)</li><li>Agentic AI frameworks: ADK, Autogen, LangChain, LangGraph</li></ul>",
+   "createdDate": 1796191869847,
+   "minimumExperience": "10",
+   "maximumExperience": "16",
+   "experienceText": "Senior level"
+  },
+  {
+   "title": "Data Scientist",
+   "jobId": "030926024524",
+   "companyName": "VOIS",
+   "tagsAndSkills": "Predictive modeling,Machine learning,Machine,Ml,Pyspark,Intelligence,Deep Learning,Predictive",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "5-10 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-vois-pune-bengaluru-5-to-10-years-030926024524",
+   "jobDescription": "Location: Pune (preferred) or Bangalore<br><br>Demonstrated experience in building predictive machine learning models on cloud-based big data platforms,with multiple models successfully delivered into business environments<br><br>Experience working with large-scale datasets exceeding millions of records in cloud-based environments<br><br>Experience using version control tools such as Git",
+   "createdDate": 1796210533305,
+   "minimumExperience": "5",
+   "maximumExperience": "10",
+   "experienceText": "Mid level"
+  },
+  {
+   "title": "Data Scientist",
+   "jobId": "041226011455",
+   "companyName": "Nice Software Solutions",
+   "tagsAndSkills": "Computer,Natural language processing,Modeling,Vision,Forecasting,SQL,Time,Tensorflow",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "4-7 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "15-27.5 Lacs PA"
+    },
+    {
+     "type": "location",
+     "label": "Pune(Kharadi +1), Nagpur"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-nice-software-solutions-nagpur-pune-4-to-7-years-041226011455",
+   "jobDescription": "<p>Job Description  Data Scientist</p><p><strong>To Apply:</strong> Send your updated CV to <strong>hr@example.com</strong></p><br /><p><strong>Please mention the following details in your application:</strong></p><ul><li>Total Experience:</li><li>Relevant Experience:</li><li>Current CTC:</li><li>Expected CTC:</li><li>Notice Period (NP):</li></ul><br /><p><strong>Experience:</strong> 4-7 Years<br /><strong>Location:</strong> Pune / Nagpur<br /><strong>Work Mode:</strong> Work from Office</p><br /><p><strong>Job Summary</strong></p><p>We are looking for an experienced Data Scientist with strong foundations in Classical Machine Learning, Statistics, and Predictive Modelling. The ideal candidate should have hands-on experience in developing, implementing, evaluating, and optimizing machine learning models to solve complex business problems and support data-driven decision-making.</p><br /><p>The candidate should possess strong expertise in traditional ML algorithms, statistical modelling, feature engineering, model evaluation, and predictive analytics. Experience in Deep Learning is highly preferred. Exposure to Generative AI (GenAI), Large Language Models (LLMs), Retrieval-Augmented Generation (RAG), and Agentic AI workflows will be an added advantage.</p><br /><p><strong>Key Responsibilities</strong></p><ul><li>Develop, train, evaluate, and optimize machine learning models to address business problems.</li><li>Work with large and complex datasets to identify patterns, trends, and actionable business insights.</li><li>Perform Exploratory Data Analysis (EDA), feature engineering, model selection, training, validation, and performance evaluation.</li><li>Apply statistical techniques such as probability, hypothesis testing, statistical inference, and regression analysis.</li><li>Build predictive models for use cases such as forecasting, churn prediction, propensity modelling, recommendation systems, and customer segmentation.</li><li>Apply time-series forecasting techniques to analyse trends and predict future outcomes.</li><li>Build and deploy scalable ML models using Python and relevant machine learning frameworks.</li><li>Collaborate with business stakeholders, data engineers, and analytics teams to translate business requirements into effective ML solutions.</li><li>Monitor model performance and work on continuous improvement, optimization, and deployment.</li></ul><br /><p><strong><u>Required Technical Skills:</u></strong></p><br /><p><strong>1. Programming</strong></p><ul><li>Strong proficiency in Python and SQL.</li></ul><p><strong>2. Classical Machine Learning</strong></p><ul><li>Regression and Classification.</li><li>Clustering.</li><li>Decision Trees and Random Forest.</li><li>XGBoost and Gradient Boosting.</li></ul><p><strong>3. Statistics</strong></p><ul><li>Probability and Statistical Inference.</li><li>Hypothesis Testing.</li><li>Regression Analysis.</li></ul><p><strong>4. Predictive Modelling</strong></p><ul><li>Forecasting.</li><li>Churn Prediction.</li><li>Propensity Modelling.</li><li>Recommendation Systems.</li><li>Customer Segmentation.</li></ul><p><strong>5. Time-Series Analysis</strong></p><ul><li>ARIMA and SARIMA.</li><li>LSTM.</li><li>Other time-series forecasting techniques.</li></ul><p><strong>6. Data Science</strong></p><ul><li>Exploratory Data Analysis (EDA).</li><li>Feature Engineering.</li><li>Model Selection and Validation.</li><li>Model Optimization and Performance Evaluation.</li></ul><p><strong>7. Deep Learning</strong></p><ul><li>Neural Networks.</li><li>TensorFlow and PyTorch.</li></ul><p><strong>8. Model Deployment</strong></p><ul><li>Model Deployment.</li><li>API Integration.</li><li>ML Pipelines.</li></ul><br /><p><strong><u>Preferred Skills / Additional Advantages</u></strong></p><ul><li>Hands-on experience in Deep Learning using TensorFlow or PyTorch.</li><li>Experience with NLP, Computer Vision, Transformers, or LSTM architectures.</li><li>Exposure to GenAI, LLMs, RAG architectures, Agentic AI, and AI application development.</li><li>Experience in production-level ML model deployment and model monitoring.</li><li>Familiarity with MLOps practices and ML lifecycle management.</li><li>Experience working with cloud platforms such as AWS, Azure, or GCP.</li><li>Strong understanding of model evaluation, optimization, and validation techniques.</li><li>Practical experience in developing and deploying predictive models from scratch.</li><li>Experience handling at least 23 real-world business use cases involving machine learning and predictive analytics.</li></ul><br /><p><strong><u>Ideal Candidate Profile</u></strong></p><ul><li>Strong hands-on experience in Classical Machine Learning.</li><li>Strong statistical and mathematical foundations.</li><li>Excellent Python and SQL programming skills.</li><li>Ability to independently develop predictive models from scratch.</li><li>Good problem-solving and analytical skills.</li><li>Ability to translate business requirements into practical data science solutions.</li></ul>",
+   "createdDate": 1796361024295,
+   "minimumExperience": "4",
+   "maximumExperience": "7",
+   "experienceText": "Associate level"
+  },
+  {
+   "title": "Gen AI Data Scientist",
+   "jobId": "021226047413",
+   "companyName": "Scalable Systems",
+   "tagsAndSkills": "Artificial Intelligence,Data,Microsoft Azure,Machine,Gen,Azure Machine Learning,Machine learning",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "6-10 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "7-16 Lacs PA"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru, Hyderabad"
+    }
+   ],
+   "jdURL": "/job-listings-gen-ai-data-scientist-scalable-systems-hyderabad-pune-bengaluru-6-to-10-years-021226047413",
+   "jobDescription": "Role Descriptions: Gen AI Data Scientist |Machine Learning| Gen AI| Data science\nSkills: Digital : Microsoft Azure~Digital : Data Science~Digital : Machine Learning~AI & Gen AI\n design, develop and test Generative AI and machine learning solutions",
+   "createdDate": 1796213119025,
+   "minimumExperience": "6",
+   "maximumExperience": "10",
+   "experienceText": "Mid level"
+  },
+  {
+   "title": "Sr Data Scientist- I",
+   "jobId": "021226501234",
+   "companyName": "Metlife",
+   "tagsAndSkills": "Data modeling,Data architecture,Ml,Microsoft Azure,Modeling,Architecture,Cloud,Analytics",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "8-10 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune"
+    }
+   ],
+   "jdURL": "/job-listings-sr-data-scientist-i-metlife-pune-8-to-10-years-021226501234",
+   "jobDescription": "Required Qualifications <br><br>Preferred Qualifications",
+   "createdDate": 1796208980000,
+   "minimumExperience": "8",
+   "maximumExperience": "10",
+   "experienceText": "Senior level"
+  },
+  {
+   "title": "Data Scientist Sr",
+   "jobId": "021226018338",
+   "companyName": "Tescra",
+   "tagsAndSkills": "Cloud Platform,Machine,Python,GCP,Microsoft Azure,SQL,Machine learning,Cloud",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "6-10 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-sr-tescra-india-pune-6-to-10-years-021226018338",
+   "jobDescription": "and communicating root cause analysis and model explainability to business stakeholders<br><br>Prior experience with advanced analytics,ML / AI,and optimization solutions in the Retail / CPG domain is strongly preferred<br><br>A working knowledge of GenAI / LLMs and Agentic-AI in the context of workflow automation will be valuable but is not the primary requirement for this position.",
+   "createdDate": 1796195726002,
+   "minimumExperience": "6",
+   "maximumExperience": "10",
+   "experienceText": "Mid level"
+  },
+  {
+   "title": "Data Science - Pricing (Senior Manager/Lead Data Scientist/Senior Data",
+   "jobId": "021226022889",
+   "companyName": "Tredence",
+   "tagsAndSkills": "Senior,Machine learning,Science,Revenue,Machine,Management,Senior management,Data Science",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "8-13 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Hybrid - Pune, Bengaluru, Gurugram"
+    }
+   ],
+   "jdURL": "/job-listings-data-science-pricing-senior-manager-lead-data-scientist-senior-data-tredence-pune-gurugram-bengaluru-8-to-13-years-021226022889",
+   "jobDescription": "Apart from our geographic footprint in the US,Canada & UK,we plan to open offices in few tier 2 cities in India<br><br>Tredence is a Great Place to Work(GPTW) certified company that values its employees and creates a positive work culture by providing opportunities for professional development and promoting work-life balance",
+   "createdDate": 1796203807081,
+   "minimumExperience": "8",
+   "maximumExperience": "13",
+   "experienceText": "Senior level"
+  },
+  {
+   "title": "Data Scientist - Artificial Intelligence (IBM)",
+   "jobId": "011226015994",
+   "companyName": "Naukri E Hire Campaign",
+   "tagsAndSkills": "Intelligence,Data,Foundation,MCP,Artificial Intelligence",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "5-10 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru, Delhi / NCR"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-artificial-intelligence-ibm-naukri-e-hire-campaign-pune-bengaluru-delhi-ncr-5-to-10-years-011226015994",
+   "jobDescription": "<p>     Hands-on   development of Agentic AI solutions, including AI agents, multi-agent systems   and autonomous/multi-step workflow. Hands-on MCP (Model Context Protocol)   implementation , <br />     Tool/function calling and integration with enterprise APIs, databases or   business systems, Agent orchestration   using LangGraph, Langchain, AutoGen, CrewAI, Semantic Kernel or similar   frameworks<br />     Strong Python programming with practical AI solution development and   deployment    </p><br />",
+   "createdDate": 1796106748608,
+   "minimumExperience": "5",
+   "maximumExperience": "10",
+   "experienceText": "Mid level"
+  },
+  {
+   "title": "Lead Data Engineer",
+   "jobId": "041226018451",
+   "companyName": "KPI Partners",
+   "tagsAndSkills": "SQL,Hadoop,Program,Microsoft,MongoDB,Data,Data Engineering,Warehouse",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "3-6 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru, Hyderabad"
+    }
+   ],
+   "jdURL": "/job-listings-lead-data-engineer-kpi-partners-india-private-limited-hyderabad-pune-bengaluru-3-to-6-years-041226018451",
+   "jobDescription": "Company Name: KPI Partners  <br />Job Title: Lead Data Engineer  <br /><br />Job Description:  <br />KPI Partners is seeking a highly skilled Lead Data Engineer to join our dynamic team. The ideal candidate will be responsible for designing, developing, and implementing robust data solutions that enable efficient data processing, storage, and analytics. The Lead Data Engineer will collaborate with cross-functional teams to gather requirements, translate them into scalable data architectures, and ensure high data quality and integrity. This role also involves mentoring junior engineers, establishing best practices, and driving innovation within the data engineering team.<br /><br />Key Responsibilities:  <br />- Design and implement data pipelines and integration workflows for various data sources.  <br />- Develop, maintain, and optimize ETL processes to ensure timely and accurate data delivery.  <br />- Collaborate with data scientists and analysts to understand data needs and create effective data models.  <br />- Monitor and troubleshoot data quality issues and performance bottlenecks.  <br />- Lead and mentor a team of data engineers, providing guidance on technical challenges and career development.  <br />- Stay up-to-date with industry trends and emerging technologies to drive continuous improvement in data engineering practices.  <br />- Document data processes, architectures, and standards for internal knowledge sharing.<br /><br />Skills and Tools Required:  <br />- Proficiency in programming languages such as Python, Java, or Scala.  <br />- Strong experience with big data technologies like Apache Spark, Hadoop, or similar frameworks.  <br />- Expertise in data warehousing solutions, including Redshift, Snowflake, or BigQuery.  <br />- Familiarity with cloud platforms such as AWS, Azure, or Google Cloud.  <br />- Knowledge of database management systems, both SQL and NoSQL (e.g., PostgreSQL, MongoDB).  <br />- Experience with data workflow orchestration tools like Apache Airflow or similar.  <br />- Understanding of data modeling concepts and data governance principles.  <br />- Excellent problem-solving skills and the ability to work effectively in a fast-paced environment.  <br />- Strong communication skills and ability to work collaboratively with diverse teams.  <br />- Experience in Agile methodologies is a plus.<br /><br />KPI Partners offers a competitive salary, comprehensive benefits, and a collaborative work environment. If you are passionate about data engineering and looking to make a significant impact on business outcomes, we encourage you to apply.",
+   "createdDate": 1796373563541,
+   "minimumExperience": "3",
+   "maximumExperience": "6",
+   "experienceText": "Associate level"
+  },
+  {
+   "title": "Data Scientist",
+   "jobId": "021226023317",
+   "companyName": "Navlakha Management Services",
+   "tagsAndSkills": "Machine,Python,Science,Artificial Intelligence,Ml,SQL,Glue,Machine learning",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "4-8 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-navlakha-management-services-pune-4-to-8-years-021226023317",
+   "jobDescription": "ability to collaborate across the organization,identify data-driven solution opportunities,and translate business needs into analytical use cases,data requirements,implementation tasks and measurable outcomes <br><br>Experience delivering vibe-coded PoCs to business units for initial feedback <br><br>AI & Advanced Analytics: Experience with GenAI-assisted workflows such as n8n or UiPath",
+   "createdDate": 1796204496322,
+   "minimumExperience": "4",
+   "maximumExperience": "8",
+   "experienceText": "Associate level"
+  },
+  {
+   "title": "Data Scientist - Gen AI",
+   "jobId": "031226933294",
+   "companyName": "Shashwath Solution",
+   "tagsAndSkills": "Computer,Natural language processing,Gen,Microsoft Azure,AWS,Neural networks,Languages,Pattern recognition",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "5-8 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-gen-ai-shashwath-solution-pune-5-to-8-years-031226933294",
+   "jobDescription": "utilize off-the-shelf LLM services,such as Azure OpenAI,to integrate LLM capabilities into applications.  <br><br>5+ Years of experience in the design & development of state-of-the-art language models<br><br>Experience in building,customizing and fine-tuning LLMs via OpenAI studio extended through Azure OpenAI cognitive services for rapid PoCs.",
+   "createdDate": 1796297223929,
+   "minimumExperience": "5",
+   "maximumExperience": "8",
+   "experienceText": "Mid level"
+  },
+  {
+   "title": "Data Scientist , machine Learning",
+   "jobId": "011226014763",
+   "companyName": "Tekshapers Software Solutions",
+   "tagsAndSkills": "Machine learning,Machine,Languages,Analytics,Large,Engineering,Tensorflow,Predictive analytics",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "6-8 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "50,000-30 Lacs PA"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Pimpri-Chinchwad, Koyali"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-machine-learning-tekshapers-software-solutions-pimpri-chinchwad-pune-koyali-6-to-8-years-011226014763",
+   "jobDescription": "The candidate should have experience building ML solutions from scratch,developing RAG-based applications,and implementing Agentic AI workflows using LangChain and LangGraph<br><br>Experience building and deploying end-to-end ML and GenAI solutions.  . Ability to work on complex business problems and deliver scalable AI solutions.  . <br><br>Experience: 6 8 Years",
+   "createdDate": 1796105085997,
+   "minimumExperience": "6",
+   "maximumExperience": "8",
+   "experienceText": "Mid level"
+  },
+  {
+   "title": "Data Scientist",
+   "jobId": "031226021264",
+   "companyName": "Peoplefy Infosolutions",
+   "tagsAndSkills": "Machine learning,Science,Languages,Machine,Ml,Deep Learning,Intelligence,Data",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "7-12 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune"
+    }
+   ],
+   "jdURL": "/job-listings-data-scientist-peoplefy-infosolutions-pune-7-to-12-years-031226021264",
+   "jobDescription": "Good understanding of Statistics,Hypothesis Testing,and Model Evaluation<br><br>Experience in developing and deploying end-to-end ML models<br><br>The ideal candidate should have hands-on experience in developing,deploying,and optimizing machine learning models,building AI-driven solutions,and translating complex business requirements into scalable analytical solutions.  . Key Responsibilities",
+   "createdDate": 1796282375443,
+   "minimumExperience": "7",
+   "maximumExperience": "12",
+   "experienceText": "Mid level"
+  },
+  {
+   "title": "GEN AI LEAD AND Senior LEAD AND DATA Scientist",
+   "jobId": "011226025921",
+   "companyName": "Naukri E Hire Campaign",
+   "tagsAndSkills": "Data Science,Artificial Intelligence,Leadership,Data,Python,Technical leadership,Technical,Science",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "8-11 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "30-45 Lacs PA"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru, Delhi / NCR"
+    }
+   ],
+   "jdURL": "/job-listings-gen-ai-lead-and-senior-lead-and-data-scientist-naukri-e-hire-campaign-pune-bengaluru-delhi-ncr-8-to-11-years-011226025921",
+   "jobDescription": "Mandatory Requirements:  . Lead experience is mandatory<br><br>Minimum 3 years of hands-on experience in Generative AI",
+   "createdDate": 1796122974120,
+   "minimumExperience": "8",
+   "maximumExperience": "11",
+   "experienceText": "Senior level"
+  },
+  {
+   "title": "Senior Azure Data Engineer",
+   "jobId": "031226012668",
+   "companyName": "KPI Partners",
+   "tagsAndSkills": "Data modeling,Azure Data Factory,Program,Microsoft Azure,Integration,Modeling,Data warehousing,Oracle ADF",
+   "placeholders": [
+    {
+     "type": "experience",
+     "label": "3-7 Yrs"
+    },
+    {
+     "type": "salary",
+     "label": "Not disclosed"
+    },
+    {
+     "type": "location",
+     "label": "Pune, Bengaluru, Hyderabad"
+    }
+   ],
+   "jdURL": "/job-listings-senior-azure-data-engineer-kpi-partners-india-private-limited-hyderabad-pune-bengaluru-3-to-7-years-031226012668",
+   "jobDescription": "Skills and Qualifications:  - Bachelors degree in Computer Science,Information Technology,or a related field<br><br> Ability to work independently and as part of a team in a fast-paced environment.  . Tools Required:  - Microsoft Azure (Azure Data Factory,Azure SQL Database,Azure Synapse Analytics,Azure Data Lake)<br><br> 5+ years of experience in data engineering or related roles",
+   "createdDate": 1796275015274,
+   "minimumExperience": "3",
+   "maximumExperience": "7",
+   "experienceText": "Associate level"
+  }
+ ]
+}

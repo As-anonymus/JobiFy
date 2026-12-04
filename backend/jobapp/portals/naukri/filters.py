@@ -5,11 +5,21 @@ from urllib.parse import urlencode
 
 from jobapp.matching import ProfileSpec
 
-# Provisional IDs: verified or corrected against the live filter clusters in the probe step.
+# wfhType ids verified against the live "clusters" (0 office, 3 hybrid, 2 remote).
 WORK_MODE_PARAM = "wfhType"
 WORK_MODE_IDS = {"office": "0", "remote": "2", "hybrid": "3"}
-COMPANY_TYPE_PARAM = "qbusinessSize"
-COMPANY_TYPE_IDS: dict[str, str] = {}
+# business_size ids verified against the live clusters. The URL param name is NOT verified: it
+# follows the cluster-id convention (wfhType is both), but was not exercised against the site.
+# Postings carry no company type, so this only narrows the search server-side.
+COMPANY_TYPE_PARAM = "business_size"
+COMPANY_TYPE_IDS: dict[str, str] = {
+    "foreign mnc": "213",
+    "corporate": "211",
+    "indian mnc": "217",
+    "startup": "62",
+    "others": "63",
+}
+# Naukri has no contract/full-time filter, so no job-type param is ever sent.
 
 
 def slug(text: str) -> str:
@@ -33,6 +43,6 @@ def build_search_url(profile: ProfileSpec, page: int = 1) -> str:
         if mode in WORK_MODE_IDS:
             params.append((WORK_MODE_PARAM, WORK_MODE_IDS[mode]))
     for ctype in profile.company_types:
-        if ctype in COMPANY_TYPE_IDS:
-            params.append((COMPANY_TYPE_PARAM, COMPANY_TYPE_IDS[ctype]))
+        if ctype.strip().lower() in COMPANY_TYPE_IDS:
+            params.append((COMPANY_TYPE_PARAM, COMPANY_TYPE_IDS[ctype.strip().lower()]))
     return f"{path}?{urlencode(params)}"

@@ -1,10 +1,24 @@
 """Naukri JSON -> portal dataclasses. All Naukri field names live in this file."""
+import re
 from datetime import datetime, timezone
 
 from jobapp.portals.base import JobDetail, JobPosting
 from jobapp.portals.text import extract_emails, parse_exp_range, parse_work_mode, strip_html
 
 BASE_URL = "https://www.naukri.com"
+_CONTRACT_RE = re.compile(r"\b(?:contract|contractual|c2h)\b", re.IGNORECASE)
+
+
+def _job_type(title: str, description: str) -> str:
+    """Naukri has no contract filter; infer from the text, defaulting to full-time."""
+    return "contract" if _CONTRACT_RE.search(f"{title}\n{description}") else "full-time"
+
+
+def _years(value) -> int | None:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
 
 
 def _placeholder(item: dict, kind: str) -> str:
@@ -28,8 +42,8 @@ def _parse_item(item: dict) -> JobPosting | None:
         return None
     if not isinstance(url, str):
         return None
-    if url.startswith("/"):
-        url = BASE_URL + url
+    if not url.startswith(("http://", "https://")):
+        url = f"{BASE_URL}/{url.lstrip('/')}"
     created = item.get("createdDate")
     try:
         posted_at = datetime.fromtimestamp(int(created) / 1000, tz=timezone.utc) if created else None
@@ -37,7 +51,10 @@ def _parse_item(item: dict) -> JobPosting | None:
         return None
     location = _placeholder(item, "location")
     exp_min, exp_max = parse_exp_range(_placeholder(item, "experience"))
+    if exp_min is None:  # fall back to the numeric fields
+        exp_min, exp_max = _years(item.get("minimumExperience")), _years(item.get("maximumExperience"))
     skills = tuple(s.strip() for s in (item.get("tagsAndSkills") or "").split(",") if s.strip())
+    description = strip_html(item.get("jobDescription") or "")
     return JobPosting(
         portal="naukri",
         portal_job_id=job_id,
@@ -47,11 +64,12 @@ def _parse_item(item: dict) -> JobPosting | None:
         posted_at=posted_at,
         location_text=location,
         work_mode=parse_work_mode(location),
+        job_type=_job_type(title, description),
         exp_min=exp_min,
         exp_max=exp_max,
         salary_text=_placeholder(item, "salary"),
         skills=skills,
-        description=strip_html(item.get("jobDescription") or ""),
+        description=description,
     )
 
 

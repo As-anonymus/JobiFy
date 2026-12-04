@@ -12,6 +12,8 @@ def test_extract_emails_drops_portal_domains():
 def test_parse_exp_range():
     assert parse_exp_range("3-5 Yrs") == (3, 5)
     assert parse_exp_range("3 - 5 years") == (3, 5)
+    assert parse_exp_range("3\u20135 Yrs") == (3, 5)
+    assert parse_exp_range("3 to 5 years") == (3, 5)
     assert parse_exp_range("Fresher") == (0, 0)
     assert parse_exp_range("5+ Yrs") == (5, None)
     assert parse_exp_range("") == (None, None)

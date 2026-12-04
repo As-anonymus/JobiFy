@@ -47,7 +47,7 @@ def parse_exp_range(label: str) -> tuple[int | None, int | None]:
         return (None, None)
     if "fresher" in s:
         return (0, 0)
-    m = re.search(r"(\d+)\s*-\s*(\d+)", s)
+    m = re.search(r"(\d+)\s*(?:-|\u2013|\u2014|to)\s*(\d+)", s)
     if m:
         return (int(m.group(1)), int(m.group(2)))
     m = re.search(r"(\d+)\s*\+", s)
