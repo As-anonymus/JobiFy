@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 
 # One apply is a page load plus a short chatbot; past this, assume Chrome is hung.
 APPLY_TIMEOUT_SECONDS = 5 * 60
+STOP_TIMEOUT_SECONDS = 15
+SCREENSHOT_KEEP_DAYS = 30
 
 # Circuit breaker: this many portal-level failures in a row stop the portal's queue (health "error")
 # until the owner taps Resume or "logged in". Job-specific failures (the button text, a company-site
@@ -113,11 +115,16 @@ class ApplyQueue:
         self._applying: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
         self._failure_streak: dict[str, int] = {}
+        self._stopping = False
 
     # -- lifecycle -------------------------------------------------------------------------
 
     def start(self) -> None:
         self._requeue_stale()  # first, so a failure here leaves no scheduler running
+        try:
+            self.prune_screenshots()
+        except Exception:
+            log.exception("pruning old screenshots failed")
         self._scheduler.start()
         for portal in self._adapters:
             self.kick(portal)
@@ -131,11 +138,37 @@ class ApplyQueue:
 
         A cancelled apply leaves its job `applying`; the next start() requeues it.
         """
+        self._stopping = True
         self.shutdown()
         tasks = [t for t in self._tasks if not t.done()]
         for t in tasks:
             t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        # Bounded: asyncio.wait returns after the timeout even if a task swallows its cancellation
+        # (wait_for around a gather would wait for the cancelled gather to finish).
+        if tasks:
+            _, pending = await asyncio.wait(tasks, timeout=STOP_TIMEOUT_SECONDS)
+            if pending:
+                log.error("apply runs did not stop within %s s", STOP_TIMEOUT_SECONDS)
+
+    def prune_screenshots(self, keep_days: int = SCREENSHOT_KEEP_DAYS) -> int:
+        """Delete failure screenshots older than `keep_days` and forget them on their applications."""
+        if not self._screenshots_dir.is_dir():
+            return 0
+        cutoff = (now_utc() - timedelta(days=keep_days)).timestamp()
+        pruned: list[str] = []
+        for path in self._screenshots_dir.glob("*.png"):
+            try:
+                if path.is_file() and path.stat().st_mtime < cutoff:
+                    path.unlink()
+                    pruned.append(str(path))
+            except OSError:
+                log.warning("could not prune screenshot %s", path, exc_info=True)
+        if pruned:
+            with self._session_factory() as session:
+                for app in session.scalars(select(Application).where(Application.screenshot_path.in_(pruned))):
+                    app.screenshot_path = None
+                session.commit()
+        return len(pruned)
 
     def _requeue_stale(self) -> None:
         """Nothing is applying at startup, so an `applying` row was cut off by a restart."""
@@ -186,7 +219,7 @@ class ApplyQueue:
     async def _run(self, portal: str) -> None:
         # `_running` drops a second run while one is in flight; the lock keeps the scanner
         # and the queue off the portal's browser at the same time.
-        if portal in self._running:
+        if self._stopping or portal in self._running:
             return
         self._running.add(portal)
         task = asyncio.current_task()

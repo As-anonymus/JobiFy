@@ -12,6 +12,12 @@ from jobapp.salary import parse_ctc_lpa
     ("₹ 8,00,000 - 12,00,000 P.A.", (8, 12)),
     ("", None),
     ("Best in industry", None),
+    # monthly figures are annualised (x12) before the LPA conversion
+    ("50,000 - 70,000 P.M.", (6, 8.4)),
+    ("₹ 40,000 per month", (4.8, 4.8)),
+    ("60000/month", (7.2, 7.2)),
+    ("1-1.5 Lacs P.M.", (12, 18)),
+    ("30,000 - 45,000 PM", (3.6, 5.4)),
 ])
 def test_parse_ctc_lpa(text, expected):
     assert parse_ctc_lpa(text) == expected

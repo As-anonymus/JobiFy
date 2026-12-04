@@ -117,3 +117,21 @@ function within_group(group: string, name: string): HTMLElement {
   const g = screen.getByRole("group", { name: group });
   return Array.from(g.querySelectorAll("button")).find((b) => b.textContent === name)!;
 }
+
+describe("ProfileEdit whole numbers", () => {
+  test("min ctc and experience are rounded and never negative when sent", async () => {
+    const calls = mockFetch({ ...base, "POST /api/profiles": { id: 1, ...NEW_PROFILE }, "/api/profiles": [] });
+    renderAt("/profiles/new");
+    await userEvent.type(await screen.findByLabelText("Name"), "A");
+    await userEvent.type(screen.getByLabelText("Keywords"), "py{enter}");
+    const ctc = screen.getByLabelText("Minimum CTC (LPA)");
+    expect(ctc).toHaveAttribute("step", "1");
+    await userEvent.type(ctc, "12.6");
+    await userEvent.type(screen.getByLabelText(/Experience min/i), "-2");
+    await userEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(calls.find((c) => c[0] === "POST")).toBeTruthy());
+    const body = calls.find((c) => c[0] === "POST")![2] as typeof NEW_PROFILE;
+    expect(body.min_ctc_lpa).toBe(13);
+    expect(body.exp_min).toBe(0);
+  });
+});

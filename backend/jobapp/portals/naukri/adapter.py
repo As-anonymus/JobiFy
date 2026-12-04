@@ -138,7 +138,8 @@ class NaukriAdapter:
             raise PortalNeedsLogin("Naukri login required")
         if status == 200 and data is not None:
             return parse_job_detail(data)
-        return JobDetail(description=posting.description, emails=extract_emails(posting.description))
+        return JobDetail(description=posting.description, emails=extract_emails(posting.description),
+                         complete=False)
 
     async def apply(self, job: Job, bank: AnswerBank) -> ApplyResult:
         """Apply on the job page in the portal's own Chrome. Raises PortalNeedsLogin on a login wall

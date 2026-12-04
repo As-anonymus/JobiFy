@@ -19,6 +19,14 @@ function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string
   return { cls: "ok", text: "Online" };
 }
 
+/** 3 s while a scan or apply is running (or watched); 15 s while jobs wait only for the gap between
+ * applies; otherwise 60 s. */
+export function pollInterval(portals: PortalHealth[], watching: boolean): number {
+  if (watching || portals.some((p) => p.scanning || p.applying)) return 3_000;
+  if (portals.some((p) => p.queued > 0 && !p.queue_wait)) return 15_000;
+  return 60_000;
+}
+
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const SCAN_REASONS: Record<string, string> = {
@@ -72,11 +80,7 @@ export default function Home() {
   const { data, isError, error, dataUpdatedAt } = useQuery({
     queryKey: ["home"],
     queryFn: () => apiGet<HomeData>("/api/home"),
-    refetchInterval: (q) =>
-      Object.keys(watch).length > 0 ||
-      q.state.data?.worker.portals.some((p) => p.scanning || p.applying || (p.queued > 0 && !p.queue_wait))
-        ? 3_000
-        : 60_000,
+    refetchInterval: (q) => pollInterval(q.state.data?.worker.portals ?? [], Object.keys(watch).length > 0),
   });
   useEffect(() => {
     const portals = data?.worker.portals ?? [];

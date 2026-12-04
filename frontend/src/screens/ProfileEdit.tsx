@@ -73,6 +73,15 @@ function CompanyTypePills({ value, onChange }: { value: string[]; onChange: (v: 
 }
 
 const toInt = (s: string): number | null => (s.trim() === "" ? null : Number(s));
+// Whole, non-negative numbers only (years, LPA); anything else is sent as "not set".
+const wholeOrNull = (n: number | null): number | null =>
+  n === null || !Number.isFinite(n) ? null : Math.max(0, Math.round(n));
+const cleaned = (f: ProfileInput): ProfileInput => ({
+  ...f,
+  exp_min: wholeOrNull(f.exp_min),
+  exp_max: wholeOrNull(f.exp_max),
+  min_ctc_lpa: wholeOrNull(f.min_ctc_lpa),
+});
 
 function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
   const [f, setF] = useState<ProfileInput>(initial);
@@ -92,7 +101,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
 
   const save = useMutation({
     mutationFn: () =>
-      id ? apiSend<Profile>("PUT", `/api/profiles/${id}`, f) : apiSend<Profile>("POST", "/api/profiles", f),
+      id ? apiSend<Profile>("PUT", `/api/profiles/${id}`, cleaned(f)) : apiSend<Profile>("POST", "/api/profiles", cleaned(f)),
     onSuccess: (saved) => {
       qc.setQueryData(["profiles", String(saved.id)], saved);
       qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
@@ -133,11 +142,11 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
         <div className="row2">
           <label className="field">
             <span className="k">Experience min (yrs)</span>
-            <input type="number" min={0} value={f.exp_min ?? ""} onChange={(e) => set("exp_min", toInt(e.target.value))} />
+            <input type="number" min={0} step={1} value={f.exp_min ?? ""} onChange={(e) => set("exp_min", toInt(e.target.value))} />
           </label>
           <label className="field">
             <span className="k">Experience max (yrs)</span>
-            <input type="number" min={0} value={f.exp_max ?? ""} onChange={(e) => set("exp_max", toInt(e.target.value))} />
+            <input type="number" min={0} step={1} value={f.exp_max ?? ""} onChange={(e) => set("exp_max", toInt(e.target.value))} />
           </label>
         </div>
         <label className="field">
@@ -152,7 +161,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
         </label>
         <label className="field">
           <span className="k">Minimum CTC (LPA)</span>
-          <input type="number" min={0} value={f.min_ctc_lpa ?? ""} onChange={(e) => set("min_ctc_lpa", toInt(e.target.value))} />
+          <input type="number" min={0} step={1} value={f.min_ctc_lpa ?? ""} onChange={(e) => set("min_ctc_lpa", toInt(e.target.value))} />
         </label>
         <div className="xs muted">Jobs showing a lower salary are skipped. 'Not disclosed' always passes.</div>
         <label className="field">

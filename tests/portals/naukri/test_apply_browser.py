@@ -406,6 +406,9 @@ async def test_text_turn_for_non_text_questionnaire_entry_is_not_typed(context):
 
 @pytest.mark.parametrize("extra", [
     '<iframe src="https://www.google.com/recaptcha/api2/anchor" title="reCAPTCHA"></iframe>',
+    '<iframe src="https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha.html" title="hCaptcha"></iframe>',
+    '<img src="/captcha/image.png" alt="code" width="120" height="40">',
+    '<form id="captchaForm"><input name="code"></form>',
     '<input type="text" name="otp" placeholder="Enter OTP">',
 ])
 async def test_captcha_or_otp_raises_needs_login(context, extra):
@@ -415,6 +418,17 @@ async def test_captcha_or_otp_raises_needs_login(context, extra):
         await adapter(context).apply(job(CHATBOT_JOB_ID), AnswerBank([]))
     assert site.apply_posts == 0
     assert open_pages(context) == []
+
+
+@pytest.mark.parametrize("extra", [
+    '<div id="captchaHolder">Need help?</div>',
+    '<iframe src="https://www.google.com/recaptcha/api2/anchor?size=invisible" title="reCAPTCHA"></iframe>',
+])
+async def test_non_challenge_captcha_markup_does_not_stop_the_portal(context, extra):
+    site = FakeNaukri(CHATBOT_JOB_ID, apply_body=fixture_body("apply_chatbot.json"), extra=extra)
+    await site.install(context)
+    r = await adapter(context).apply(job(CHATBOT_JOB_ID), AnswerBank([]))
+    assert r.outcome == "needs_answer" and site.apply_posts == 1
 
 
 @pytest.mark.parametrize("wall", ["status_403", "redirect_to_login"])

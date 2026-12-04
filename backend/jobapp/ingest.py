@@ -101,7 +101,8 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
         dedupe_key=dedupe_key(p.company, p.title),
         first_seen_at=now,
     )
-    queued = auto_apply and job.external_kind is None
+    # A fallback detail (complete=False) has no external_url, so it may be a company-site job: Review.
+    queued = auto_apply and detail.complete and job.external_kind is None
     app = Application(
         job=job,
         profile_id=c.profile_id,

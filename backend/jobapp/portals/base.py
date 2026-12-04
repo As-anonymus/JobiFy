@@ -35,6 +35,9 @@ class JobDetail:
     description: str
     emails: tuple[str, ...] = ()
     external_url: str | None = None
+    # False when the detail page could not be read and the search text stands in: external_url is
+    # then unknown (it may be a company-site job), so the job is never auto-queued.
+    complete: bool = True
 
 
 class PortalNeedsLogin(Exception):

@@ -79,6 +79,11 @@ def test_auto_apply_never_queues_external_job(session):
     assert app.status == "matched" and [e.kind for e in app.events] == ["matched"]
 
 
+def test_auto_apply_never_queues_a_fallback_detail(session):
+    app = _stored(session, True, JobDetail(description="x", complete=False))
+    assert app.status == "matched" and [e.kind for e in app.events] == ["matched"]
+
+
 def test_review_profile_stays_matched(session):
     assert _stored(session, False).status == "matched"
 

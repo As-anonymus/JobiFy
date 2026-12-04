@@ -40,7 +40,7 @@ async def test_fetch_details_parses(monkeypatch):
     a = NaukriAdapter(FakeBrowser())
     monkeypatch.setattr(a, "_capture_json", fake_capture(status=200, data=load("detail_sample.json"), final_url=OK_URL))
     d = await a.fetch_details(posting())
-    assert d.description
+    assert d.description and d.complete
 
 
 async def test_fetch_details_falls_back_without_json(monkeypatch):
@@ -48,6 +48,7 @@ async def test_fetch_details_falls_back_without_json(monkeypatch):
     monkeypatch.setattr(a, "_capture_json", fake_capture(status=200, data=None, final_url=OK_URL))
     d = await a.fetch_details(posting(description="mail hr@acme.com now"))
     assert d.description == "mail hr@acme.com now" and d.emails == ("hr@acme.com",)
+    assert d.complete is False  # external_url unknown: never auto-queued
 
 
 def _page(n_ok, n_skipped=0, start=0):

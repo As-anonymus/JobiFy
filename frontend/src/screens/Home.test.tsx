@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
+import { pollInterval } from "./Home";
 
 const home = (over: object = {}, paused = false) => ({
   ...HOME_FIXTURE,
@@ -124,5 +125,24 @@ describe("Home", () => {
     renderAt("/");
     await userEvent.click(await screen.findByText("Scan now"));
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+});
+
+describe("Home stopped portal and polling", () => {
+  test("a portal stopped by the circuit breaker shows why", async () => {
+    const msg = "Stopped after 3 failures in a row: Unexpected error: boom";
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ health: "error", last_error: msg, queued: 2, queue_wait: msg }) });
+    renderAt("/");
+    expect(await screen.findByText(msg)).toBeInTheDocument();
+  });
+
+  test("polls fast only while something runs", () => {
+    const p = { ...NAUKRI_PORTAL, scanning: false, applying: false, queued: 0, queue_wait: null };
+    expect(pollInterval([p], true)).toBe(3_000);
+    expect(pollInterval([{ ...p, scanning: true }], false)).toBe(3_000);
+    expect(pollInterval([{ ...p, applying: true }], false)).toBe(3_000);
+    expect(pollInterval([{ ...p, queued: 2 }], false)).toBe(15_000);
+    expect(pollInterval([{ ...p, queued: 2, queue_wait: "Outside active hours" }], false)).toBe(60_000);
+    expect(pollInterval([p], false)).toBe(60_000);
   });
 });

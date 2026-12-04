@@ -41,6 +41,7 @@ MAX_DETAILS_PER_SCAN = 12
 # A scan is normally a few minutes; past this, assume Chrome is hung.
 SCAN_TIMEOUT_SECONDS = 25 * 60
 DROP_TIMEOUT_SECONDS = 60
+STOP_TIMEOUT_SECONDS = 15
 
 
 async def _details(adapter: PortalAdapter, posting: JobPosting) -> JobDetail:
@@ -52,7 +53,8 @@ async def _details(adapter: PortalAdapter, posting: JobPosting) -> JobDetail:
     except Exception:
         log.warning("detail fetch for %s %s failed; using search text", adapter.name,
                     posting.portal_job_id, exc_info=True)
-        return JobDetail(description=posting.description, emails=extract_emails(posting.description))
+        return JobDetail(description=posting.description, emails=extract_emails(posting.description),
+                         complete=False)
 
 
 def _state(session: Session, portal: str) -> PortalState:
@@ -151,6 +153,7 @@ class ScanScheduler:
         self._running: set[str] = set()
         self._scanning: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
+        self._stopping = False
 
     def start(self) -> None:
         self._scheduler.start()
@@ -164,11 +167,17 @@ class ScanScheduler:
 
     async def stop(self) -> None:
         """Stop scheduling and cancel any in-flight scan before the browser closes."""
+        self._stopping = True
         self.shutdown()
         tasks = [t for t in self._tasks if not t.done()]
         for t in tasks:
             t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        # Bounded: asyncio.wait returns after the timeout even if a task swallows its cancellation
+        # (wait_for around a gather would wait for the cancelled gather to finish).
+        if tasks:
+            _, pending = await asyncio.wait(tasks, timeout=STOP_TIMEOUT_SECONDS)
+            if pending:
+                log.error("scans did not stop within %s s", STOP_TIMEOUT_SECONDS)
 
     def is_scanning(self, portal: str) -> bool:
         """True while a scan holds the portal (not while it waits for an apply to finish)."""
@@ -203,7 +212,7 @@ class ScanScheduler:
         await asyncio.sleep(self._rng.uniform(20, 60))
 
     async def _run(self, portal: str) -> None:
-        if portal in self._running:
+        if self._stopping or portal in self._running:
             return
         self._running.add(portal)
         task = asyncio.current_task()

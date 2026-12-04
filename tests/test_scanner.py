@@ -62,6 +62,24 @@ async def test_fetch_details_error_keeps_stored_matches(session, profile_row):
     assert session.get(PortalState, "naukri").health == "needs_login"
 
 
+async def test_detail_fetch_failure_is_left_for_review(session, profile_row):
+    from helpers import FakeApplyAdapter
+
+    class Broken(FakeApplyAdapter):  # can apply, so auto-apply is live
+        async def fetch_details(self, p):
+            if p.portal_job_id == "N2":
+                raise RuntimeError("detail page timed out")
+            return await super().fetch_details(p)
+
+    profile_row.auto_apply = True
+    session.commit()
+    adapter = Broken()
+    adapter.postings = [posting("N1"), posting("N2", title="Senior Data Scientist")]
+    await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    status = {a.job.portal_job_id: a.status for a in session.scalars(select(Application))}
+    assert status == {"N1": "queued", "N2": "matched"}
+
+
 async def test_paused_skips(session, profile_row):
     session.get(AppSettings, 1).paused = True
     session.commit()
@@ -466,3 +484,17 @@ async def test_auto_apply_profile_queues_only_for_applying_adapter(session, prof
     session.commit()
     await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
     assert session.scalar(select(Application.status)) == "matched"
+
+
+async def test_run_after_stop_does_nothing(engine, monkeypatch):
+    sched = _sched(engine, monkeypatch)
+    called = []
+
+    async def scan(*a, **k):
+        called.append(1)
+        return {}
+
+    monkeypatch.setattr(scanner, "run_scan", scan)
+    await sched.stop()
+    await sched._run("naukri")
+    assert called == [] and "naukri" not in sched._running

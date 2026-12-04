@@ -479,3 +479,60 @@ async def test_scan_does_not_clear_a_stopped_portal(session, profile_row):
     await run_scan(session, FakeAdapter(), NOW, no_delay, no_delay)
     session.expire_all()
     assert state.health == "ok"
+
+
+# --- shutdown and housekeeping -----------------------------------------------------------------
+
+async def test_run_after_stop_does_nothing(session, make_application, make_queue):
+    app = make_application(status="queued")
+    adapter = FakeApplyAdapter()
+    q = make_queue(adapter)
+    await q.stop()
+    await q._run("naukri")  # e.g. a scheduler job that fired while shutting down
+    assert adapter.applied == [] and _status(session, app) == "queued"
+
+
+async def test_stop_is_bounded_when_a_run_ignores_cancellation(make_queue, monkeypatch):
+    monkeypatch.setattr(apply_queue, "STOP_TIMEOUT_SECONDS", 0.1)
+    q = make_queue()
+    release = asyncio.Event()
+
+    async def stubborn():
+        while not release.is_set():
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                pass  # swallows cancellation
+
+    task = asyncio.create_task(stubborn())
+    q._tasks.add(task)
+    await asyncio.sleep(0)
+    await asyncio.wait_for(q.stop(), timeout=5)  # returns after STOP_TIMEOUT_SECONDS
+    assert not task.done()
+    release.set()
+    task.cancel()
+    await task
+
+
+async def test_start_prunes_old_screenshots(session, make_application, make_queue, tmp_path):
+    import os
+
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    old, new = shots / "1-old.png", shots / "2-new.png"
+    old.write_bytes(b"png")
+    new.write_bytes(b"png")
+    os.utime(old, (NOW.timestamp() - 31 * 86400,) * 2)
+    os.utime(new, (NOW.timestamp() - 29 * 86400,) * 2)
+    a_old, a_new = make_application(status="failed"), make_application(status="failed")
+    a_old.screenshot_path, a_new.screenshot_path = str(old), str(new)
+    session.commit()
+    q = make_queue()
+    q.start()
+    try:
+        assert not old.exists() and new.exists()
+        session.expire_all()
+        assert session.get(Application, a_old.id).screenshot_path is None
+        assert session.get(Application, a_new.id).screenshot_path == str(new)
+    finally:
+        await q.stop()

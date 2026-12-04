@@ -35,9 +35,20 @@ HEADER_BUTTONS = "div[class*='apply-button-container'] button"
 LOGIN_TEXT_RE = re.compile(r"\blog\s*in\b|\blogin\b|\bregister\b", re.IGNORECASE)
 
 # --- Challenges, NOT observed (spec 7.3: they stop the whole portal) ---
-# Only VISIBLE matches count. An invisible reCAPTCHA (size=invisible, its hidden response textarea)
-# can sit on ordinary pages and must not stop the portal.
-CAPTCHA = "iframe[src*='captcha' i]:not([src*='size=invisible']), iframe[title*='captcha' i], [id*='captcha' i]"
+# Only VISIBLE matches count, and only real challenge widgets: reCAPTCHA / hCaptcha frames, captcha
+# images and captcha forms. An invisible reCAPTCHA (size=invisible: its badge frame and hidden
+# response textarea) and any other element whose id merely contains "captcha" sit on ordinary
+# pages and must not stop the portal.
+_NOT_INVISIBLE = ":not([src*='size=invisible'])"
+CAPTCHA = ", ".join([
+    f"iframe[src*='recaptcha' i]{_NOT_INVISIBLE}",
+    f"iframe[src*='hcaptcha' i]{_NOT_INVISIBLE}",
+    f"iframe[title*='captcha' i]{_NOT_INVISIBLE}",
+    "img[src*='captcha' i]",
+    "img[alt*='captcha' i]",
+    "form[id*='captcha' i]",
+    "form[action*='captcha' i]",
+])
 OTP_INPUT = "input[name*='otp' i], input[id*='otp' i], input[placeholder*='otp' i]"
 
 # --- Chatbot drawer (observed: chatbot_drawer_*.html) ---

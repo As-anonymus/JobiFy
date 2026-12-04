@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { relativeTime } from "../api/format";
+import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationDetail as Detail, ApplicationEvent, ChipKind } from "../api/types";
 import { Chip } from "../components/Chip";
 import { JobCard } from "../components/JobCard";
@@ -32,8 +33,17 @@ export default function ApplicationDetail() {
   });
   const retry = useMutation({
     mutationFn: () => apiSend<Detail>("POST", `/api/applications/${id}/apply`),
+    onSuccess: async (body) => {
+      qc.invalidateQueries({ queryKey: ["application", id] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
+      toast(queuedMessage(await freshHome(qc), body.job.portal));
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+  });
+  const markApplied = useMutation({
+    mutationFn: () => apiSend<Detail>("POST", `/api/applications/${id}/mark-applied`),
     onSuccess: () => {
-      toast("Queued — applying on the Mac");
+      toast("Marked applied");
       qc.invalidateQueries({ queryKey: ["application", id] });
       qc.invalidateQueries({ queryKey: ["applications"] });
       qc.invalidateQueries({ queryKey: ["home"] });
@@ -92,11 +102,12 @@ export default function ApplicationDetail() {
                     <img src={`/api/applications/${data.id}/screenshot`} alt="Screenshot of the failed apply" style={{ width: "100%", borderRadius: 12, marginTop: 8 }} />
                   </a>
                 )}
-                {!data.job.external_kind && (
-                  <div className="btns">
-                    <button type="button" className="btn pri" onClick={() => retry.mutate()} disabled={retry.isPending}>Retry</button>
-                  </div>
-                )}
+                <div className="btns">
+                  {!data.job.external_kind && (
+                    <button type="button" className="btn pri" onClick={() => retry.mutate()} disabled={retry.isPending || markApplied.isPending}>Retry</button>
+                  )}
+                  <button type="button" className="btn" onClick={() => markApplied.mutate()} disabled={retry.isPending || markApplied.isPending}>Mark applied</button>
+                </div>
               </>
             )}
             {menu && (
