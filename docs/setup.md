@@ -68,6 +68,22 @@ Optional shortcut for this Terminal window: `alias tailscale=/Applications/Tails
 
 It is of the form `https://<mac>.<tailnet>.ts.net`. You will use it below as the "ts URL".
 
+### 3b. Without admin rights: user-only Tailscale
+
+On a managed Mac where the Tailscale app can't be installed, build Tailscale into your home folder. It runs in "userspace networking" mode, with no system VPN and no admin password. Check that your IT policy allows it first.
+
+1. Install Go into `~/.local/go`: download the darwin-arm64 archive from https://go.dev/dl/, check its SHA-256 against the value on that page, and unpack it with `tar -C ~/.local -xzf go*.tar.gz`.
+2. Build Tailscale:
+   `GOPATH=~/.local/gopath GOBIN=~/.local/bin ~/.local/go/bin/go install tailscale.com/cmd/tailscale@latest tailscale.com/cmd/tailscaled@latest`
+3. Start it at login: run `scripts/install-tailscale-agent.sh`, then `launchctl load ~/Library/LaunchAgents/com.jobapp.tailscaled.plist`.
+4. Sign the Mac in, then turn on the private link:
+   ```
+   T="$HOME/.local/bin/tailscale --socket=$HOME/.local/state/tailscale/tailscaled.sock"
+   $T up --hostname=jobapp-mac      # open the printed link and approve the Mac
+   $T serve --bg 8000
+   ```
+   The serve setting is saved, so it comes back by itself after a restart.
+
 ## 4. Google Cloud (sign-in)
 
 1. At https://console.cloud.google.com, create a project.
