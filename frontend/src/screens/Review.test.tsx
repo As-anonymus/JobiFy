@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
-import { CARD_60, CARD_92, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
+import { CARD_60, CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
 
 const base = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE };
@@ -23,23 +23,86 @@ describe("Review", () => {
   test("failed mark-applied restores card and toasts", async () => {
     mockFetch({
       ...base,
-      "/api/review": { ready: [CARD_92], needs_answer: [] },
-      "POST /api/applications/1/mark-applied": [409, { detail: "Cannot change from skipped" }],
+      "/api/review": { ready: [CARD_60], needs_answer: [] },
+      "POST /api/applications/2/mark-applied": [409, { detail: "Cannot change from skipped" }],
     });
     renderAt("/review");
     await userEvent.click(await screen.findByText("Mark applied"));
     expect(await screen.findByText("Cannot change from skipped")).toBeInTheDocument();
-    expect(screen.getByText(CARD_92.job.title)).toBeInTheDocument();
+    expect(screen.getByText(CARD_60.job.title)).toBeInTheDocument();
   });
 
-  test("external job shows company-site chip and Open uses external_url in a new tab", async () => {
+  test("external job shows company site link and mark applied", async () => {
+    mockFetch({ ...base, "/api/review": { ready: [CARD_60], needs_answer: [] } });
+    renderAt("/review");
+    const a = (await screen.findByText("Open company site")).closest("a");
+    expect(a).toHaveAttribute("href", CARD_60.job.external_url);
+    expect(screen.getByText("Mark applied")).toBeInTheDocument();
+    expect(screen.queryByText("Apply")).toBeNull();
+  });
+
+  test("apply queues and toasts", async () => {
+    const calls = mockFetch({
+      ...base,
+      "/api/review": { ready: [CARD_92], needs_answer: [] },
+      "POST /api/applications/1/apply": { ...CARD_92, status: "queued" },
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Apply"));
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+    expect(calls).toContainEqual(["POST", "/api/applications/1/apply"]);
+    await waitFor(() => expect(calls.filter((c) => c[1] === "/api/review").length).toBeGreaterThan(1));
+  });
+
+  test("title links to the posting", async () => {
+    mockFetch({ ...base, "/api/review": { ready: [CARD_92], needs_answer: [] } });
+    renderAt("/review");
+    const a = (await screen.findByText(CARD_92.job.title)).closest("a");
+    expect(a).toHaveAttribute("href", CARD_92.job.url);
+    expect(a).toHaveAttribute("target", "_blank");
+    expect(a).toHaveAttribute("rel", "noopener");
+  });
+
+  test("needs answer renders choice pills and posts answers", async () => {
+    const calls = mockFetch({
+      ...base,
+      "/api/review": { ready: [], needs_answer: [CARD_NEEDS_ANSWER] },
+      "POST /api/applications/3/answers": { ...CARD_NEEDS_ANSWER, status: "queued" },
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    expect(screen.getByText("Saved to your answer bank")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("30 days"));
+    await userEvent.type(screen.getByLabelText("Expected CTC (LPA)"), "40");
+    await userEvent.click(screen.getByText("Save & Apply"));
+    await waitFor(() =>
+      expect(calls).toContainEqual(["POST", "/api/applications/3/answers", {
+        answers: [{ question: "Notice period?", answer: "30 days" }, { question: "Expected CTC (LPA)", answer: "40" }],
+      }]),
+    );
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+  });
+
+  test("save and apply disabled until all answered", async () => {
+    mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [CARD_NEEDS_ANSWER] } });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    const save = screen.getByText("Save & Apply");
+    expect(save).toBeDisabled();
+    await userEvent.click(screen.getByText("Immediate"));
+    expect(save).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Expected CTC (LPA)"), "40");
+    expect(save).toBeEnabled();
+  });
+
+  test("external job shows company-site chip and Open company site uses external_url in a new tab", async () => {
     mockFetch({
       ...base,
       "/api/review": { ready: [{ ...CARD_60, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } }], needs_answer: [] },
     });
     renderAt("/review");
     expect(await screen.findByText("Apply on company site")).toBeInTheDocument();
-    const a = screen.getByText("Open").closest("a");
+    const a = screen.getByText("Open company site").closest("a");
     expect(a).toHaveAttribute("href", "https://careers.x.com/a");
     expect(a).toHaveAttribute("target", "_blank");
     expect(a).toHaveAttribute("rel", "noopener noreferrer");

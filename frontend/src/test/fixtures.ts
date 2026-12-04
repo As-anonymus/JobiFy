@@ -8,6 +8,11 @@ export const NAUKRI_PORTAL = {
   last_scan_at: "2026-12-04T09:40:00Z",
   applied_today: 12,
   daily_apply_cap: 25,
+  scanning: false,
+  applying: false,
+  queued: 0,
+  queue_wait: null,
+  last_new: 0,
 };
 
 export const CARD_92: ApplicationCard = {
@@ -18,6 +23,9 @@ export const CARD_92: ApplicationCard = {
   profile_name: "Backend",
   chips: [],
   updated_at: "2026-12-04T09:00:00Z",
+  pending_questions: [],
+  last_error: "",
+  has_screenshot: false,
   job: {
     portal: "naukri",
     title: "Senior Python Engineer",
@@ -102,4 +110,24 @@ export const TRACKER_LIST: Tracker = {
     { ...CARD_60, id: 8, status: "interview", chips: ["interview"] },
   ],
   counts: { all: 2, replied: 0, interview: 1, failed: 0 },
+};
+
+export const CARD_NEEDS_ANSWER: ApplicationCard = {
+  ...CARD_92,
+  id: 3,
+  status: "needs_answer",
+  pending_questions: [
+    { text: "Notice period?", kind: "choice", options: ["Immediate", "30 days", "60 days"] },
+    { text: "Expected CTC (LPA)", kind: "number", options: [] },
+  ],
+};
+
+export const DETAIL_FAILED: ApplicationDetail = {
+  ...CARD_92,
+  id: 9,
+  status: "failed",
+  chips: ["failed"],
+  last_error: "Apply button not found",
+  has_screenshot: true,
+  events: [],
 };

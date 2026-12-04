@@ -3,6 +3,8 @@ export type WorkMode = "remote" | "hybrid" | "office";
 export type JobType = "full_time" | "contract";
 
 export type ChipKind =
+  | "queued"
+  | "applying"
   | "applied"
   | "mail_sent"
   | "viewed"
@@ -67,6 +69,12 @@ export interface Job {
   external_kind: string | null;
 }
 
+export interface PendingQuestion {
+  text: string;
+  kind: string; // text | number | choice | multi
+  options: string[];
+}
+
 export interface ApplicationCard {
   id: number;
   status: string;
@@ -76,6 +84,9 @@ export interface ApplicationCard {
   chips: string[];
   updated_at: string;
   job: Job;
+  pending_questions: PendingQuestion[];
+  last_error: string;
+  has_screenshot: boolean;
 }
 
 export interface ApplicationEvent {
@@ -107,6 +118,11 @@ export interface PortalHealth {
   last_scan_at: string | null;
   applied_today: number;
   daily_apply_cap: number;
+  scanning: boolean;
+  applying: boolean;
+  queued: number;
+  queue_wait: string | null;
+  last_new: number;
 }
 
 export interface Home {

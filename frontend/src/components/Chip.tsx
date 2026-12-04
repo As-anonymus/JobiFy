@@ -1,6 +1,8 @@
 import type { ChipKind } from "../api/types";
 
 const CHIPS: Record<ChipKind, { label: string; cls: string }> = {
+  queued: { label: "Queued", cls: "c-acc" },
+  applying: { label: "Applying…", cls: "c-acc" },
   applied: { label: "Applied", cls: "c-ok" },
   mail_sent: { label: "Mail sent", cls: "c-acc" },
   viewed: { label: "Viewed", cls: "" },

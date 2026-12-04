@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { lastScanLabel, nextScanLabel } from "../api/format";
@@ -19,6 +20,13 @@ function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string
   return { cls: "ok", text: "Online" };
 }
 
+const SCAN_REASONS: Record<string, string> = {
+  running: "Already scanning",
+  paused: "Paused",
+  inactive: "Outside active hours",
+  needs_login: "Log in to Naukri on the Mac",
+};
+
 function PortalCard({ p, paused, onScan, scanning }: { p: PortalHealth; paused: boolean; onScan: () => void; scanning: boolean }) {
   const st = statusOf(p, paused);
   const pct = p.daily_apply_cap > 0 ? Math.min(100, Math.round((p.applied_today / p.daily_apply_cap) * 100)) : 0;
@@ -37,9 +45,14 @@ function PortalCard({ p, paused, onScan, scanning }: { p: PortalHealth; paused: 
       <div className="bar">
         <i style={{ width: `${pct}%` }} />
       </div>
+      {(p.queued > 0 || p.applying) && (
+        <div className="sm muted" style={{ marginTop: 8 }}>
+          {p.applying ? "Applying now · " : ""}{p.queued} queued{p.queue_wait ? ` · ${p.queue_wait}` : ""}
+        </div>
+      )}
       <div className="btns">
         <button className="btn" type="button" onClick={onScan} disabled={scanning}>
-          Scan now
+          {scanning ? "Scanning…" : "Scan now"}
         </button>
       </div>
     </div>
@@ -52,8 +65,16 @@ export default function Home() {
   const { data, isError, error } = useQuery({
     queryKey: ["home"],
     queryFn: () => apiGet<HomeData>("/api/home"),
-    refetchInterval: 60_000,
+    refetchInterval: (q) =>
+      q.state.data?.worker.portals.some((p) => p.scanning || p.applying || p.queued > 0) ? 3_000 : 60_000,
   });
+  const wasScanning = useRef<Record<string, boolean>>({});
+  useEffect(() => {
+    for (const p of data?.worker.portals ?? []) {
+      if (wasScanning.current[p.portal] && !p.scanning) toast(`${p.last_new} new matches`);
+      wasScanning.current[p.portal] = p.scanning;
+    }
+  }, [data, toast]);
   const invalidate = () => qc.invalidateQueries({ queryKey: ["home"] });
   const pauseToggle = useMutation({
     mutationFn: (paused: boolean) => apiSend<void>("POST", paused ? "/api/resume" : "/api/pause"),
@@ -61,7 +82,11 @@ export default function Home() {
     onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
   });
   const scan = useMutation({
-    mutationFn: (portal: string) => apiSend<unknown>("POST", `/api/portals/${portal}/scan`),
+    mutationFn: (portal: string) =>
+      apiSend<{ started: boolean; reason: string }>("POST", `/api/portals/${portal}/scan`),
+    onSuccess: (r) => {
+      if (r && !r.started) toast(SCAN_REASONS[r.reason] ?? r.reason);
+    },
     onSettled: invalidate,
     onError: (e) => {
       if (e instanceof ApiError && e.status === 409) toast("Paused — resume first");
@@ -92,7 +117,7 @@ export default function Home() {
         </button>
       </div>
       {worker.portals.map((p) => (
-        <PortalCard key={p.portal} p={p} paused={worker.paused} scanning={scan.isPending} onScan={() => scan.mutate(p.portal)} />
+        <PortalCard key={p.portal} p={p} paused={worker.paused} scanning={p.scanning || (scan.isPending && scan.variables === p.portal)} onScan={() => scan.mutate(p.portal)} />
       ))}
       <h3>Needs you</h3>
       <div className="card">

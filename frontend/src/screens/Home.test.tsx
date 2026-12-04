@@ -73,4 +73,31 @@ describe("Home", () => {
     renderAt("/");
     expect(await screen.findByText("No scan yet")).toBeInTheDocument();
   });
+
+  test("scan shows scanning then new-match toast", async () => {
+    let scanning = true;
+    mockFetch({ "/api/me": { email: "a@b.c" }, get "/api/home"() { return home({ scanning, last_new: 4 }); } });
+    renderAt("/");
+    expect(await screen.findByText("Scanning…")).toBeDisabled();
+    scanning = false;
+    expect(await screen.findByText("4 new matches", {}, { timeout: 5000 })).toBeInTheDocument();
+  }, 10000);
+
+  test("shows why the queue is waiting", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ queued: 3, queue_wait: "next in 2 min" }) });
+    renderAt("/");
+    expect(await screen.findByText(/3 queued · next in 2 min/)).toBeInTheDocument();
+  });
+
+  test.each([
+    ["running", "Already scanning"],
+    ["paused", "Paused"],
+    ["inactive", "Outside active hours"],
+    ["needs_login", "Log in to Naukri on the Mac"],
+  ])("scan not started toasts reason %s", async (reason, text) => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ health: "ok" }), "POST /api/portals/naukri/scan": [202, { started: false, reason }] });
+    renderAt("/");
+    await userEvent.click(await screen.findByText("Scan now"));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
 });

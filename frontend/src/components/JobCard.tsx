@@ -33,7 +33,11 @@ export function JobCard({ card, actions }: { card: ApplicationCard; actions?: Re
           {job.company.charAt(0).toUpperCase()}
         </div>
         <div>
-          <div className="t">{job.title}</div>
+          <div className="t">
+            <a href={job.url} target="_blank" rel="noopener">
+              {job.title}
+            </a>
+          </div>
           <div className="muted sm">
             {job.company} · {job.location_text}
           </div>

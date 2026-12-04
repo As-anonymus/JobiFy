@@ -4,9 +4,27 @@ import { apiGet, apiSend } from "../api/client";
 import { nextScanLabel } from "../api/format";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { JobCard } from "../components/JobCard";
+import { QuestionInput, hasValue, type AnswerValue } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
 
-type Action = "skip" | "mark-applied";
+type Action = "skip" | "mark-applied" | "apply";
+type Answers = Record<string, AnswerValue>;
+
+function NeedsAnswer({ card, busy, onSubmit }: { card: ApplicationCard; busy: boolean; onSubmit: (a: Answers) => void }) {
+  const [answers, setAnswers] = useState<Answers>({});
+  const complete = card.pending_questions.every((q) => hasValue(answers[q.text]));
+  return (
+    <>
+      {card.pending_questions.map((q) => (
+        <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers((a) => ({ ...a, [q.text]: v }))} />
+      ))}
+      <div className="muted sm" style={{ marginTop: 8 }}>Saved to your answer bank</div>
+      <div className="btns">
+        <button type="button" className="btn pri" disabled={!complete || busy} onClick={() => onSubmit(answers)}>Save &amp; Apply</button>
+      </div>
+    </>
+  );
+}
 
 export default function Review() {
   const qc = useQueryClient();
@@ -33,7 +51,25 @@ export default function Review() {
       if (ctx?.previous) qc.setQueryData(["review"], ctx.previous);
       toast(e instanceof Error ? e.message : "Request failed");
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["home"] }),
+    onSuccess: (_d, { action }) => {
+      if (action === "apply") {
+        toast("Queued — applying on the Mac");
+        qc.invalidateQueries({ queryKey: ["review"] });
+      }
+      qc.invalidateQueries({ queryKey: ["home"] });
+    },
+  });
+  const saveAnswers = useMutation({
+    mutationFn: ({ id, answers }: { id: number; answers: Answers }) =>
+      apiSend<ApplicationCard>("POST", `/api/applications/${id}/answers`, {
+        answers: Object.entries(answers).map(([question, answer]) => ({ question, answer })),
+      }),
+    onSuccess: () => {
+      toast("Queued — applying on the Mac");
+      qc.invalidateQueries({ queryKey: ["review"] });
+      qc.invalidateQueries({ queryKey: ["home"] });
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
   });
 
   if (review.isError) return <div className="screen"><p className="muted">{review.error instanceof Error ? review.error.message : "Failed to load"}</p></div>;
@@ -55,11 +91,21 @@ export default function Review() {
           key={c.id}
           card={c}
           actions={
-            <div className="btns">
-              <button type="button" className="btn" onClick={() => act.mutate({ id: c.id, action: "skip" })}>Skip</button>
-              <a className="btn" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">Open</a>
-              <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "mark-applied" })}>Mark applied</button>
-            </div>
+            tab === "needs_answer" ? (
+              <NeedsAnswer card={c} busy={saveAnswers.isPending} onSubmit={(answers) => saveAnswers.mutate({ id: c.id, answers })} />
+            ) : (
+              <div className="btns">
+                <button type="button" className="btn" onClick={() => act.mutate({ id: c.id, action: "skip" })}>Skip</button>
+                {c.job.external_kind ? (
+                  <>
+                    <a className="btn" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">Open company site</a>
+                    <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "mark-applied" })}>Mark applied</button>
+                  </>
+                ) : (
+                  <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "apply" })}>Apply</button>
+                )}
+              </div>
+            )
           }
         />
       ))}

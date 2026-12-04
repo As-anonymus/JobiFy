@@ -23,6 +23,8 @@ export default function Tracker() {
     queryKey: ["applications", filter, q],
     queryFn: () => apiGet<TrackerData>(`/api/applications?filter=${filter}&q=${encodeURIComponent(q)}`),
     placeholderData: (prev) => prev,
+    refetchInterval: (q) =>
+      q.state.data?.items.some((c) => c.status === "queued" || c.status === "applying") ? 5_000 : false,
   });
 
   return (

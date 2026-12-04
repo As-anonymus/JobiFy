@@ -28,6 +28,17 @@ export default function ApplicationDetail() {
   const { data, isError, error } = useQuery({
     queryKey: ["application", id],
     queryFn: () => apiGet<Detail>(`/api/applications/${id}`),
+    refetchInterval: (q) => (["queued", "applying"].includes(q.state.data?.status ?? "") ? 5_000 : false),
+  });
+  const retry = useMutation({
+    mutationFn: () => apiSend<Detail>("POST", `/api/applications/${id}/apply`),
+    onSuccess: () => {
+      toast("Queued — applying on the Mac");
+      qc.invalidateQueries({ queryKey: ["application", id] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
+      qc.invalidateQueries({ queryKey: ["home"] });
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
   });
   const setStatus = useMutation({
     mutationFn: (status: string) => apiSend<Detail>("POST", `/api/applications/${id}/status`, { status }),
@@ -73,6 +84,21 @@ export default function ApplicationDetail() {
                 </button>
               )}
             </div>
+            {data.status === "failed" && (
+              <>
+                <div className="sm" style={{ marginTop: 8 }}>{data.last_error || "Apply failed"}</div>
+                {data.has_screenshot && (
+                  <a href={`/api/applications/${data.id}/screenshot`} target="_blank" rel="noopener noreferrer">
+                    <img src={`/api/applications/${data.id}/screenshot`} alt="Screenshot of the failed apply" style={{ width: "100%", borderRadius: 12, marginTop: 8 }} />
+                  </a>
+                )}
+                {!data.job.external_kind && (
+                  <div className="btns">
+                    <button type="button" className="btn pri" onClick={() => retry.mutate()} disabled={retry.isPending}>Retry</button>
+                  </div>
+                )}
+              </>
+            )}
             {menu && (
               <div className="sheet" role="menu">
                 {OUTCOMES.map((o) => (
