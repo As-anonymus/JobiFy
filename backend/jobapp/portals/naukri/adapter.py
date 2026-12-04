@@ -60,9 +60,9 @@ class NaukriAdapter:
                     raise PortalError(f"search returned HTTP {status}")
                 if data is None:
                     raise PortalError("no search response received")
-                postings, _skipped = parse_search_response(data)
+                postings, skipped = parse_search_response(data)
                 found.extend(postings)
-                if len(postings) < PAGE_SIZE or n == self._max_pages:
+                if len(postings) + skipped < PAGE_SIZE or n == self._max_pages:
                     break
                 await asyncio.sleep(random.uniform(4, 9))
         finally:
