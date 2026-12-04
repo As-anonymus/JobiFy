@@ -64,7 +64,10 @@ def test_record_answer_fills_seeded_entry(session):
     q = Question("Expected CTC (in lakhs)?", "number")
     entry = record_answer(session, q, "30")
     assert entry.label == "Expected CTC" and entry.answer == "30"
-    assert "Expected CTC (in lakhs)?" in entry.aliases
+    # the question already contains the alias "expected ctc", so no new alias is added
+    assert "Expected CTC (in lakhs)?" not in entry.aliases
+    entry2 = record_answer(session, Question("Expected remuneration"), "x")
+    assert entry2.label == "Expected remuneration"
     assert session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Current CTC")).answer == ""
 
 
@@ -83,3 +86,61 @@ def test_seed_once(session):
     assert len(session.scalars(select(AnswerEntry)).all()) == 7
     cur = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Current CTC"))
     assert cur.sensitive and cur.kind == "number" and cur.answer == ""
+
+
+def _seeded(session):
+    return AnswerBank(list(session.scalars(select(AnswerEntry))))
+
+
+def test_vague_questions_return_none(session):
+    for e in session.scalars(select(AnswerEntry)):
+        e.answer = "5"
+    session.flush()
+    bank = _seeded(session)
+    for text in ("CTC", "Salary?", "Location", "Experience"):
+        assert bank.resolve(Question(text)) is None
+    assert bank.resolve(Question("Expected CTC")).value == "5"
+
+
+def test_ties_return_none():
+    bank = AnswerBank([E("Alpha thing", "1", ["shared alias"], id=1), E("Beta thing", "2", ["shared alias"], id=2)])
+    assert bank.resolve(Question("shared alias please")) is None
+    bank = AnswerBank([E("Work location pune", "1", id=1), E("Work location pune", "2", id=2)])
+    assert bank.resolve(Question("Work location pune")) is None
+
+
+def test_short_alias_ignored_by_fuzzy():
+    bank = AnswerBank([E("Something else", "1", ["ok"])])
+    assert bank.resolve(Question("ok ok")) is None
+    assert bank.resolve(Question("ok")) is None
+
+
+def test_choice_mapping_is_conservative():
+    def r(ans, opts):
+        bank = AnswerBank([E("Q", ans, ["joining"], "choice")])
+        res = bank.resolve(Question("joining", "choice", tuple(opts)))
+        return res.value if res else None
+
+    assert r("2 months", ["3 months", "1 month"]) is None
+    assert r("30 days", ["3 days", "15 days"]) is None
+    assert r("No", ["Not sure", "Yes"]) is None
+    assert r("No", ["Yes", "No"]) == "No"
+    assert r("Immediate", ["Immediate joiner", "Immediate joiners"]) is None  # near-tie
+    assert r("30 days", ["30 days", "3 days"]) == "30 days"
+
+
+def test_number_entry_on_choice_question_maps_option():
+    bank = AnswerBank([E("Experience", "5", ["total experience"], "number")])
+    q = Question("total experience", "choice", ("0-2", "3-5", "5"))
+    assert bank.resolve(q).value == "5"
+    assert bank.resolve(Question("total experience", "choice", ("0-2", "3-5"))) is None
+
+
+def test_record_answer_fuzzy_does_not_overwrite_filled(session):
+    e = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Notice period"))
+    e.answer = "30 days"
+    e.aliases = []
+    session.commit()
+    q = Question("Notice Periods")
+    new = record_answer(session, q, "60 days")
+    assert new.id != e.id and e.answer == "30 days"
