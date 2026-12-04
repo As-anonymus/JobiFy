@@ -55,4 +55,4 @@ def external_kind(url: str | None) -> str | None:
     if not url:
         return None
     host = (urlparse(url).hostname or "").lower()
-    return "workday" if host.endswith("myworkdayjobs.com") else "other"
+    return "workday" if (host == "myworkdayjobs.com" or host.endswith(".myworkdayjobs.com")) else "other"

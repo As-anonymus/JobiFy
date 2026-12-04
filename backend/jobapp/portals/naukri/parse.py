@@ -18,10 +18,15 @@ def _parse_item(item: dict) -> JobPosting | None:
     job_id, title, company, url = (item.get(k) for k in ("jobId", "title", "companyName", "jdURL"))
     if not (job_id and title and company and url):
         return None
+    if not isinstance(url, str):
+        return None
     if url.startswith("/"):
         url = BASE_URL + url
     created = item.get("createdDate")
-    posted_at = datetime.fromtimestamp(int(created) / 1000, tz=timezone.utc) if created else None
+    try:
+        posted_at = datetime.fromtimestamp(int(created) / 1000, tz=timezone.utc) if created else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
     location = _placeholder(item, "location")
     exp_min, exp_max = parse_exp_range(_placeholder(item, "experience"))
     skills = tuple(s.strip() for s in (item.get("tagsAndSkills") or "").split(",") if s.strip())
@@ -55,7 +60,9 @@ def parse_search_response(data: dict) -> tuple[list[JobPosting], int]:
 
 
 def parse_job_detail(data: dict) -> JobDetail:
-    d = data.get("jobDetails") or {}
+    d = data.get("jobDetails")
+    if not isinstance(d, dict):
+        return JobDetail(description="")
     raw = d.get("description") or ""
     return JobDetail(
         description=strip_html(raw),

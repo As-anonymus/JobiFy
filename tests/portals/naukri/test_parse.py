@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from helpers import load
-from jobapp.portals.base import external_kind
+from jobapp.portals.base import JobDetail, external_kind
 from jobapp.portals.naukri.parse import parse_job_detail, parse_search_response
 
 
@@ -33,3 +33,30 @@ def test_detail_external_workday():
 
 def test_external_kind_other_and_none():
     assert external_kind("https://careers.acme.com/apply") == "other" and external_kind(None) is None
+
+
+def _item(**kw):
+    base = {"jobId": "1", "title": "T", "companyName": "C", "jdURL": "/j-1", "createdDate": 1796300000000}
+    return {**base, **kw}
+
+
+def test_bad_created_date_skips_item_only():
+    for bad in ("abc", 10**30, [1], -10**18):
+        postings, skipped = parse_search_response({"jobDetails": [_item(createdDate=bad), _item(jobId="2")]})
+        assert [p.portal_job_id for p in postings] == ["2"] and skipped == 1
+
+
+def test_non_string_url_skips_item_only():
+    postings, skipped = parse_search_response({"jobDetails": [_item(jdURL=123), _item(jobId="2")]})
+    assert [p.portal_job_id for p in postings] == ["2"] and skipped == 1
+
+
+def test_detail_unexpected_shape():
+    for bad in ([], "x", None):
+        d = parse_job_detail({"jobDetails": bad})
+        assert d == JobDetail(description="")
+
+
+def test_external_kind_exact_workday_host():
+    assert external_kind("https://evilmyworkdayjobs.com/x") == "other"
+    assert external_kind("https://myworkdayjobs.com/x") == "workday"
