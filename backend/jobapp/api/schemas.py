@@ -221,3 +221,35 @@ class HomeOut(BaseModel):
     today: TodayOut
     worker: WorkerOut
     needs_you: list[ApplicationCard]
+
+
+AnswerKind = Literal["text", "number", "yes_no", "choice"]
+
+
+class AnswerIn(BaseModel):
+    label: str
+    answer: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    kind: AnswerKind = "text"
+    sensitive: bool = False
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("label required")
+        return v
+
+    @field_validator("aliases")
+    @classmethod
+    def _aliases(cls, v: list[str]) -> list[str]:
+        return _clean(v)
+
+
+class AnswerOut(AnswerIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    usage_count: int
+    updated_at: datetime

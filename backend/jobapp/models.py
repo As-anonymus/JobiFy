@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from .db import Base, UTCDateTime
@@ -167,6 +167,33 @@ class AppSettings(Base):
     tailor_enabled: Mapped[bool] = mapped_column(default=False)
 
 
+class AnswerEntry(Base):
+    __tablename__ = "answer_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    label: Mapped[str]
+    answer: Mapped[str] = mapped_column(default="")
+    aliases: Mapped[list] = mapped_column(JSON, default=list)
+    kind: Mapped[str] = mapped_column(default="text")  # text | number | yes_no | choice
+    sensitive: Mapped[bool] = mapped_column(default=False)
+    usage_count: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
+
+
+# (label, aliases, kind, sensitive); seeded blank so the owner fills them in.
+ANSWER_SEED = (
+    ("Notice period", ["notice period", "how soon can you join", "joining time"], "text", False),
+    ("Current CTC", ["current ctc", "current salary", "present ctc", "current annual ctc"], "number", True),
+    ("Expected CTC", ["expected ctc", "expected salary", "expected annual ctc"], "number", True),
+    ("Total experience (years)",
+     ["total experience", "total years of experience", "years of experience"], "number", False),
+    ("Willing to relocate", ["relocate", "relocation"], "yes_no", False),
+    ("Authorised to work in India",
+     ["authorized to work", "authorised to work", "work authorization"], "yes_no", False),
+    ("Current location", ["current location", "current city", "where are you located"], "text", False),
+)
+
+
 def ensure_defaults(session: Session) -> None:
     for portal in PORTALS:
         if session.get(PortalSettings, portal) is None:
@@ -175,4 +202,7 @@ def ensure_defaults(session: Session) -> None:
             session.add(PortalState(portal=portal))
     if session.get(AppSettings, 1) is None:
         session.add(AppSettings(id=1))
+    if session.scalar(select(AnswerEntry.id).limit(1)) is None:
+        for label, aliases, kind, sensitive in ANSWER_SEED:
+            session.add(AnswerEntry(label=label, aliases=aliases, kind=kind, sensitive=sensitive))
     session.commit()

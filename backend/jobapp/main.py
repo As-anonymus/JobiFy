@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
-from jobapp.api import applications, home, profiles, settings as settings_api
+from jobapp.api import answers as answers_api, applications, home, profiles, settings as settings_api
 from jobapp.browser import BrowserManager
 from jobapp.config import Settings, get_secret, get_settings
 from jobapp.portals.naukri.adapter import NaukriAdapter
@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(settings_api.router)
     app.include_router(applications.router)
     app.include_router(home.router)
+    app.include_router(answers_api.router)
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:
