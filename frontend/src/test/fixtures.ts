@@ -1,4 +1,4 @@
-import type { AppSettings, ApplicationCard, ApplicationDetail, Home, PortalSettings, ProfileInput } from "../api/types";
+import type { AppSettings, ApplicationCard, ApplicationDetail, Home, PortalSettings, ProfileInput, Tracker } from "../api/types";
 
 export const NAUKRI_PORTAL = {
   portal: "naukri",
@@ -95,3 +95,11 @@ export const PS_DEFAULT: PortalSettings = {
 };
 
 export const APP_DEFAULT: AppSettings = { daily_mail_cap: 15, tailor_enabled: false, paused: false };
+
+export const TRACKER_LIST: Tracker = {
+  items: [
+    { ...CARD_92, id: 7, status: "applied", chips: ["applied", "mail_sent"] },
+    { ...CARD_60, id: 8, status: "interview", chips: ["interview"] },
+  ],
+  counts: { all: 2, replied: 0, interview: 1, failed: 0 },
+};

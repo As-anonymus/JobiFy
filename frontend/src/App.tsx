@@ -4,6 +4,8 @@ import { ApiError, apiGet } from "./api/client";
 import { ToastProvider } from "./components/Toast";
 import Home from "./screens/Home";
 import Review from "./screens/Review";
+import Tracker from "./screens/Tracker";
+import ApplicationDetail from "./screens/ApplicationDetail";
 import { TabBar } from "./components/TabBar";
 
 /** Never retry a 401 (the client already redirected to login); cap other retries at 2. */
@@ -41,7 +43,8 @@ export function AppRoutes() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/review" element={<Review />} />
-        <Route path="/tracker" element={<Placeholder text="Tracker goes here." />} />
+        <Route path="/tracker" element={<Tracker />} />
+        <Route path="/tracker/:id" element={<ApplicationDetail />} />
         <Route path="/profiles" element={<Placeholder text="Profiles go here." />} />
         <Route path="/more" element={<Placeholder text="Settings go here." />} />
       </Routes>
