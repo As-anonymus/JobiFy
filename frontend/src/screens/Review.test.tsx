@@ -123,4 +123,21 @@ describe("Review", () => {
     renderAt("/review");
     expect(await screen.findByText("No new matches. Scan overdue.")).toBeInTheDocument();
   });
+
+  test("multi-select sends an array", async () => {
+    const card = { ...CARD_NEEDS_ANSWER, id: 5, pending_questions: [{ text: "Skills?", kind: "multi", options: ["Go", "Rust", "Python"] }] };
+    const calls = mockFetch({
+      ...base,
+      "/api/review": { ready: [], needs_answer: [card] },
+      "POST /api/applications/5/answers": { ...card, status: "queued" },
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.click(screen.getByText("Go"));
+    await userEvent.click(screen.getByText("Python"));
+    await userEvent.click(screen.getByText("Save & Apply"));
+    await waitFor(() =>
+      expect(calls).toContainEqual(["POST", "/api/applications/5/answers", { answers: [{ question: "Skills?", answer: ["Go", "Python"] }] }]),
+    );
+  });
 });

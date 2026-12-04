@@ -75,13 +75,38 @@ describe("Home", () => {
   });
 
   test("scan shows scanning then new-match toast", async () => {
-    let scanning = true;
-    mockFetch({ "/api/me": { email: "a@b.c" }, get "/api/home"() { return home({ scanning, last_new: 4 }); } });
+    let n = 0;
+    const seq = () => {
+      n += 1;
+      if (n <= 2) return home({ scanning: false }); // initial load and the post-scan refetch miss it
+      if (n <= 4) return home({ scanning: true });
+      return home({ scanning: false, last_new: 4, last_scan_at: new Date().toISOString() });
+    };
+    mockFetch({
+      "/api/me": { email: "a@b.c" },
+      get "/api/home"() { return seq(); },
+      "POST /api/portals/naukri/scan": [202, { started: true, reason: "started" }],
+    });
     renderAt("/");
+    await userEvent.click(await screen.findByText("Scan now"));
     expect(await screen.findByText("Scanning…")).toBeDisabled();
-    scanning = false;
-    expect(await screen.findByText("4 new matches", {}, { timeout: 5000 })).toBeInTheDocument();
-  }, 10000);
+    await new Promise((r) => setTimeout(r, 3500));
+    expect(screen.getByText("Scanning…")).toBeDisabled();
+    expect(await screen.findByText("4 new matches", {}, { timeout: 8000 })).toBeInTheDocument();
+  }, 20000);
+
+  test("no new-matches toast when the scan left the portal unhealthy", async () => {
+    let n = 0;
+    mockFetch({
+      "/api/me": { email: "a@b.c" },
+      get "/api/home"() { n += 1; return n <= 1 ? home() : n <= 3 ? home({ scanning: true }) : home({ scanning: false, health: "needs_login" }); },
+      "POST /api/portals/naukri/scan": [202, { started: true, reason: "started" }],
+    });
+    renderAt("/");
+    await userEvent.click(await screen.findByText("Scan now"));
+    await waitFor(() => expect(screen.getAllByText("Log in to Naukri on the Mac").length).toBeGreaterThan(0), { timeout: 8000 });
+    expect(screen.queryByText(/new matches/)).toBeNull();
+  }, 20000);
 
   test("shows why the queue is waiting", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ queued: 3, queue_wait: "next in 2 min" }) });

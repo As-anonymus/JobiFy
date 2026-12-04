@@ -92,7 +92,7 @@ export default function Review() {
           card={c}
           actions={
             tab === "needs_answer" ? (
-              <NeedsAnswer card={c} busy={saveAnswers.isPending} onSubmit={(answers) => saveAnswers.mutate({ id: c.id, answers })} />
+              <NeedsAnswer card={c} busy={saveAnswers.isPending && saveAnswers.variables?.id === c.id} onSubmit={(answers) => saveAnswers.mutate({ id: c.id, answers })} />
             ) : (
               <div className="btns">
                 <button type="button" className="btn" onClick={() => act.mutate({ id: c.id, action: "skip" })}>Skip</button>

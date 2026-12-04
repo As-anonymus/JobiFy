@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { lastScanLabel, nextScanLabel } from "../api/format";
@@ -11,7 +11,6 @@ const greeting = () => {
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 };
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string } {
   if (p.health === "needs_login") return { cls: "bad", text: `Log in to ${cap(p.portal)} on the Mac` };
@@ -20,12 +19,19 @@ function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string
   return { cls: "ok", text: "Online" };
 }
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 const SCAN_REASONS: Record<string, string> = {
   running: "Already scanning",
   paused: "Paused",
   inactive: "Outside active hours",
-  needs_login: "Log in to Naukri on the Mac",
 };
+const reasonText = (reason: string, portal: string) =>
+  reason === "needs_login" ? `Log in to ${cap(portal)} on the Mac` : (SCAN_REASONS[reason] ?? reason);
+const WATCH_GIVE_UP_MS = 60_000;
+
+// A scan started from this phone: shown as Scanning… until the worker has been seen scanning and then idle.
+type Watch = { since: number; seen: boolean; lastScan: string | null };
 
 function PortalCard({ p, paused, onScan, scanning }: { p: PortalHealth; paused: boolean; onScan: () => void; scanning: boolean }) {
   const st = statusOf(p, paused);
@@ -62,19 +68,36 @@ function PortalCard({ p, paused, onScan, scanning }: { p: PortalHealth; paused: 
 export default function Home() {
   const qc = useQueryClient();
   const toast = useToast();
-  const { data, isError, error } = useQuery({
+  const [watch, setWatch] = useState<Record<string, Watch>>({});
+  const { data, isError, error, dataUpdatedAt } = useQuery({
     queryKey: ["home"],
     queryFn: () => apiGet<HomeData>("/api/home"),
     refetchInterval: (q) =>
-      q.state.data?.worker.portals.some((p) => p.scanning || p.applying || p.queued > 0) ? 3_000 : 60_000,
+      Object.keys(watch).length > 0 ||
+      q.state.data?.worker.portals.some((p) => p.scanning || p.applying || (p.queued > 0 && !p.queue_wait))
+        ? 3_000
+        : 60_000,
   });
-  const wasScanning = useRef<Record<string, boolean>>({});
   useEffect(() => {
-    for (const p of data?.worker.portals ?? []) {
-      if (wasScanning.current[p.portal] && !p.scanning) toast(`${p.last_new} new matches`);
-      wasScanning.current[p.portal] = p.scanning;
+    const portals = data?.worker.portals ?? [];
+    let next = watch;
+    const set = (portal: string, w: Watch | null) => {
+      next = { ...next };
+      if (w) next[portal] = w;
+      else delete next[portal];
+    };
+    for (const [portal, w] of Object.entries(watch)) {
+      const p = portals.find((x) => x.portal === portal);
+      if (!p) continue;
+      if (p.scanning && !w.seen) set(portal, { ...w, seen: true });
+      else if (!p.scanning && w.seen) {
+        set(portal, null);
+        if (p.health !== "ok") toast(statusOf(p, false).text);
+        else if (p.last_scan_at !== w.lastScan) toast(`${p.last_new} new matches`);
+      } else if (!p.scanning && !w.seen && Date.now() - w.since > WATCH_GIVE_UP_MS) set(portal, null);
     }
-  }, [data, toast]);
+    if (next !== watch) setWatch(next);
+  }, [dataUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const invalidate = () => qc.invalidateQueries({ queryKey: ["home"] });
   const pauseToggle = useMutation({
     mutationFn: (paused: boolean) => apiSend<void>("POST", paused ? "/api/resume" : "/api/pause"),
@@ -84,8 +107,10 @@ export default function Home() {
   const scan = useMutation({
     mutationFn: (portal: string) =>
       apiSend<{ started: boolean; reason: string }>("POST", `/api/portals/${portal}/scan`),
-    onSuccess: (r) => {
-      if (r && !r.started) toast(SCAN_REASONS[r.reason] ?? r.reason);
+    onSuccess: (r, portal) => {
+      if (r && !r.started) return toast(reasonText(r.reason, portal));
+      const lastScan = data?.worker.portals.find((p) => p.portal === portal)?.last_scan_at ?? null;
+      setWatch((w) => ({ ...w, [portal]: { since: Date.now(), seen: false, lastScan } }));
     },
     onSettled: invalidate,
     onError: (e) => {
@@ -117,7 +142,7 @@ export default function Home() {
         </button>
       </div>
       {worker.portals.map((p) => (
-        <PortalCard key={p.portal} p={p} paused={worker.paused} scanning={p.scanning || (scan.isPending && scan.variables === p.portal)} onScan={() => scan.mutate(p.portal)} />
+        <PortalCard key={p.portal} p={p} paused={worker.paused} scanning={p.scanning || p.portal in watch || (scan.isPending && scan.variables === p.portal)} onScan={() => scan.mutate(p.portal)} />
       ))}
       <h3>Needs you</h3>
       <div className="card">
