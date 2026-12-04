@@ -1,0 +1,21 @@
+{"jobDetails": [
+  {"jobId": "041224000001", "title": "Data Scientist", "companyName": "Acme Health",
+   "jdURL": "/job-listings-data-scientist-acme-health-pune-3-to-5-years-041224000001",
+   "createdDate": 1796300000000,
+   "placeholders": [{"type": "experience", "label": "3-5 Yrs"},
+                    {"type": "salary", "label": "10-15 Lacs PA"},
+                    {"type": "location", "label": "Hybrid - Pune"}],
+   "tagsAndSkills": "Python,Machine Learning,Azure",
+   "jobDescription": "<p>Build models.</p><p>Send CV to hr@acmehealth.in</p>"},
+  {"jobId": "041224000002", "title": "ML Engineer", "companyName": "Remoteco",
+   "jdURL": "https://www.naukri.com/job-listings-ml-engineer-remoteco-remote-2-to-4-years-041224000002",
+   "createdDate": 1796300000000,
+   "placeholders": [{"type": "experience", "label": "2-4 Yrs"},
+                    {"type": "location", "label": "Remote"}],
+   "tagsAndSkills": "Python,PyTorch",
+   "jobDescription": "<div>Remote role</div>"},
+  {"jobId": "041224000003", "title": "Analyst", "jdURL": "/job-listings-analyst-041224000003",
+   "placeholders": []},
+  {"title": "Engineer", "companyName": "NoId Inc", "jdURL": "/job-listings-engineer-noid",
+   "placeholders": []}
+]}
