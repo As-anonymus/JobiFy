@@ -76,3 +76,13 @@ def make_job(session):
         return job
 
     return make
+
+
+@pytest.fixture
+def owner_client(settings, engine):
+    from jobapp import auth
+
+    app = create_app(settings, engine=engine)
+    app.dependency_overrides[auth.require_owner] = lambda: "owner@example.com"
+    with TestClient(app) as c:
+        yield c

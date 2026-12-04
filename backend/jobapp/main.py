@@ -1,7 +1,8 @@
 from fastapi import FastAPI
+from starlette.middleware.sessions import SessionMiddleware
 
-from jobapp import db
-from jobapp.config import Settings, get_settings
+from jobapp import auth, db
+from jobapp.config import Settings, get_secret, get_settings
 
 
 def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
@@ -14,6 +15,17 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app = FastAPI(title="jobapp")
     app.state.settings = settings
     app.state.engine = engine
+
+    auth.configure_oauth(settings)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=get_secret("session_secret"),
+        max_age=30 * 24 * 3600,
+        same_site="lax",
+        https_only=settings.public_base_url.startswith("https"),
+    )
+    app.include_router(auth.router)
+    app.include_router(auth.api_router)
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:
