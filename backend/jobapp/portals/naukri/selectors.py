@@ -1,0 +1,72 @@
+"""Every Naukri apply-flow selector and text marker, in one place.
+
+"Observed" entries come from the two recorded applies on 2026-12-04 (docs/naukri-apply-notes.md,
+fixtures in tests/fixtures/naukri/apply/). "NOT observed" entries are conservative guesses for
+states nobody has seen yet; they only ever stop an apply, never start one.
+"""
+import re
+
+# --- Network (observed: apply_*.json, respond_*.json) ---
+# POST on clicking Apply; its JSON decides instant apply vs chatbot.
+APPLY_ENDPOINT = "/apply-workflow/v1/apply"
+# POST per chatbot answer; its JSON is the next bot turn (or the final commit).
+RESPOND_ENDPOINT = "/chatbot-services/botapi/v5/respond"
+
+# --- Job page header (observed: job_header_apply_button.html) ---
+# The styles_apply-button__* class is a hashed CSS module, so match the id.
+APPLY_BUTTON = "#apply-button"
+# R10: proceed only when the apply button reads exactly this (trimmed, case-insensitive).
+APPLY_TEXT = "apply"
+
+# --- Job page header, NOT observed (R10; synthetic fixtures *_synthetic.html) ---
+# Already applied: the apply button, or a separate #already-applied marker, reading exactly "Applied".
+# Strict on purpose: a false "applied" would drop a job without applying.
+APPLIED_TEXT_RE = re.compile(r"^applied$", re.IGNORECASE)
+ALREADY_APPLIED = "#already-applied"
+# Company site: any header button whose text mentions the company site, or a company-site button.
+COMPANY_SITE_TEXT_RE = re.compile(r"company\s*site", re.IGNORECASE)
+COMPANY_SITE_BUTTON = "#company-site-button, [class*='company-site-button']"
+# Header region holding the buttons (observed: styles_jhc__apply-button-container__*).
+HEADER_BUTTONS = "div[class*='apply-button-container'] button"
+# A logged-out page asks to log in or register instead of offering Apply.
+LOGIN_TEXT_RE = re.compile(r"\blog\s*in\b|\blogin\b|\bregister\b", re.IGNORECASE)
+
+# --- Challenges, NOT observed (spec 7.3: they stop the whole portal) ---
+# Only VISIBLE matches count. An invisible reCAPTCHA (size=invisible, its hidden response textarea)
+# can sit on ordinary pages and must not stop the portal.
+CAPTCHA = "iframe[src*='captcha' i]:not([src*='size=invisible']), iframe[title*='captcha' i], [id*='captcha' i]"
+OTP_INPUT = "input[name*='otp' i], input[id*='otp' i], input[placeholder*='otp' i]"
+
+# --- Chatbot drawer (observed: chatbot_drawer_*.html) ---
+# The id prefix (_sj0n53812Drawer) is per instance, so match by class.
+DRAWER = "div.chatbot_Drawer"
+# Bot lines; the question text is in the span. The greeting comes first.
+BOT_LINE = "ul.list > li.botItem.chatbot_ListItem:not(.loader)"
+BOT_LINE_TEXT = ".botMsg span"
+# Typing dots while the bot is "typing": wait for it to go before reading the question.
+LOADER = "li.botItem.loader"
+# Every message row (bot, user, logo), in order; the last one tells whose turn it is.
+LIST_ITEM = "ul.list > li"
+BOT_LOGO_CLASS = "botLogo"
+USER_ITEM_CLASS = "userItem"
+# Text input: a contenteditable div, not an <input>.
+TEXT_INPUT = "div.textArea[contenteditable='true']"
+# Holds the text input; it gains d-none once the conversation is over (drawer 5).
+INPUT_CONTAINER = ".chatbot_SendMessageContainer"
+HIDDEN_CLASS = "d-none"
+# The "Save" (send) control: div.send carries .disabled until the input has text.
+SEND_ENABLED = "div.send:not(.disabled) > div.sendMsg"
+# Never click these: the close icon abandons the questionnaire; the pencil edits a sent answer.
+NEVER_CLICK = ".crossIcon, .chatbot_Nav, .editMsg"
+# Message bubbles: option labels are never looked for inside these.
+MESSAGE_BUBBLES = ".botMsg, .userMsg, .chatbot_Nav"
+# Choice inputs, NOT observed (only text questions were seen): options are clicked by their exact
+# visible label inside the drawer; a native dropdown is the one fallback.
+DROPDOWN = "select"
+DROPDOWN_OPTION = "option"
+
+# --- Success (observed: applied_confirmation_*.html) ---
+# The confirmation page's <title>; recorded for reference, the text marker below is what is checked.
+CONFIRMATION_TITLE = "Apply Confirmation"
+CONFIRMATION_TEXT = ".acp-header-container .applied-job-content .job-title-text"
+CONFIRMATION_MARKER = "Applied to"

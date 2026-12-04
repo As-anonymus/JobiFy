@@ -30,6 +30,9 @@ dev = ["pytest", "pytest-asyncio", "time-machine"]
 [tool.pytest.ini_options]
 pythonpath = ["backend", "tests"]
 asyncio_mode = "auto"
+markers = [
+    "browser: launches a throwaway headless Chrome (channel=chrome)",
+]
 filterwarnings = [
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]

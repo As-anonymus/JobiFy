@@ -1,0 +1,208 @@
+import json
+
+from jobapp.answers import AnswerBank, Question
+from jobapp.models import AnswerEntry
+from jobapp.portals.naukri.chatbot import (
+    ApplyTraffic,
+    ChatbotError,
+    UnsupportedInput,
+    question_from_turn,
+    run_chatbot,
+)
+from helpers import FIXTURES
+
+APPLY_DIR = FIXTURES / "naukri" / "apply"
+
+
+def body(name: str) -> dict:
+    return json.loads((APPLY_DIR / name).read_text())["body"]
+
+
+def entry(id, label, answer, aliases, kind="text"):
+    return AnswerEntry(id=id, label=label, answer=answer, aliases=aliases, kind=kind)
+
+
+PY = Question("How many years of experience do you have in Python?")
+SQL = Question("How many years of experience do you have in SQL?")
+AWS = Question("How many years of experience do you have in AWS ?")
+
+
+class FakeChatbot:
+    """Scripted chatbot: asks `questions` in order, then reports `final`."""
+
+    def __init__(self, questions, final="applied", pending=None, fail_answer=None):
+        self.questions = list(questions)
+        self.final = final
+        self.pending = pending  # what unanswered_questions() returns; None = derive from script
+        self.fail_answer = fail_answer
+        self.answers: list[tuple[Question, object]] = []
+        self.i = 0
+
+    async def current_question(self):
+        return self.questions[self.i] if self.i < len(self.questions) else None
+
+    async def answer(self, q, value):
+        if self.fail_answer is not None:
+            raise self.fail_answer
+        self.answers.append((q, value))
+        self.i += 1
+
+    async def outcome(self):
+        return self.final if self.i >= len(self.questions) else "pending"
+
+    async def unanswered_questions(self):
+        if self.pending is not None:
+            return tuple(self.pending)
+        return tuple(self.questions[self.i:])
+
+
+def counting_delay():
+    calls = []
+
+    async def delay():
+        calls.append(1)
+
+    return delay, calls
+
+
+def bank(*entries):
+    return AnswerBank(list(entries))
+
+
+PY_E = entry(1, "Python experience", "5", ["python"], "number")
+SQL_E = entry(2, "SQL experience", "4", ["sql"], "number")
+AWS_E = entry(3, "AWS experience", "2", ["aws"], "number")
+
+
+async def test_unknown_question_stops_before_answering():
+    cb = FakeChatbot([PY, SQL, AWS])
+    delay, delays = counting_delay()
+    r = await run_chatbot(cb, bank(PY_E), delay)
+    assert r.outcome == "needs_answer"
+    # Python was answered; SQL is unknown, so nothing was typed for it.
+    assert [q for q, _ in cb.answers] == [PY]
+    assert len(delays) == 1
+    # Every still-unanswered question the bank cannot answer comes back in one go.
+    assert r.questions == (SQL, AWS)
+
+
+async def test_unknown_question_skips_pending_questions_the_bank_knows():
+    cb = FakeChatbot([SQL, PY, AWS])
+    r = await run_chatbot(cb, bank(PY_E), counting_delay()[0])
+    assert r.outcome == "needs_answer" and cb.answers == []
+    assert r.questions == (SQL, AWS)
+
+
+async def test_unknown_question_without_questionnaire_returns_current_only():
+    cb = FakeChatbot([PY, SQL, AWS], pending=())
+    r = await run_chatbot(cb, bank(), counting_delay()[0])
+    assert r.outcome == "needs_answer" and r.questions == (PY,) and cb.answers == []
+
+
+async def test_known_questions_answered_then_applied():
+    cb = FakeChatbot([PY, SQL, AWS])
+    delay, delays = counting_delay()
+    r = await run_chatbot(cb, bank(PY_E, SQL_E, AWS_E), delay)
+    assert r.outcome == "applied"
+    assert [(q.text, v) for q, v in cb.answers] == [(PY.text, "5"), (SQL.text, "4"), (AWS.text, "2")]
+    assert len(delays) == 3
+
+
+async def test_choice_and_multi_values_passed_through():
+    notice = Question("What is your notice period?", "choice", ("Immediate", "15 days", "1 month"))
+    langs = Question("Which languages do you know?", "multi", ("Python", "Java", "SQL"))
+    cb = FakeChatbot([notice, langs])
+    b = bank(entry(1, "Notice period", "15 days", ["notice period"], "choice"),
+             entry(2, "Languages known", "Python, SQL", ["languages"], "choice"))
+    r = await run_chatbot(cb, b, counting_delay()[0])
+    assert r.outcome == "applied"
+    assert cb.answers == [(notice, "15 days"), (langs, ("Python", "SQL"))]
+
+
+async def test_too_many_questions_fails():
+    qs = [Question(f"Years of experience in python round {i}?") for i in range(4)]
+    cb = FakeChatbot(qs)
+    r = await run_chatbot(cb, bank(PY_E), counting_delay()[0], max_questions=3)
+    assert r.outcome == "failed" and r.reason == "Too many questions"
+    assert len(cb.answers) == 3
+
+
+async def test_used_entry_ids_reported():
+    cb = FakeChatbot([PY, AWS])
+    r = await run_chatbot(cb, bank(PY_E, SQL_E, AWS_E), counting_delay()[0])
+    assert r.outcome == "applied" and r.used_entry_ids == (1, 3)
+
+
+async def test_unsupported_input_fails_with_reason():
+    cb = FakeChatbot([PY], fail_answer=UnsupportedInput(PY.text))
+    r = await run_chatbot(cb, bank(PY_E), counting_delay()[0])
+    assert r.outcome == "failed"
+    assert r.reason == f"Could not answer '{PY.text}' (unsupported input)"
+
+
+async def test_unsupported_kind_fails_without_answering():
+    upload = Question("Upload your portfolio", "file")
+    cb = FakeChatbot([upload])
+    r = await run_chatbot(cb, bank(entry(1, "Portfolio", "x", ["portfolio"])), counting_delay()[0])
+    assert r.outcome == "failed" and "unsupported input" in r.reason and cb.answers == []
+
+
+async def test_chatbot_error_becomes_failed():
+    cb = FakeChatbot([PY], fail_answer=ChatbotError("No reply from the chatbot"))
+    r = await run_chatbot(cb, bank(PY_E), counting_delay()[0])
+    assert r.outcome == "failed" and r.reason == "No reply from the chatbot"
+
+
+async def test_no_question_and_no_success_fails():
+    cb = FakeChatbot([], final="pending")
+    r = await run_chatbot(cb, bank(), counting_delay()[0])
+    assert r.outcome == "failed" and "without" in r.reason
+
+
+# --- JSON parsing (observed fixtures) ---
+
+def test_question_from_first_turn_skips_greeting():
+    q = question_from_turn(body("apply_chatbot.json")["chatbotResponse"])
+    assert q == PY
+
+
+def test_question_from_respond_turns():
+    assert question_from_turn(body("respond_q2.json")) == SQL
+    assert question_from_turn(body("respond_q3.json")) == AWS
+
+
+def test_final_turn_has_no_question():
+    assert question_from_turn(body("respond_done.json")) is None
+
+
+def test_question_from_turn_with_options():
+    # SYNTHETIC: option-bearing turns were never observed (docs/naukri-apply-notes.md, "Not observed").
+    turn = {"speechResponse": [{"response": "Are you willing to relocate?", "type": "text"}],
+            "input": {"type": "radio"},
+            "options": [{"id": "1", "label": "Yes"}, {"id": "2", "label": "No"}]}
+    assert question_from_turn(turn) == Question("Are you willing to relocate?", "choice", ("Yes", "No"))
+    turn = {**turn, "input": {"type": "checkbox"}}
+    assert question_from_turn(turn).kind == "multi"
+
+
+def test_traffic_instant_and_committed():
+    t = ApplyTraffic("041226011455")
+    t.record("apply", 200, body("apply_instant.json"))
+    assert t.instant_applied() and not t.committed()
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, body("apply_chatbot.json"))
+    assert not t.instant_applied() and t.latest_turn()["currentNodeName"] == "apply0"
+    t.record("respond", 200, body("respond_q2.json"))
+    assert t.latest_turn()["currentNodeName"] == "apply1" and not t.committed()
+    t.record("respond", 200, body("respond_done.json"))
+    assert t.committed()
+
+
+def test_traffic_unanswered_questions():
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, body("apply_chatbot.json"))
+    assert t.unanswered_questions() == (PY, SQL, AWS)
+    t.record("respond", 200, body("respond_q2.json"))
+    assert t.unanswered_questions() == (SQL, AWS)
+    t.record("respond", 200, body("respond_q3.json"))
+    assert t.unanswered_questions() == (AWS,)

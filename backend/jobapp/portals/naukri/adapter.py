@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import random
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
@@ -9,15 +11,23 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from jobapp.browser import BrowserManager
 from jobapp.matching import ProfileSpec
-from jobapp.portals.base import JobDetail, JobPosting, PortalError, PortalNeedsLogin
+from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError, PortalNeedsLogin
+from jobapp.portals.naukri import selectors as S
+from jobapp.portals.naukri.chatbot import ApplyTraffic, Delay, PlaywrightChatbotPage, human_delay, run_chatbot
 from jobapp.portals.naukri.filters import build_search_url
 from jobapp.portals.naukri.parse import parse_job_detail, parse_search_response
 from jobapp.portals.text import extract_emails
+
+if TYPE_CHECKING:
+    from jobapp.answers import AnswerBank
+    from jobapp.models import Job
 
 SEARCH_MARKER = "/jobapi/v3/search"
 DETAIL_MARKER = "/jobapi/v4/job/"
 PAGE_SIZE = 20
 TIMEOUT_MS = 20_000
+# Whole apply (page load + chatbot); well inside the queue's 300 s budget.
+APPLY_DEADLINE_SECONDS = 240
 
 
 def _is_login_wall(status: int, final_url: str) -> bool:
@@ -27,10 +37,12 @@ def _is_login_wall(status: int, final_url: str) -> bool:
 class NaukriAdapter:
     name = "naukri"
 
-    def __init__(self, browser: BrowserManager, max_pages: int = 2, rng: random.Random | None = None) -> None:
+    def __init__(self, browser: BrowserManager, max_pages: int = 2, rng: random.Random | None = None,
+                 apply_delay: Delay | None = None) -> None:
         self._browser = browser
         self._max_pages = max_pages
         self._rng = rng or random.Random()
+        self._apply_delay = apply_delay or human_delay
 
     async def _capture_json(self, page: Page, url: str, marker: str) -> tuple[int, dict | None, str]:
         try:
@@ -98,6 +110,115 @@ class NaukriAdapter:
             return parse_job_detail(data)
         return JobDetail(description=posting.description, emails=extract_emails(posting.description))
 
+    async def apply(self, job: Job, bank: AnswerBank) -> ApplyResult:
+        """Apply on the job page in the portal's own Chrome. Raises PortalNeedsLogin on a login wall
+        or challenge; every other problem is a `failed` result with a reason and a screenshot."""
+        ctx = await self._browser.context(self.name)
+        page = await ctx.new_page()
+        traffic = ApplyTraffic(job.portal_job_id)
+        page.on("response", traffic.on_response)
+        try:
+            try:
+                async with asyncio.timeout(APPLY_DEADLINE_SECONDS):
+                    result = await self._apply_on(page, job, bank, traffic)
+            except PortalNeedsLogin:
+                raise
+            except TimeoutError:
+                result = ApplyResult("failed", reason=f"Apply took longer than {APPLY_DEADLINE_SECONDS} s")
+            except Exception as e:
+                result = ApplyResult("failed", reason=f"Unexpected error: {str(e) or type(e).__name__}")
+            if result.outcome == "failed" and result.screenshot is None:
+                result = replace(result, screenshot=await self._screenshot(page))
+            return result
+        finally:
+            traffic.close()
+            await self._close(page)
+
+    async def _apply_on(self, page: Page, job: Job, bank: AnswerBank, traffic: ApplyTraffic) -> ApplyResult:
+        try:
+            response = await page.goto(job.url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+        except PlaywrightError as exc:
+            return ApplyResult("failed", reason=f"Could not open the job page: {exc}")
+        if _is_login_wall(response.status if response else 200, page.url):
+            raise PortalNeedsLogin("Naukri login required")
+        await self._raise_if_challenge(page)
+
+        state, text = await self._button_state(page)
+        if state == "login":
+            raise PortalNeedsLogin("Naukri login required")
+        if state == "applied":
+            return ApplyResult("applied")
+        if state == "company":
+            return ApplyResult("failed", reason="Redirects to company site")
+        if state == "missing":
+            await self._raise_if_challenge(page)
+            return ApplyResult("failed", reason="Apply button not found")
+        if state == "other":
+            return ApplyResult("failed", reason=f"Apply button says '{text}'")
+
+        await page.locator(S.APPLY_BUTTON).first.click()
+        if not await _wait_for(lambda: traffic.apply_status is not None, TIMEOUT_MS):
+            if _is_login_wall(200, page.url):
+                raise PortalNeedsLogin("Naukri login required")
+            await self._raise_if_challenge(page)
+            return ApplyResult("failed", reason="No apply response from Naukri")
+        if traffic.apply_status in (401, 403):
+            raise PortalNeedsLogin("Naukri login required")
+        chatbot = PlaywrightChatbotPage(page, traffic)
+        if traffic.instant_applied():
+            await chatbot.outcome()  # lets the page reach its confirmation before we close it
+            return ApplyResult("applied")
+        if (failure := traffic.apply_failure()) is not None:
+            return ApplyResult("failed", reason=failure)
+        if traffic.latest_turn() is not None:
+            try:
+                await page.locator(S.DRAWER).last.wait_for(state="visible", timeout=TIMEOUT_MS)
+            except PlaywrightTimeout:
+                return ApplyResult("failed", reason="Chatbot did not open")
+            return await run_chatbot(chatbot, bank, self._apply_delay)
+        if await chatbot.outcome() == "applied":
+            return ApplyResult("applied")
+        status = traffic.apply_status
+        return ApplyResult("failed", reason="Unexpected apply response" + (f" (HTTP {status})" if status != 200 else ""))
+
+    @staticmethod
+    async def _button_state(page: Page) -> tuple[str, str]:
+        """R10: ok only for an apply button reading exactly "Apply"; never guess otherwise."""
+        try:
+            await page.locator(f"{S.APPLY_BUTTON}, {S.ALREADY_APPLIED}, {S.COMPANY_SITE_BUTTON}").first.wait_for(
+                state="attached", timeout=TIMEOUT_MS)
+        except PlaywrightTimeout:
+            return "missing", ""
+        marker = page.locator(S.ALREADY_APPLIED)
+        if await marker.count() and S.APPLIED_TEXT_RE.match((await marker.first.inner_text()).strip()):
+            return "applied", ""
+        button = page.locator(S.APPLY_BUTTON)
+        text = " ".join((await button.first.inner_text()).split()) if await button.count() else ""
+        if S.APPLIED_TEXT_RE.match(text):
+            return "applied", text
+        header_texts = await page.locator(S.HEADER_BUTTONS).all_inner_texts()
+        if (await page.locator(S.COMPANY_SITE_BUTTON).count()
+                or any(S.COMPANY_SITE_TEXT_RE.search(t) for t in [text, *header_texts])):
+            return "company", text
+        if S.LOGIN_TEXT_RE.search(text):
+            return "login", text
+        if not text and not await button.count():
+            return "missing", ""
+        return ("ok" if text.lower() == S.APPLY_TEXT else "other"), text
+
+    @staticmethod
+    async def _raise_if_challenge(page: Page) -> None:
+        for selector in (S.CAPTCHA, S.OTP_INPUT):
+            if await page.locator(selector).filter(visible=True).count():
+                raise PortalNeedsLogin("Naukri challenge (CAPTCHA or OTP) needs the owner")
+
+    @staticmethod
+    async def _screenshot(page) -> bytes | None:
+        try:
+            return await page.screenshot()
+        except PlaywrightError:
+            return None
+
     @staticmethod
     async def _close(page) -> None:
         close = getattr(page, "close", None)
@@ -106,3 +227,13 @@ class NaukriAdapter:
                 await close()
             except PlaywrightError:
                 pass
+
+
+async def _wait_for(condition, timeout_ms: int, poll: float = 0.2) -> bool:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_ms / 1000
+    while not condition():
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(poll)
+    return True
