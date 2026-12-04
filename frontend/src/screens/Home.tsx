@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
-import { nextScanLabel } from "../api/format";
+import { lastScanLabel, nextScanLabel } from "../api/format";
 import type { Home as HomeData, PortalHealth } from "../api/types";
 import { useToast } from "../components/Toast";
 import { logoColor } from "../components/JobCard";
@@ -30,6 +30,7 @@ function PortalCard({ p, paused, onScan, scanning }: { p: PortalHealth; paused: 
           <b>{st.text}</b> <span className="muted sm">· {nextScanLabel([p])}</span>
         </div>
       </div>
+      <div className="sm muted" style={{ marginTop: 8 }}>{lastScanLabel(p.last_scan_at)}</div>
       <div className="sm muted" style={{ marginTop: 8 }}>
         {cap(p.portal)} daily cap · {p.applied_today} / {p.daily_apply_cap}
       </div>

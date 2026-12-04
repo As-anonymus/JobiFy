@@ -1,11 +1,20 @@
 import type { PortalHealth } from "./types";
 
-/** "next scan in N min" (rounded up, minimum 1) from the earliest next_scan_at, or "next scan pending". */
+/**
+ * "next scan in N min" (rounded up) from the earliest next_scan_at, "scan overdue" once that
+ * time has passed (a scan is running or the worker is stuck), or "next scan pending".
+ */
 export function nextScanLabel(portals: Pick<PortalHealth, "next_scan_at">[]): string {
   const times = portals.flatMap((p) => (p.next_scan_at ? [new Date(p.next_scan_at).getTime()] : []));
   if (times.length === 0) return "next scan pending";
-  const mins = Math.max(1, Math.ceil((Math.min(...times) - Date.now()) / 60000));
-  return `next scan in ${mins} min`;
+  const ms = Math.min(...times) - Date.now();
+  if (ms <= 0) return "scan overdue";
+  return `next scan in ${Math.ceil(ms / 60000)} min`;
+}
+
+/** "Last scan 20m ago", or "No scan yet". */
+export function lastScanLabel(iso: string | null, now: number = Date.now()): string {
+  return iso ? `Last scan ${relativeTime(iso, now)} ago` : "No scan yet";
 }
 
 /** Compact relative time: "Xm", "Xh" or "Xd" since `iso` (never negative). */

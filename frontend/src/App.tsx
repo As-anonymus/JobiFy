@@ -12,9 +12,9 @@ import More from "./screens/More";
 import Pacing from "./screens/Pacing";
 import { TabBar } from "./components/TabBar";
 
-/** Never retry a 401 (the client already redirected to login); cap other retries at 2. */
+/** Retry only network errors and 5xx, at most twice; a 4xx will not change on retry. */
 export const shouldRetry = (count: number, err: unknown) =>
-  !(err instanceof ApiError && err.status === 401) && count < 2;
+  !(err instanceof ApiError && err.status < 500) && count < 2;
 
 export const makeQueryClient = () =>
   new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: shouldRetry } } });

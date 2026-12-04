@@ -54,4 +54,23 @@ describe("Home", () => {
     await userEvent.click(await screen.findByText("Scan now"));
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
+
+  test("an overdue scan says so instead of a clamped minute", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ next_scan_at: new Date(Date.now() - 30 * 60000).toISOString() }) });
+    renderAt("/");
+    expect(await screen.findByText(/scan overdue/)).toBeInTheDocument();
+    expect(screen.queryByText(/next scan in/)).not.toBeInTheDocument();
+  });
+
+  test("shows when the last scan ran", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ last_scan_at: new Date(Date.now() - 20 * 60000).toISOString() }) });
+    renderAt("/");
+    expect(await screen.findByText("Last scan 20m ago")).toBeInTheDocument();
+  });
+
+  test("shows that no scan has run yet", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ last_scan_at: null }) });
+    renderAt("/");
+    expect(await screen.findByText("No scan yet")).toBeInTheDocument();
+  });
 });

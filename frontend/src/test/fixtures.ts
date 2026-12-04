@@ -4,7 +4,7 @@ export const NAUKRI_PORTAL = {
   portal: "naukri",
   health: "ok",
   last_error: "",
-  next_scan_at: "2026-12-04T10:00:00Z",
+  next_scan_at: new Date(Date.now() + 7 * 60000).toISOString(), // relative: a fixed time would turn "overdue"
   last_scan_at: "2026-12-04T09:40:00Z",
   applied_today: 12,
   daily_apply_cap: 25,

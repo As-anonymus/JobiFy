@@ -3,7 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { expect, test, vi } from "vitest";
-import { AppRoutes, makeQueryClient } from "./App";
+import { AppRoutes, makeQueryClient, shouldRetry } from "./App";
 import { ApiError, apiGet } from "./api/client";
 import { HOME_FIXTURE } from "./test/fixtures";
 import { mockFetch, renderAt } from "./test/setup";
@@ -59,4 +59,15 @@ test("a 401 in a query is not retried", async () => {
   await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
   await new Promise((r) => setTimeout(r, 100));
   expect(assign).toHaveBeenCalledTimes(1);
+});
+
+test("shouldRetry never retries a 4xx and retries 5xx or network errors at most twice", () => {
+  for (const status of [400, 401, 403, 404, 409, 422]) {
+    expect(shouldRetry(0, new ApiError(status, "x"))).toBe(false);
+  }
+  for (const err of [new ApiError(500, "x"), new ApiError(503, "x"), new TypeError("Failed to fetch")]) {
+    expect(shouldRetry(0, err)).toBe(true);
+    expect(shouldRetry(1, err)).toBe(true);
+    expect(shouldRetry(2, err)).toBe(false);
+  }
 });

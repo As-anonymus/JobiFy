@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
-import { CARD_60, CARD_92, HOME_FIXTURE } from "../test/fixtures";
+import { CARD_60, CARD_92, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
 
 const base = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE };
@@ -52,5 +52,12 @@ describe("Review", () => {
     expect(await screen.findByText(/No new matches\. Next scan in \d+ min\./)).toBeInTheDocument();
     await userEvent.click(screen.getByText("Needs answer · 1"));
     expect(screen.getByText(CARD_60.job.title)).toBeInTheDocument();
+  });
+
+  test("empty state says an overdue scan is overdue", async () => {
+    const overdue = { ...HOME_FIXTURE, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, next_scan_at: new Date(Date.now() - 60000).toISOString() }] } };
+    mockFetch({ ...base, "/api/home": overdue, "/api/review": { ready: [], needs_answer: [] } });
+    renderAt("/review");
+    expect(await screen.findByText("No new matches. Scan overdue.")).toBeInTheDocument();
   });
 });

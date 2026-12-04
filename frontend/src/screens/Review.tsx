@@ -48,7 +48,7 @@ export default function Review() {
         <button type="button" className={tab === "needs_answer" ? "on" : ""} onClick={() => setTab("needs_answer")}>Needs answer · {needs_answer.length}</button>
       </div>
       {list.length === 0 && (
-        <p className="muted">No new matches. {nextScanLabel(home.data?.worker.portals ?? []).replace(/^n/, "N")}.</p>
+        <p className="muted">No new matches. {nextScanLabel(home.data?.worker.portals ?? []).replace(/^./, (c) => c.toUpperCase())}.</p>
       )}
       {list.map((c) => (
         <JobCard
