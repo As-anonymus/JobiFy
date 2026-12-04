@@ -10,13 +10,15 @@ import asyncio
 import html
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Awaitable, Callable, Literal, Protocol
+from urllib.parse import unquote
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
+from rapidfuzz import fuzz
 
-from jobapp.answers import AnswerBank, Question, norm
+from jobapp.answers import FUZZY_MIN, AnswerBank, Question, norm
 from jobapp.portals.base import ApplyResult
 from jobapp.portals.naukri import selectors as S
 
@@ -25,6 +27,7 @@ TYPE_DELAY_MS = (40, 110)
 TURN_TIMEOUT_MS = 20_000
 CONFIRM_TIMEOUT_MS = 8_000
 SAVE_TIMEOUT_MS = 5_000
+ACTION_TIMEOUT_MS = 5_000  # every click, read and select in the drawer
 CHOICE_SETTLE_MS = 1_000
 POLL_SECONDS = 0.2
 SUPPORTED_KINDS = frozenset({"text", "number", "choice", "multi"})
@@ -121,11 +124,15 @@ class ApplyTraffic:
         self.http_errors: list[tuple[str, int]] = []
         self._turns: list[dict] = []
         self._respond_turns: list[dict] = []
+        self.detail_urls: list[str] = []
         self._tasks: set[asyncio.Task] = set()
 
     # Playwright `page.on("response")` handler.
     def on_response(self, resp) -> None:
         url = resp.url
+        if S.JOB_DETAIL_ENDPOINT in url:
+            self.detail_urls.append(url)
+            return
         kind = "apply" if S.APPLY_ENDPOINT in url else "respond" if S.RESPOND_ENDPOINT in url else None
         if kind is None or resp.request.method != "POST":
             return
@@ -167,9 +174,12 @@ class ApplyTraffic:
         return self._turns[-1] if self._turns else None
 
     def _job(self) -> dict:
+        """This job's entry in the apply response; {} when the response is about another job."""
         jobs = (self.apply_body or {}).get("jobs") or []
-        jobs = [j for j in jobs if isinstance(j, dict)]
-        return next((j for j in jobs if str(j.get("jobId")) == self.job_id), jobs[0] if jobs else {})
+        return next((j for j in jobs if isinstance(j, dict) and str(j.get("jobId")) == self.job_id), {})
+
+    def names_this_job(self) -> bool:
+        return bool(self._job())
 
     def instant_applied(self) -> bool:
         body = self.apply_body or {}
@@ -187,7 +197,16 @@ class ApplyTraffic:
 
     def committed(self) -> bool:
         last = self._respond_turns[-1] if self._respond_turns else {}
-        return bool(last.get("dataCommitted")) and bool(last.get("isApply"))
+        return (bool(last.get("dataCommitted")) and bool(last.get("isApply"))
+                and self.job_id in (last.get("applyData") or {}))
+
+    def questionnaire_type(self, text: str) -> str | None:
+        """The raw `questionType` of this job's questionnaire entry with this text, if any."""
+        key = norm(text)
+        for item in self._job().get("questionnaire") or []:
+            if isinstance(item, dict) and norm(clean_text(item.get("questionName", ""))) == key:
+                return str(item.get("questionType") or "")
+        return None
 
     def unanswered_questions(self) -> tuple[Question, ...]:
         items = self._job().get("questionnaire") or []
@@ -270,11 +289,17 @@ class PlaywrightChatbotPage:
         return _Snapshot(**data) if data else None
 
     async def confirmed(self) -> bool:
+        """The "Applied to" confirmation is showing, and (when the job is known) for THIS job: the
+        confirmation URL is /myapply/saveApply?strJobsarr=[<jobId>]... (observed applyRedirectUrl)."""
         try:
             marker = self._page.locator(S.CONFIRMATION_TEXT).filter(has_text=S.CONFIRMATION_MARKER)
-            return await marker.count() > 0
+            if await marker.count() == 0:
+                return False
         except PlaywrightError:
             return False
+        if self._traffic is None:
+            return True
+        return re.search(rf"(?<!\d){re.escape(self._traffic.job_id)}(?!\d)", unquote(self._page.url)) is not None
 
     def _replied(self, snap: _Snapshot) -> bool:
         """The bot has finished replying to our last answer (or we have not answered yet)."""
@@ -320,31 +345,44 @@ class PlaywrightChatbotPage:
             raise ChatbotError("Chatbot drawer is gone")
         turns_before = self._traffic.turn_count if self._traffic is not None else None
         if q.kind in ("text", "number"):
+            self._check_typeable(q)
             await self._type(q, str(value))
         elif q.kind in ("choice", "multi"):
-            for label in (value if isinstance(value, tuple) else (value,)):
+            labels = value if isinstance(value, tuple) else (value,)
+            for i, label in enumerate(labels):
                 await self._click_option(q, str(label))
+                if i < len(labels) - 1:
+                    after = await self._snapshot()
+                    if after is None or after.users > snap.users:  # the first pick sent itself
+                        raise UnsupportedInput(q.text)
             await self._save_if_needed(snap.users)
         else:
             raise UnsupportedInput(q.text)
         self._users_at_answer = snap.users
         self._expected_turns = None if turns_before is None else turns_before + 1
 
+    def _check_typeable(self, q: Question) -> None:
+        """Type only when questionnaire[] agrees this is a free-text question (or does not list it)."""
+        qtype = self._traffic.questionnaire_type(q.text) if self._traffic is not None else None
+        if qtype is not None and qtype.strip() != S.TEXT_QUESTION_TYPE:
+            raise UnsupportedInput(q.text)
+
     async def _type(self, q: Question, value: str) -> None:
         box = self._drawer.locator(S.TEXT_INPUT)
         if await box.count() == 0 or not await box.first.is_visible():
             raise UnsupportedInput(q.text)
         box = box.first
-        await box.click()
-        await box.press_sequentially(value, delay=random.randint(*TYPE_DELAY_MS))
-        if (await box.inner_text()).strip() != value.strip():
+        await box.click(timeout=ACTION_TIMEOUT_MS)
+        await box.press_sequentially(value, delay=random.randint(*TYPE_DELAY_MS),
+                                     timeout=ACTION_TIMEOUT_MS + len(value) * TYPE_DELAY_MS[1])
+        if (await box.inner_text(timeout=ACTION_TIMEOUT_MS)).strip() != value.strip():
             raise ChatbotError(f"Typed answer did not appear for '{q.text}'")
         save = self._drawer.locator(S.SEND_ENABLED)
         try:
             await save.wait_for(state="visible", timeout=SAVE_TIMEOUT_MS)
         except PlaywrightError as e:
             raise ChatbotError(f"Save stayed disabled for '{q.text}'") from e
-        await save.click()
+        await save.click(timeout=ACTION_TIMEOUT_MS)
 
     async def _click_option(self, q: Question, label: str) -> None:
         """Click the visible option whose label is exactly `label`, inside the drawer only."""
@@ -355,13 +393,13 @@ class PlaywrightChatbotPage:
                 continue
             if await el.evaluate(_FORBIDDEN_JS, f"{S.MESSAGE_BUBBLES}, {S.NEVER_CLICK}"):
                 continue
-            await el.click()
+            await el.click(timeout=ACTION_TIMEOUT_MS)
             return
         selects = self._drawer.locator(S.DROPDOWN)
         for i in range(await selects.count()):
             sel = selects.nth(i)
             if await sel.is_visible() and label in [clean_text(t) for t in await sel.locator(S.DROPDOWN_OPTION).all_inner_texts()]:
-                await sel.select_option(label=label)
+                await sel.select_option(label=label, timeout=ACTION_TIMEOUT_MS)
                 return
         raise UnsupportedInput(q.text)
 
@@ -373,7 +411,7 @@ class PlaywrightChatbotPage:
             return
         save = self._drawer.locator(S.SEND_ENABLED)
         if await save.count() and await save.first.is_visible():
-            await save.first.click()
+            await save.first.click(timeout=ACTION_TIMEOUT_MS)
 
     async def outcome(self) -> Outcome:
         """Applied on the committed JSON or the confirmation page. Even after a JSON success, give
@@ -394,22 +432,43 @@ class PlaywrightChatbotPage:
         return self._traffic.unanswered_questions() if self._traffic is not None else ()
 
 
+def _best_match(text: str, candidates: list[Question]) -> Question | None:
+    """The questionnaire entry this bot line asks, by token-sort similarity >= FUZZY_MIN (the answer
+    bank's scorer). Only the single best entry counts: sibling questions such as "...in SQL?" and
+    "...in AWS ?" score about 93 against each other, so similarity never removes other entries."""
+    key = norm(text)
+    scored = [(fuzz.token_sort_ratio(key, norm(c.text)), i) for i, c in enumerate(candidates) if norm(c.text)]
+    if not scored:
+        return None
+    score, i = max(scored)
+    return candidates[i] if score >= FUZZY_MIN else None
+
+
 async def _questions_for_owner(cb: ChatbotPage, bank: AnswerBank, q: Question) -> tuple[Question, ...]:
-    """The unknown question first, then every other unanswered one the bank cannot answer either."""
-    out, seen = [q], {norm(q.text)}
-    for p in await cb.unanswered_questions():
+    """The unknown question first (in the questionnaire's wording when it matches one), then every
+    other unanswered question the bank cannot answer either."""
+    pending = list(await cb.unanswered_questions())
+    match = _best_match(q.text, pending)
+    out = [replace(q, text=match.text) if match is not None else q]
+    seen = {norm(q.text), norm(out[0].text)}
+    for p in pending:
         k = norm(p.text)
-        if k and k not in seen and bank.resolve(p) is None:
-            seen.add(k)
-            out.append(p)
+        if p is match or not k or k in seen or bank.resolve(p) is not None:
+            continue
+        seen.add(k)
+        out.append(p)
     return tuple(out)
 
 
 async def run_chatbot(cb: ChatbotPage, bank: AnswerBank, delay: Delay, max_questions: int = 25) -> ApplyResult:
     used: list[int] = []
+    last_answered: str | None = None
     try:
         while True:
             q = await cb.current_question()
+            if q is not None and last_answered is not None and norm(q.text) == last_answered:
+                # Never resend: the same answer would most likely be rejected again.
+                return ApplyResult("failed", reason=f"Chatbot re-asked '{q.text}' (answer rejected?)")
             if q is None:
                 state = await cb.outcome()
                 if state == "applied":
@@ -426,5 +485,6 @@ async def run_chatbot(cb: ChatbotPage, bank: AnswerBank, delay: Delay, max_quest
             await delay()
             await cb.answer(q, resolved.value)
             used.append(resolved.entry_id)
+            last_answered = norm(q.text)
     except ChatbotError as e:
         return ApplyResult("failed", reason=str(e))

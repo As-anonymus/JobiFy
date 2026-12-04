@@ -11,11 +11,14 @@ import re
 APPLY_ENDPOINT = "/apply-workflow/v1/apply"
 # POST per chatbot answer; its JSON is the next bot turn (or the final commit).
 RESPOND_ENDPOINT = "/chatbot-services/botapi/v5/respond"
+# GET while the job page loads; its URL carries the job id (also used by fetch_details).
+JOB_DETAIL_ENDPOINT = "/jobapi/v4/job/"
 
 # --- Job page header (observed: job_header_apply_button.html) ---
 # The styles_apply-button__* class is a hashed CSS module, so match the id.
 APPLY_BUTTON = "#apply-button"
-# R10: proceed only when the apply button reads exactly this (trimmed, case-insensitive).
+# R10: proceed only when the apply button reads exactly this (trimmed). The comparison is
+# case-insensitive because CSS text-transform can change what inner_text() returns.
 APPLY_TEXT = "apply"
 
 # --- Job page header, NOT observed (R10; synthetic fixtures *_synthetic.html) ---
@@ -49,6 +52,8 @@ LOADER = "li.botItem.loader"
 LIST_ITEM = "ul.list > li"
 BOT_LOGO_CLASS = "botLogo"
 USER_ITEM_CLASS = "userItem"
+# questionnaire[].questionType of a free-text question (observed: apply_chatbot.json); only these are typed.
+TEXT_QUESTION_TYPE = "Text Box"
 # Text input: a contenteditable div, not an <input>.
 TEXT_INPUT = "div.textArea[contenteditable='true']"
 # Holds the text input; it gains d-none once the conversation is over (drawer 5).

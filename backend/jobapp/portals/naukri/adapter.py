@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import random
+import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
@@ -23,15 +25,27 @@ if TYPE_CHECKING:
     from jobapp.models import Job
 
 SEARCH_MARKER = "/jobapi/v3/search"
-DETAIL_MARKER = "/jobapi/v4/job/"
+DETAIL_MARKER = S.JOB_DETAIL_ENDPOINT
 PAGE_SIZE = 20
 TIMEOUT_MS = 20_000
 # Whole apply (page load + chatbot); well inside the queue's 300 s budget.
 APPLY_DEADLINE_SECONDS = 240
+BUTTON_SETTLE_MS = 1_500  # wait for the job-detail response (or this long) before reading the button
+CLICK_TIMEOUT_MS = 5_000
+SCREENSHOT_TIMEOUT_MS = 10_000
+CLOSE_TIMEOUT_SECONDS = 10
 
 
 def _is_login_wall(status: int, final_url: str) -> bool:
     return "/nlogin" in final_url or "/login" in final_url or status in (401, 403)
+
+
+def _is_this_job(job_id: str, page_url: str, detail_urls: list[str]) -> bool:
+    """The page shows this job: its URL path carries the job id, or so does a job-detail response."""
+    own = re.compile(rf"(?<!\d){re.escape(job_id)}(?!\d)")
+    if own.search(urlparse(page_url).path):
+        return True
+    return any(own.search(urlparse(u).path.split(DETAIL_MARKER, 1)[-1]) for u in detail_urls if DETAIL_MARKER in u)
 
 
 class NaukriAdapter:
@@ -131,6 +145,7 @@ class NaukriAdapter:
                 result = replace(result, screenshot=await self._screenshot(page))
             return result
         finally:
+            page.remove_listener("response", traffic.on_response)
             traffic.close()
             await self._close(page)
 
@@ -142,6 +157,12 @@ class NaukriAdapter:
         if _is_login_wall(response.status if response else 200, page.url):
             raise PortalNeedsLogin("Naukri login required")
         await self._raise_if_challenge(page)
+        # Let the page settle (its job-detail response, or a short wait) before judging it.
+        await _wait_for(lambda: bool(traffic.detail_urls), BUTTON_SETTLE_MS)
+        if _is_login_wall(200, page.url):  # a client-side bounce to the login page
+            raise PortalNeedsLogin("Naukri login required")
+        if not _is_this_job(str(job.portal_job_id), page.url, traffic.detail_urls):
+            return ApplyResult("failed", reason="Page is not this job (redirected?)")
 
         state, text = await self._button_state(page)
         if state == "login":
@@ -156,7 +177,7 @@ class NaukriAdapter:
         if state == "other":
             return ApplyResult("failed", reason=f"Apply button says '{text}'")
 
-        await page.locator(S.APPLY_BUTTON).first.click()
+        await page.locator(S.APPLY_BUTTON).first.click(timeout=CLICK_TIMEOUT_MS)
         if not await _wait_for(lambda: traffic.apply_status is not None, TIMEOUT_MS):
             if _is_login_wall(200, page.url):
                 raise PortalNeedsLogin("Naukri login required")
@@ -165,6 +186,14 @@ class NaukriAdapter:
         if traffic.apply_status in (401, 403):
             raise PortalNeedsLogin("Naukri login required")
         chatbot = PlaywrightChatbotPage(page, traffic)
+        if traffic.apply_body is None:
+            # The body can be lost when the page navigates straight to its confirmation (instant
+            # apply); only a confirmation whose URL names this job counts then.
+            if traffic.apply_status == 200 and await chatbot.outcome() == "applied":
+                return ApplyResult("applied")
+            return ApplyResult("failed", reason=f"Unexpected apply response (HTTP {traffic.apply_status})")
+        if not traffic.names_this_job():
+            return ApplyResult("failed", reason="Unexpected apply response (not this job)")
         if traffic.instant_applied():
             await chatbot.outcome()  # lets the page reach its confirmation before we close it
             return ApplyResult("applied")
@@ -178,8 +207,7 @@ class NaukriAdapter:
             return await run_chatbot(chatbot, bank, self._apply_delay)
         if await chatbot.outcome() == "applied":
             return ApplyResult("applied")
-        status = traffic.apply_status
-        return ApplyResult("failed", reason="Unexpected apply response" + (f" (HTTP {status})" if status != 200 else ""))
+        return ApplyResult("failed", reason="Unexpected apply response")
 
     @staticmethod
     async def _button_state(page: Page) -> tuple[str, str]:
@@ -190,10 +218,11 @@ class NaukriAdapter:
         except PlaywrightTimeout:
             return "missing", ""
         marker = page.locator(S.ALREADY_APPLIED)
-        if await marker.count() and S.APPLIED_TEXT_RE.match((await marker.first.inner_text()).strip()):
-            return "applied", ""
+        if await marker.count():
+            if S.APPLIED_TEXT_RE.match((await marker.first.inner_text(timeout=CLICK_TIMEOUT_MS)).strip()):
+                return "applied", ""
         button = page.locator(S.APPLY_BUTTON)
-        text = " ".join((await button.first.inner_text()).split()) if await button.count() else ""
+        text = " ".join((await button.first.inner_text(timeout=CLICK_TIMEOUT_MS)).split()) if await button.count() else ""
         if S.APPLIED_TEXT_RE.match(text):
             return "applied", text
         header_texts = await page.locator(S.HEADER_BUTTONS).all_inner_texts()
@@ -215,7 +244,7 @@ class NaukriAdapter:
     @staticmethod
     async def _screenshot(page) -> bytes | None:
         try:
-            return await page.screenshot()
+            return await page.screenshot(timeout=SCREENSHOT_TIMEOUT_MS)
         except PlaywrightError:
             return None
 
@@ -224,8 +253,8 @@ class NaukriAdapter:
         close = getattr(page, "close", None)
         if close is not None:
             try:
-                await close()
-            except PlaywrightError:
+                await asyncio.wait_for(close(), timeout=CLOSE_TIMEOUT_SECONDS)
+            except (PlaywrightError, TimeoutError):
                 pass
 
 

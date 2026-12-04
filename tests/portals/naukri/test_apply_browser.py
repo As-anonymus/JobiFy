@@ -1,7 +1,10 @@
 """Browser tests for Naukri apply: a throwaway headless Chrome over the scrubbed fixtures.
 
-Every request is answered by `context.route` from local fixtures; anything else is aborted, so
-these tests never reach live Naukri. The persistent profile in data/browser/naukri is not used.
+Every request is answered by `context.route` from local fixtures; anything else is aborted. Chrome
+also runs behind a dead proxy, so a request the route never sees (e.g. the target of an HTTP redirect
+fulfilled by a route, which Chrome follows itself) fails instead of reaching live Naukri. Redirects
+in these tests are client-side for that reason. The persistent profile in data/browser/naukri is
+not used.
 """
 import json
 from types import SimpleNamespace
@@ -23,7 +26,6 @@ APPLY_DIR = FIXTURES / "naukri" / "apply"
 CHATBOT_JOB_ID = "021226023317"
 INSTANT_JOB_ID = "041226011455"
 JOB_URL = "https://www.naukri.com/job-listings-data-scientist-{}"
-CONFIRM_URL = "https://www.naukri.com/myapply/saveApply?strJobsarr=[{}]"
 
 PY = Question("How many years of experience do you have in Python?")
 SQL = Question("How many years of experience do you have in SQL?")
@@ -44,6 +46,8 @@ async def context():
         browser = await pw.chromium.launch(
             channel="chrome",
             headless=True,
+            # Safety net: anything not served by context.route dies here instead of reaching the internet.
+            proxy={"server": "http://127.0.0.1:9"},
             # Same as jobapp/browser.py: this Mac's MDM kills Chrome when extensions are disabled.
             ignore_default_args=["--disable-extensions", "--disable-component-extensions-with-background-pages"],
         )
@@ -79,6 +83,9 @@ SIMULATOR_JS = """
 const APPLY = '/cloudgateway-workflow/workflow-services/apply-workflow/v1/apply';
 const RESPOND = '/cloudgateway-chatbot/chatbot-services/botapi/v5/respond';
 const btn = document.getElementById('apply-button');
+// Like the real applyRedirectUrl: the confirmation URL names the job the apply response was about.
+let appliedJob = '';
+const confirmUrl = () => '/myapply/saveApply?strJobsarr=[' + appliedJob + ']&applytype=single';
 function botLine(text) {
   const li = document.createElement('li');
   li.className = 'botItem chatbot_ListItem';
@@ -101,7 +108,7 @@ function showTurn(turn) {
   (list.querySelectorAll('li.botItem').length ? lines.slice(-1) : lines).forEach(botLine);
   if (turn.dataCommitted) {
     document.querySelector('.chatbot_SendMessageContainer').classList.add('d-none');
-    setTimeout(() => { location.href = window.CONFIRM_URL; }, 200);
+    setTimeout(() => { location.href = confirmUrl(); }, 200);
   }
 }
 const input = () => document.querySelector('div.textArea[contenteditable="true"]');
@@ -121,21 +128,22 @@ document.addEventListener('click', async (e) => {
 btn.addEventListener('click', async () => {
   const r = await fetch(APPLY, {method: 'POST', body: '{}'});
   const body = await r.json();
+  appliedJob = body.jobs[0].jobId;
   if (body.chatbotResponse) {
     document.body.insertAdjacentHTML('beforeend', document.getElementById('drawer').innerHTML);
     setTimeout(() => showTurn(body.chatbotResponse), 150);
   } else if (body.applyStatus) {
-    location.href = window.CONFIRM_URL;
+    location.href = confirmUrl();
   }
 });
 """
 
 
-def job_page(header: str, job_id: str, extra: str = "") -> str:
+def job_page(header: str, extra: str = "") -> str:
     return (
         f"<html><head><title>Data Scientist</title></head><body>{header}{extra}"
         f"<template id='drawer'>{fixture('chatbot_drawer_1_loading.html')}</template>"
-        f"<script>window.CONFIRM_URL = {json.dumps(CONFIRM_URL.format(job_id))};{SIMULATOR_JS}</script>"
+        f"<script>{SIMULATOR_JS}</script>"
         "</body></html>"
     )
 
@@ -143,9 +151,10 @@ def job_page(header: str, job_id: str, extra: str = "") -> str:
 class FakeNaukri:
     """Serves one job page and the recorded apply/respond JSON; aborts every other request."""
 
-    def __init__(self, job_id, header=None, apply_body=None, responds=(), extra=""):
+    def __init__(self, job_id, header=None, apply_body=None, responds=(), extra="", redirect_to=None):
         self.job_id = job_id
-        self.page_html = job_page(header or fixture("job_header_apply_button.html"), job_id, extra)
+        self.redirect_to = redirect_to
+        self.page_html = job_page(header or fixture("job_header_apply_button.html"), extra)
         self.apply_body = apply_body
         self.responds = list(responds)
         self.sent_answers: list[str] = []
@@ -157,7 +166,9 @@ class FakeNaukri:
 
     async def handle(self, route):
         url = route.request.url
-        if url == JOB_URL.format(self.job_id):
+        if url == JOB_URL.format(self.job_id) and self.redirect_to:
+            await route.fulfill(content_type="text/html", body=client_redirect(self.redirect_to))
+        elif url == JOB_URL.format(self.job_id) or url == self.redirect_to:
             await route.fulfill(content_type="text/html", body=self.page_html)
         elif S.APPLY_ENDPOINT in url and self.apply_body is not None:
             self.apply_posts += 1
@@ -171,6 +182,11 @@ class FakeNaukri:
         else:
             self.aborted.append(url)
             await route.abort()
+
+
+def client_redirect(url: str) -> str:
+    # Client-side, so the target is requested by the page and served by context.route.
+    return f"<html><body><script>location.replace({json.dumps(url)})</script></body></html>"
 
 
 def job(job_id):
@@ -243,13 +259,26 @@ async def test_choice_option_clicked_by_label(page):
         await cb.answer(Question(q.text, "choice", ("Maybe",)), "Maybe")
 
 
+async def test_multi_fails_when_first_pick_sends_itself(page):
+    # SYNTHETIC: a chip that sends itself (adds an answer bubble) cannot take a multi answer.
+    send_self = ("var li=document.createElement('li');li.className='userItem chatbot_ListItem';"
+                 "document.querySelector('ul.list').appendChild(li)")
+    await page.set_content(fixture("chatbot_drawer_4_q3.html").replace(
+        '<div id="_sj0n53812Footer" class="footerWrapper">',
+        f'<div class="chipsContainer"><div class="chatbot_Chip" onclick="{send_self}">Python</div>'
+        '<div class="chatbot_Chip">SQL</div></div><div id="_sj0n53812Footer" class="footerWrapper">'))
+    q = Question("How many years of experience do you have in AWS ?", "multi", ("Python", "SQL"))
+    with pytest.raises(Exception, match="unsupported input"):
+        await PlaywrightChatbotPage(page, turn_timeout_ms=300).answer(q, ("Python", "SQL"))
+
+
 # --- NaukriAdapter.apply end to end against the simulator ---
 
 async def test_instant_apply(context):
     site = FakeNaukri(INSTANT_JOB_ID, apply_body=fixture_body("apply_instant.json"))
     await site.install(context)
     r = await adapter(context).apply(job(INSTANT_JOB_ID), AnswerBank([]))
-    assert r.outcome == "applied" and site.apply_posts == 1
+    assert r.outcome == "applied" and site.apply_posts == 1, r.reason
     assert open_pages(context) == []
 
 
@@ -306,6 +335,33 @@ async def test_other_button_text_fails_without_clicking(context):
     assert site.apply_posts == 0 and r.screenshot
 
 
+async def test_apply_response_for_another_job_is_not_applied(context):
+    # The page is the chatbot job, but the apply response (and its redirect) is about the instant job.
+    site = FakeNaukri(CHATBOT_JOB_ID, apply_body=fixture_body("apply_instant.json"))
+    await site.install(context)
+    r = await adapter(context).apply(job(CHATBOT_JOB_ID), AnswerBank([]))
+    assert r.outcome == "failed" and r.reason.startswith("Unexpected apply response"), r.reason
+
+
+async def test_page_redirected_to_another_job_fails_without_clicking(context):
+    site = FakeNaukri(CHATBOT_JOB_ID, apply_body=fixture_body("apply_chatbot.json"),
+                      redirect_to=JOB_URL.format(INSTANT_JOB_ID))
+    await site.install(context)
+    r = await adapter(context).apply(job(CHATBOT_JOB_ID), AnswerBank([]))
+    assert r.outcome == "failed" and r.reason == "Page is not this job (redirected?)"
+    assert site.apply_posts == 0 and r.screenshot
+
+
+async def test_text_turn_for_non_text_questionnaire_entry_is_not_typed(context):
+    apply_body = fixture_body("apply_chatbot.json")
+    apply_body["jobs"][0]["questionnaire"][0]["questionType"] = "Radio Button"  # SYNTHETIC mismatch
+    site = FakeNaukri(CHATBOT_JOB_ID, apply_body=apply_body, responds=[fixture_body("respond_q2.json")])
+    await site.install(context)
+    r = await adapter(context).apply(job(CHATBOT_JOB_ID), AnswerBank([number_entry(1, "python", "5")]))
+    assert r.outcome == "failed" and r.reason == f"Could not answer '{PY.text}' (unsupported input)"
+    assert site.sent_answers == [] and r.screenshot
+
+
 @pytest.mark.parametrize("extra", [
     '<iframe src="https://www.google.com/recaptcha/api2/anchor" title="reCAPTCHA"></iframe>',
     '<input type="text" name="otp" placeholder="Enter OTP">',
@@ -319,12 +375,18 @@ async def test_captcha_or_otp_raises_needs_login(context, extra):
     assert open_pages(context) == []
 
 
-async def test_login_redirect_raises_needs_login(context):
+@pytest.mark.parametrize("wall", ["status_403", "redirect_to_login"])
+async def test_login_wall_raises_needs_login(context, wall):
+    login_url = "https://www.naukri.com/nlogin/login"
+
     async def handle(route):
-        if "/nlogin/login" in route.request.url:
+        url = route.request.url
+        if url == login_url:
             await route.fulfill(content_type="text/html", body="<html><body>Login</body></html>")
-        elif route.request.url == JOB_URL.format(CHATBOT_JOB_ID):
-            await route.fulfill(status=302, headers={"location": "https://www.naukri.com/nlogin/login"})
+        elif url == JOB_URL.format(CHATBOT_JOB_ID) and wall == "status_403":
+            await route.fulfill(status=403, content_type="text/html", body="denied")
+        elif url == JOB_URL.format(CHATBOT_JOB_ID):
+            await route.fulfill(content_type="text/html", body=client_redirect(login_url))
         else:
             await route.abort()
 

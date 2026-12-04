@@ -133,6 +133,21 @@ async def test_used_entry_ids_reported():
     assert r.outcome == "applied" and r.used_entry_ids == (1, 3)
 
 
+async def test_reasked_question_fails_without_resending():
+    cb = FakeChatbot([PY, PY, SQL])
+    r = await run_chatbot(cb, bank(PY_E, SQL_E), counting_delay()[0])
+    assert r.outcome == "failed" and r.reason == f"Chatbot re-asked '{PY.text}' (answer rejected?)"
+    assert len(cb.answers) == 1
+
+
+async def test_needs_answer_prefers_questionnaire_wording_without_duplicates():
+    loose = Question("How many years experience do you have in SQL?")  # bot wording differs slightly
+    cb = FakeChatbot([loose], pending=(PY, SQL, AWS))
+    r = await run_chatbot(cb, bank(PY_E), counting_delay()[0])
+    # SQL once, in the questionnaire's wording; AWS (about 93 similar to SQL) is still listed.
+    assert r.outcome == "needs_answer" and r.questions == (SQL, AWS)
+
+
 async def test_unsupported_input_fails_with_reason():
     cb = FakeChatbot([PY], fail_answer=UnsupportedInput(PY.text))
     r = await run_chatbot(cb, bank(PY_E), counting_delay()[0])
@@ -196,6 +211,31 @@ def test_traffic_instant_and_committed():
     assert t.latest_turn()["currentNodeName"] == "apply1" and not t.committed()
     t.record("respond", 200, body("respond_done.json"))
     assert t.committed()
+
+
+def test_traffic_ignores_another_jobs_apply_response():
+    t = ApplyTraffic("999999999999")
+    t.record("apply", 200, body("apply_instant.json"))
+    assert not t.names_this_job() and not t.instant_applied() and t.apply_failure() is None
+    assert t.unanswered_questions() == ()
+
+
+def test_traffic_commit_needs_data_committed_and_this_job():
+    done = body("respond_done.json")
+    t = ApplyTraffic("021226023317")
+    t.record("respond", 200, {**done, "dataCommitted": False})  # isApply true, not committed
+    assert not t.committed()
+    t.record("respond", 200, {**done, "applyData": {"999999999999": {"answers": {}}}})
+    assert not t.committed()
+    t.record("respond", 200, done)
+    assert t.committed()
+
+
+def test_traffic_questionnaire_type():
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, body("apply_chatbot.json"))
+    assert t.questionnaire_type("How many years of experience do you have in SQL?") == "Text Box"
+    assert t.questionnaire_type("Unlisted question?") is None
 
 
 def test_traffic_unanswered_questions():
