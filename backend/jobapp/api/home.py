@@ -4,10 +4,10 @@ from sqlalchemy.orm import Session
 
 from jobapp.api.applications import card, with_relations
 from jobapp.api.schemas import HomeOut
+from jobapp.apply_queue import ApplyQueue, applied_today
 from jobapp.auth import require_owner
 from jobapp.db import get_session
-from jobapp.models import (PORTALS, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
-                           PortalState)
+from jobapp.models import PORTALS, AppSettings, Application, ApplicationEvent, PortalSettings, PortalState
 from jobapp.timeutil import local_day_bounds, now_utc
 
 router = APIRouter(prefix="/api", tags=["home"], dependencies=[Depends(require_owner)])
@@ -15,21 +15,19 @@ router = APIRouter(prefix="/api", tags=["home"], dependencies=[Depends(require_o
 
 @router.get("/home", response_model=HomeOut)
 def home(request: Request, session: Session = Depends(get_session)):
-    start, end = local_day_bounds(now_utc())
+    now = now_utc()
+    start, end = local_day_bounds(now)
 
-    def today_count(kind: str, portal: str | None = None) -> int:
-        stmt = select(func.count()).select_from(ApplicationEvent).where(
-            ApplicationEvent.kind == kind, ApplicationEvent.at >= start, ApplicationEvent.at < end)
-        if portal is not None:
-            stmt = stmt.join(Application, Application.id == ApplicationEvent.application_id) \
-                       .join(Job, Job.id == Application.job_id).where(Job.portal == portal)
-        return session.scalar(stmt)
+    def today_count(kind: str) -> int:
+        return session.scalar(select(func.count()).select_from(ApplicationEvent).where(
+            ApplicationEvent.kind == kind, ApplicationEvent.at >= start, ApplicationEvent.at < end))
 
     needs_review = session.scalar(
         select(func.count()).select_from(Application)
         .where(Application.status.in_(("matched", "needs_answer"))))
 
     registered = set(request.app.state.portals)
+    scheduler, queue = request.app.state.scheduler, request.app.state.apply_queue
     portals = []
     for name in (p for p in PORTALS if p in registered):
         state = session.get(PortalState, name)
@@ -40,8 +38,14 @@ def home(request: Request, session: Session = Depends(get_session)):
             "last_error": state.last_error if state else "",
             "next_scan_at": state.next_scan_at if state else None,
             "last_scan_at": state.last_scan_at if state else None,
-            "applied_today": today_count("applied", name),
+            # automated applies only, the same count the daily cap uses
+            "applied_today": applied_today(session, name, now),
             "daily_apply_cap": cfg.daily_apply_cap if cfg else 25,
+            "scanning": bool(scheduler and scheduler.is_scanning(name)),
+            "applying": bool(queue and queue.is_applying(name)),
+            "queued": ApplyQueue.queued_count(session, name),
+            "queue_wait": ApplyQueue.wait_reason(session, name),
+            "last_new": ((state.last_stats if state else None) or {}).get("new", 0),
         })
 
     needs_you = session.scalars(

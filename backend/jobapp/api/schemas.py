@@ -228,6 +228,11 @@ class PortalHealthOut(BaseModel):
     last_scan_at: datetime | None
     applied_today: int
     daily_apply_cap: int
+    scanning: bool
+    applying: bool
+    queued: int
+    queue_wait: str | None
+    last_new: int
 
 
 class WorkerOut(BaseModel):

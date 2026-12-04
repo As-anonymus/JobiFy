@@ -1,0 +1,275 @@
+"""Apply worker: one queued job at a time per portal, paced, within the cap and active hours."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .answers import AnswerBank
+from .browser import BrowserManager
+from .locks import PortalLocks
+from .models import (AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
+                     PortalState)
+from .pacing import is_active, seconds_until_active
+from .portals.base import ApplyResult, PortalAdapter, PortalNeedsLogin, supports_apply
+from .scanner import DROP_TIMEOUT_SECONDS, NEEDS_LOGIN_MESSAGE
+from .timeutil import local_day_bounds, now_utc
+
+log = logging.getLogger(__name__)
+
+# One apply is a page load plus a short chatbot; past this, assume Chrome is hung.
+APPLY_TIMEOUT_SECONDS = 5 * 60
+
+PAUSED = "Paused"
+OUTSIDE_HOURS = "Outside active hours"
+CAP_REACHED = "Daily cap reached"
+
+
+def _needs_login(portal: str) -> str:
+    return f"Log in to {portal.capitalize()} on the Mac"
+
+
+def applied_today(session: Session, portal: str, now: datetime) -> int:
+    """Automated applies today (local day). Manual "mark applied" has source "manual" and never counts."""
+    start, end = local_day_bounds(now)
+    return session.scalar(
+        select(func.count()).select_from(ApplicationEvent).where(
+            ApplicationEvent.kind == "applied", ApplicationEvent.source == portal,
+            ApplicationEvent.at >= start, ApplicationEvent.at < end))
+
+
+def _portal_settings(session: Session, portal: str) -> PortalSettings:
+    return session.get(PortalSettings, portal) or PortalSettings(portal=portal)
+
+
+def _portal_state(session: Session, portal: str) -> PortalState:
+    state = session.get(PortalState, portal)
+    if state is None:
+        state = PortalState(portal=portal)
+        session.add(state)
+    return state
+
+
+def _hold(session: Session, portal: str, now: datetime) -> str | None:
+    """Why the portal's queue must wait right now, or None when it may apply."""
+    app_settings = session.get(AppSettings, 1)
+    if app_settings is not None and app_settings.paused:
+        return PAUSED
+    state = session.get(PortalState, portal)
+    if state is not None and state.health == "needs_login":
+        return _needs_login(portal)
+    ps = _portal_settings(session, portal)
+    if not is_active(ps, now):
+        return OUTSIDE_HOURS
+    if applied_today(session, portal, now) >= ps.daily_apply_cap:
+        return CAP_REACHED
+    return None
+
+
+class ApplyQueue:
+    def __init__(
+        self,
+        session_factory: Callable[[], Session],
+        adapters: dict[str, PortalAdapter],
+        locks: PortalLocks,
+        rng: random.Random | None = None,
+        *,
+        screenshots_dir: Path,
+        browser: BrowserManager | None = None,
+        apply_timeout: float = APPLY_TIMEOUT_SECONDS,
+    ) -> None:
+        self._session_factory = session_factory
+        self._adapters = {name: a for name, a in adapters.items() if supports_apply(a)}
+        self._locks = locks
+        self._rng = rng or random.Random()
+        self._screenshots_dir = Path(screenshots_dir)
+        self._browser = browser
+        self._apply_timeout = apply_timeout
+        self._scheduler = AsyncIOScheduler(
+            job_defaults={"misfire_grace_time": None, "coalesce": True}
+        )
+        self._running: set[str] = set()
+        self._applying: set[str] = set()
+
+    # -- lifecycle -------------------------------------------------------------------------
+
+    def start(self) -> None:
+        self._scheduler.start()
+        self._requeue_stale()
+        for portal in self._adapters:
+            self.kick(portal)
+
+    def shutdown(self) -> None:
+        if self._scheduler.running:
+            self._scheduler.shutdown(wait=False)
+
+    def _requeue_stale(self) -> None:
+        """Nothing is applying at startup, so an `applying` row was cut off by a restart."""
+        with self._session_factory() as session:
+            now = now_utc()
+            for app in session.scalars(select(Application).where(Application.status == "applying")).all():
+                app.status, app.updated_at = "queued", now
+                session.add(ApplicationEvent(application_id=app.id, kind="requeued", source="system",
+                                             detail="server restarted", at=now))
+            session.commit()
+
+    # -- public API --------------------------------------------------------------------------
+
+    def kick(self, portal: str) -> None:
+        """Run the portal's queue now, or when the gap since the last apply has passed."""
+        if portal not in self._adapters:
+            return
+        run_at = now_utc()
+        try:
+            with self._session_factory() as session:
+                state = session.get(PortalState, portal)
+                if state is not None and state.next_apply_at is not None:
+                    run_at = max(run_at, state.next_apply_at)
+        except Exception:
+            log.exception("reading the %s apply gap failed; kicking now (the run re-checks it)", portal)
+        self._schedule(portal, run_at)
+
+    def is_applying(self, portal: str) -> bool:
+        return portal in self._applying
+
+    @staticmethod
+    def queued_count(session: Session, portal: str) -> int:
+        return session.scalar(
+            select(func.count()).select_from(Application).join(Job, Job.id == Application.job_id)
+            .where(Job.portal == portal, Application.status == "queued"))
+
+    @staticmethod
+    def wait_reason(session: Session, portal: str) -> str | None:
+        return _hold(session, portal, now_utc())
+
+    # -- worker ------------------------------------------------------------------------------
+
+    def _schedule(self, portal: str, run_at: datetime) -> None:
+        self._scheduler.add_job(
+            self._run, "date", run_date=run_at, args=[portal], id=f"apply-{portal}", replace_existing=True
+        )
+
+    async def _run(self, portal: str) -> None:
+        # `_running` drops a second run while one is in flight; the lock keeps the scanner
+        # and the queue off the portal's browser at the same time.
+        if portal in self._running:
+            return
+        self._running.add(portal)
+        try:
+            async with self._locks.get(portal):
+                with self._session_factory() as session:
+                    next_at = await self._attempt(session, portal)
+            if next_at is not None:
+                self._schedule(portal, next_at)
+        except Exception:
+            # The scanner kicks the queue after every scan, so a crashed run is picked up again.
+            log.exception("apply run for %s crashed", portal)
+        finally:
+            self._running.discard(portal)
+
+    async def _attempt(self, session: Session, portal: str) -> datetime | None:
+        """Apply to at most one job. Returns when the queue should run next, or None."""
+        now = now_utc()
+        ps = _portal_settings(session, portal)
+        hold = _hold(session, portal, now)
+        if hold == OUTSIDE_HOURS:
+            return now + timedelta(seconds=seconds_until_active(ps, now, self._rng))
+        if hold == CAP_REACHED:
+            _, day_end = local_day_bounds(now)
+            return day_end + timedelta(seconds=seconds_until_active(ps, day_end, self._rng))
+        if hold is not None:  # paused or needs login: resume / login-ok kick the queue again
+            return None
+        state = _portal_state(session, portal)
+        if state.next_apply_at is not None and state.next_apply_at > now:
+            return state.next_apply_at
+
+        app = session.scalar(
+            select(Application).join(Job, Job.id == Application.job_id)
+            .where(Job.portal == portal, Application.status == "queued")
+            .order_by(Application.priority.desc(), Application.score.desc(), Application.id)
+            .limit(1))
+        if app is None:
+            return None
+        app.status, app.updated_at = "applying", now
+        session.commit()  # committed before the apply is awaited, so nothing else can pick this job
+
+        job = app.job
+        bank = AnswerBank(session.scalars(select(AnswerEntry)).all())
+        self._applying.add(portal)
+        try:
+            result = await self._apply(portal, job, bank)
+        finally:
+            self._applying.discard(portal)
+
+        self._record(session, portal, app, result)
+        state.next_apply_at = now_utc() + timedelta(
+            seconds=self._rng.uniform(ps.gap_min_seconds, ps.gap_max_seconds))
+        session.commit()
+        return state.next_apply_at if self.queued_count(session, portal) else None
+
+    async def _apply(self, portal: str, job: Job, bank: AnswerBank) -> ApplyResult | None:
+        """The adapter's result; None when the portal hit a login wall."""
+        try:
+            return await asyncio.wait_for(self._adapters[portal].apply(job, bank), timeout=self._apply_timeout)
+        except PortalNeedsLogin:
+            return None
+        except TimeoutError:
+            log.error("apply to job %s on %s timed out after %ss", job.id, portal, self._apply_timeout)
+            await self._drop_browser(portal)
+            return ApplyResult("failed", reason=f"Unexpected error: apply timed out after {self._apply_timeout:g} s")
+        except Exception as e:
+            log.exception("apply to job %s on %s crashed", job.id, portal)
+            return ApplyResult("failed", reason=f"Unexpected error: {str(e) or type(e).__name__}")
+
+    def _record(self, session: Session, portal: str, app: Application, result: ApplyResult | None) -> None:
+        now = now_utc()
+        app.updated_at = now
+        if result is None:
+            app.status = "queued"
+            kind, detail = "requeued", "login required"
+            state = _portal_state(session, portal)
+            state.health, state.last_error = "needs_login", NEEDS_LOGIN_MESSAGE
+        elif result.outcome == "applied":
+            app.status, app.last_error = "applied", ""
+            kind, detail = "applied", ""
+            for entry_id in result.used_entry_ids:
+                entry = session.get(AnswerEntry, entry_id)
+                if entry is not None:
+                    entry.usage_count += 1
+        elif result.outcome == "needs_answer":
+            app.status = "needs_answer"
+            app.pending_questions = [{"text": q.text, "kind": q.kind, "options": list(q.options)}
+                                     for q in result.questions]
+            kind, detail = "needs_answer", result.questions[0].text if result.questions else ""
+        else:
+            app.status, app.last_error = "failed", result.reason
+            app.screenshot_path = self._save_screenshot(app.id, result.screenshot, now)
+            kind, detail = "failed", result.reason
+        session.add(ApplicationEvent(application_id=app.id, kind=kind, source=portal, detail=detail, at=now))
+
+    def _save_screenshot(self, app_id: int, png: bytes | None, now: datetime) -> str | None:
+        if not png:
+            return None
+        path = self._screenshots_dir / f"{app_id}-{int(now.timestamp())}.png"
+        try:
+            self._screenshots_dir.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(png)
+        except OSError:
+            log.exception("saving the screenshot for application %s failed", app_id)
+            return None
+        return str(path)
+
+    async def _drop_browser(self, portal: str) -> None:
+        if self._browser is None:
+            return
+        try:
+            await asyncio.wait_for(self._browser.drop(portal), timeout=DROP_TIMEOUT_SECONDS)
+        except Exception:
+            log.exception("dropping the %s browser failed", portal)

@@ -3,7 +3,7 @@ import random
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from helpers import NOW, FakeAdapter, no_sleep, posting
+from helpers import NOW, FakeAdapter, RecordingBrowser, no_sleep, posting
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -163,17 +163,65 @@ async def test_scan_now_and_running_flag(engine, monkeypatch):
     sched = _sched(engine, monkeypatch, calls=calls)
     sched._scheduler.start()
     try:
-        assert sched.scan_now("naukri") is True
+        assert sched.scan_now("naukri") == "started"
         sched._running.add("naukri")
-        assert sched.scan_now("naukri") is False
+        assert sched.is_scanning("naukri")
+        assert sched.scan_now("naukri") == "running"
         await sched._run("naukri")  # overlapping run is a no-op
         assert calls == []
         sched._running.discard("naukri")
         await sched._run("naukri")
         assert calls == [1]
-        assert "naukri" not in sched._running
+        assert "naukri" not in sched._running and not sched.is_scanning("naukri")
     finally:
         sched.shutdown()
+
+
+async def test_scan_now_reasons(engine, monkeypatch):
+    sched = _sched(engine, monkeypatch)
+    sched._scheduler.start()
+    try:
+        assert sched.scan_now("naukri") == "started"
+        with Session(engine) as s:
+            s.get(AppSettings, 1).paused = True
+            s.commit()
+        assert sched.scan_now("naukri") == "paused"
+        with Session(engine) as s:
+            s.get(AppSettings, 1).paused = False
+            s.get(PortalState, "naukri").health = "needs_login"
+            s.commit()
+        assert sched.scan_now("naukri") == "needs_login"
+        with Session(engine) as s:
+            s.get(PortalState, "naukri").health = "ok"
+            s.commit()
+        monkeypatch.setattr(scanner, "now_utc", lambda: datetime(2026, 12, 3, 21, 30, tzinfo=timezone.utc))
+        assert sched.scan_now("naukri") == "inactive"  # 03:00 IST
+        sched._running.add("naukri")
+        assert sched.scan_now("naukri") == "running"
+    finally:
+        sched.shutdown()
+
+
+async def test_scan_waits_for_portal_lock_and_kicks_apply_queue(engine, monkeypatch):
+    from jobapp.locks import PortalLocks
+
+    calls, kicked = [], []
+    monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
+
+    async def fake_run_scan(*a, **k):
+        calls.append(1)
+        return {}
+
+    monkeypatch.setattr(scanner, "run_scan", fake_run_scan)
+    locks = PortalLocks()
+    sched = ScanScheduler(lambda: Session(engine), {"naukri": FakeAdapter()}, random.Random(1),
+                          locks=locks, after_scan=kicked.append)
+    async with locks.get("naukri"):  # e.g. an apply is using the portal's browser
+        task = asyncio.create_task(sched._run("naukri"))
+        await asyncio.sleep(0.05)
+        assert calls == [] and sched.is_scanning("naukri")
+    await task
+    assert calls == [1] and kicked == ["naukri"]
 
 
 async def test_crash_in_run_scan_still_reschedules(engine, monkeypatch):
@@ -276,14 +324,6 @@ class HangingAdapter(FakeAdapter):
         await asyncio.Event().wait()
 
 
-class RecordingBrowser:
-    def __init__(self):
-        self.dropped = []
-
-    async def drop(self, portal):
-        self.dropped.append(portal)
-
-
 async def test_hung_scan_times_out_marks_error_drops_browser_and_reschedules(engine, monkeypatch):
     with Session(engine) as s:
         _add_profiles(s, 1)
@@ -297,7 +337,7 @@ async def test_hung_scan_times_out_marks_error_drops_browser_and_reschedules(eng
         assert state.health == "error" and "timed out" in state.last_error
         assert NOW + timedelta(minutes=15) <= state.next_scan_at <= NOW + timedelta(minutes=25)
     assert browser.dropped == ["naukri"]
-    assert "naukri" not in sched._running and sched.scan_now("naukri") is True
+    assert "naukri" not in sched._running and sched.scan_now("naukri") == "started"
 
 
 def test_default_scan_timeout_is_25_minutes(engine):
@@ -322,10 +362,26 @@ def test_app_gives_scheduler_the_browser(settings_factory, engine, monkeypatch):
         def shutdown(self):
             pass
 
+    queues = []
+
+    class FakeQueue(FakeScheduler):
+        def __init__(self, session_factory, adapters, locks, **kw):
+            queues.append({"locks": locks, **kw})
+
+        def kick(self, portal):
+            pass
+
+    settings = settings_factory(scheduler_enabled=True)
     monkeypatch.setattr(main_mod, "ScanScheduler", FakeScheduler)
-    with TestClient(main_mod.create_app(settings_factory(scheduler_enabled=True), engine=engine)):
-        pass
+    monkeypatch.setattr(main_mod, "ApplyQueue", FakeQueue)
+    with TestClient(main_mod.create_app(settings, engine=engine)) as c:
+        queue = c.app.state.apply_queue
+        assert isinstance(queue, FakeQueue)
     assert isinstance(made[0]["browser"], BrowserManager)
+    assert made[0]["after_scan"] == queue.kick
+    assert made[0]["locks"] is queues[0]["locks"]
+    assert queues[0]["browser"] is made[0]["browser"]
+    assert queues[0]["screenshots_dir"] == settings.data_dir / "screenshots"
 
 
 async def test_hung_browser_drop_does_not_block_rescheduling(engine, monkeypatch):

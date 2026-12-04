@@ -8,8 +8,10 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
 from jobapp.api import answers as answers_api, applications, home, profiles, settings as settings_api
+from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
 from jobapp.config import Settings, get_secret, get_settings
+from jobapp.locks import PortalLocks
 from jobapp.portals.naukri.adapter import NaukriAdapter
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
@@ -28,13 +30,20 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if settings.scheduler_enabled:
-            app.state.scheduler = ScanScheduler(lambda: Session(engine), adapters, browser=browser)
+            locks = PortalLocks()
+            app.state.apply_queue = ApplyQueue(lambda: Session(engine), adapters, locks, browser=browser,
+                                               screenshots_dir=settings.data_dir / "screenshots")
+            app.state.scheduler = ScanScheduler(lambda: Session(engine), adapters, browser=browser,
+                                                locks=locks, after_scan=app.state.apply_queue.kick)
+            app.state.apply_queue.start()
             app.state.scheduler.start()
         try:
             yield
         finally:
             if app.state.scheduler is not None:
                 app.state.scheduler.shutdown()
+            if app.state.apply_queue is not None:
+                app.state.apply_queue.shutdown()
             await browser.close()
 
     app = FastAPI(title="jobapp", lifespan=lifespan)
@@ -42,6 +51,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.engine = engine
     app.state.portals = list(adapters)
     app.state.scheduler = None
+    app.state.apply_queue = None
 
     auth.configure_oauth(settings)
     app.add_middleware(

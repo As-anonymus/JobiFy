@@ -102,6 +102,9 @@ class FakeQueue:
     def kick(self, portal):
         self.kicked.append(portal)
 
+    def shutdown(self):
+        pass
+
 
 def test_one_tap_apply_queues_with_priority_and_kicks(owner_client, make_application, session):
     q = owner_client.app.state.apply_queue = FakeQueue()

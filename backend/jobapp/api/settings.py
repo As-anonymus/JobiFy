@@ -56,26 +56,29 @@ def pause(session: Session = Depends(get_session)):
 
 
 @router.post("/resume", status_code=204)
-def resume(session: Session = Depends(get_session)):
+def resume(request: Request, session: Session = Depends(get_session)):
     _app_settings(session).paused = False
     session.commit()
+    queue = request.app.state.apply_queue
+    if queue is not None:
+        for portal in request.app.state.portals:
+            queue.kick(portal)
     return Response(status_code=204)
 
 
 @router.post("/portals/{portal}/scan", status_code=202)
-async def scan_portal(portal: str, request: Request, session: Session = Depends(get_session)):
+async def scan_portal(portal: str, request: Request):
     if portal not in request.app.state.portals:
         raise HTTPException(status_code=404, detail="Unknown portal")
-    if _app_settings(session).paused:
-        raise HTTPException(status_code=409, detail="Paused")
     scheduler = request.app.state.scheduler
     if scheduler is None:
         raise HTTPException(status_code=503, detail="Scheduler is not running")
-    return {"started": scheduler.scan_now(portal)}
+    reason = scheduler.scan_now(portal)
+    return {"started": reason == "started", "reason": reason}
 
 
 @router.post("/portals/{portal}/login-ok", status_code=204)
-def login_ok(portal: str, session: Session = Depends(get_session)):
+def login_ok(portal: str, request: Request, session: Session = Depends(get_session)):
     _portal_settings(session, portal)
     state = session.get(PortalState, portal)
     if state is None:
@@ -83,4 +86,7 @@ def login_ok(portal: str, session: Session = Depends(get_session)):
         session.add(state)
     state.health, state.last_error = "ok", ""
     session.commit()
+    queue = request.app.state.apply_queue
+    if queue is not None:
+        queue.kick(portal)
     return Response(status_code=204)

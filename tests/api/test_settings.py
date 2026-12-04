@@ -58,7 +58,7 @@ def test_scan_endpoint(owner_client):
 
         def scan_now(self, portal):
             self.calls.append(portal)
-            return True
+            return self.reason
 
         def shutdown(self):
             pass
@@ -66,9 +66,34 @@ def test_scan_endpoint(owner_client):
     assert owner_client.post("/api/portals/linkedin/scan").status_code == 404
     assert owner_client.post("/api/portals/naukri/scan").status_code == 503
     app.state.scheduler = stub = Stub()
-    assert owner_client.post("/api/portals/naukri/scan").status_code == 202 and stub.calls == ["naukri"]
+    stub.reason = "started"
+    r = owner_client.post("/api/portals/naukri/scan")
+    assert r.status_code == 202 and r.json() == {"started": True, "reason": "started"}
+    assert stub.calls == ["naukri"]
+    stub.reason = "paused"
+    assert owner_client.post("/api/portals/naukri/scan").json() == {"started": False, "reason": "paused"}
+
+
+class _Queue:
+    def __init__(self):
+        self.kicks = []
+
+    def kick(self, portal):
+        self.kicks.append(portal)
+
+    def shutdown(self):
+        pass
+
+
+def test_resume_and_login_ok_kick_apply_queue(owner_client):
+    owner_client.post("/api/resume")  # no queue (worker disabled): still fine
+    owner_client.app.state.apply_queue = queue = _Queue()
     owner_client.post("/api/pause")
-    assert owner_client.post("/api/portals/naukri/scan").status_code == 409
+    assert queue.kicks == []
+    assert owner_client.post("/api/resume").status_code == 204
+    assert queue.kicks == ["naukri"]
+    assert owner_client.post("/api/portals/naukri/login-ok").status_code == 204
+    assert queue.kicks == ["naukri", "naukri"]
 
 
 def test_settings_require_owner(client):

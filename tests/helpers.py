@@ -84,3 +84,38 @@ class FakeAdapter:
 
     async def fetch_details(self, posting):
         return DETAIL
+
+
+class RecordingBrowser:
+    def __init__(self):
+        self.dropped = []
+
+    async def drop(self, portal):
+        self.dropped.append(portal)
+
+
+class FakeApplyAdapter(FakeAdapter):
+    """Applies with scripted results: each item is an ApplyResult or an exception to raise.
+
+    `gate` (an asyncio.Event) holds every apply until set; `on_apply(job, bank)` runs at call time.
+    """
+
+    def __init__(self, results=(), name="naukri", gate=None, on_apply=None):
+        super().__init__(name=name)
+        self.results = list(results)
+        self.gate = gate
+        self.on_apply = on_apply
+        self.applied: list[int] = []
+
+    async def apply(self, job, bank):
+        from jobapp.portals.base import ApplyResult
+
+        self.applied.append(job.id)
+        if self.on_apply is not None:
+            self.on_apply(job, bank)
+        if self.gate is not None:
+            await self.gate.wait()
+        result = self.results.pop(0) if self.results else ApplyResult("applied")
+        if isinstance(result, BaseException):
+            raise result
+        return result

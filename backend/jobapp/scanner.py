@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from .browser import BrowserManager
 from .ingest import select_new_matches, store_match
+from .locks import PortalLocks
 from .models import AppSettings, PortalSettings, PortalState, Profile
 from .pacing import is_active, next_scan_delay, seconds_until_active
 from .portals.base import JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin, supports_apply
@@ -120,12 +121,17 @@ class ScanScheduler:
         rng: random.Random | None = None,
         browser: BrowserManager | None = None,
         scan_timeout: float = SCAN_TIMEOUT_SECONDS,
+        locks: PortalLocks | None = None,
+        after_scan: Callable[[str], None] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._adapters = adapters
         self._rng = rng or random.Random()
         self._browser = browser
         self._scan_timeout = scan_timeout
+        self._locks = locks or PortalLocks()
+        # Called with the portal after each scan, so jobs the scan auto-queued get applied.
+        self._after_scan = after_scan
         self._scheduler = AsyncIOScheduler(
             job_defaults={"misfire_grace_time": None, "coalesce": True}
         )
@@ -141,12 +147,25 @@ class ScanScheduler:
         if self._scheduler.running:
             self._scheduler.shutdown(wait=False)
 
-    def scan_now(self, portal: str) -> bool:
-        """Queue an immediate scan. False if one is already running for the portal."""
+    def is_scanning(self, portal: str) -> bool:
+        return portal in self._running
+
+    def scan_now(self, portal: str) -> str:
+        """Queue an immediate scan: "started", or why not ("running", "paused", "needs_login", "inactive")."""
         if portal in self._running:
-            return False
+            return "running"
+        with self._session_factory() as session:
+            app_settings = session.get(AppSettings, 1)
+            if app_settings is not None and app_settings.paused:
+                return "paused"
+            state = session.get(PortalState, portal)
+            if state is not None and state.health == "needs_login":
+                return "needs_login"
+            ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
+            if not is_active(ps, now_utc()):
+                return "inactive"
         self._schedule(portal, now_utc())
-        return True
+        return "started"
 
     def _schedule(self, portal: str, run_at: datetime) -> None:
         self._scheduler.add_job(
@@ -164,23 +183,32 @@ class ScanScheduler:
             return
         self._running.add(portal)
         session = None
+        scanned = False
         try:
-            try:
-                session = self._session_factory()
-                ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
-                if is_active(ps, now_utc()):
-                    await asyncio.wait_for(
-                        run_scan(session, self._adapters[portal], now_utc(),
-                                 self._detail_delay, self._profile_delay),
-                        timeout=self._scan_timeout,
-                    )
-            except TimeoutError:
-                log.error("scan of %s timed out after %ss", portal, self._scan_timeout)
-                await self._recover_from_hang(session, portal)
-            except Exception:
-                log.exception("scan of %s crashed", portal)
-                if session is not None:
-                    session.rollback()
+            # The apply queue drives the same browser; wait for it outside the scan timeout.
+            async with self._locks.get(portal):
+                try:
+                    session = self._session_factory()
+                    ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
+                    if is_active(ps, now_utc()):
+                        scanned = True
+                        await asyncio.wait_for(
+                            run_scan(session, self._adapters[portal], now_utc(),
+                                     self._detail_delay, self._profile_delay),
+                            timeout=self._scan_timeout,
+                        )
+                except TimeoutError:
+                    log.error("scan of %s timed out after %ss", portal, self._scan_timeout)
+                    await self._recover_from_hang(session, portal)
+                except Exception:
+                    log.exception("scan of %s crashed", portal)
+                    if session is not None:
+                        session.rollback()
+            if scanned and self._after_scan is not None:
+                try:
+                    self._after_scan(portal)
+                except Exception:
+                    log.exception("after-scan hook for %s failed", portal)
             try:
                 self._reschedule(session, portal)
             except Exception:

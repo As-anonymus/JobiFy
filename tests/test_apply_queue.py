@@ -1,0 +1,320 @@
+import asyncio
+import random
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from helpers import NOW, FakeApplyAdapter, RecordingBrowser
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from jobapp import apply_queue, db
+from jobapp.answers import Question
+from jobapp.apply_queue import ApplyQueue
+from jobapp.locks import PortalLocks
+from jobapp.models import (AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
+                           PortalState)
+from jobapp.portals.base import ApplyResult, PortalNeedsLogin
+
+NIGHT = datetime(2026, 12, 3, 21, 30, tzinfo=timezone.utc)  # 03:00 IST Dec 4
+
+
+@pytest.fixture
+def at(monkeypatch):
+    def set_now(now):
+        monkeypatch.setattr(apply_queue, "now_utc", lambda: now)
+
+    set_now(NOW)  # 11:30 IST, inside active hours
+    return set_now
+
+
+@pytest.fixture
+def make_queue(engine, tmp_path, at):
+    def make(adapter=None, engine_=None, **kw):
+        q = ApplyQueue(lambda: Session(engine_ or engine), {"naukri": adapter or FakeApplyAdapter()},
+                       PortalLocks(), random.Random(1), screenshots_dir=tmp_path / "shots", **kw)
+        q.scheduled = []
+        q._schedule = lambda portal, run_at: q.scheduled.append((portal, run_at))
+        return q
+
+    return make
+
+
+def _events(session, app_id, kind=None):
+    session.expire_all()
+    stmt = select(ApplicationEvent).where(ApplicationEvent.application_id == app_id)
+    if kind:
+        stmt = stmt.where(ApplicationEvent.kind == kind)
+    return session.scalars(stmt.order_by(ApplicationEvent.id)).all()
+
+
+def _status(session, app):
+    session.expire_all()
+    return session.get(Application, app.id).status
+
+
+async def test_applies_highest_priority_first(session, make_application, make_queue):
+    low = make_application(status="queued", score=90)
+    high_score = make_application(status="queued", score=95)
+    tapped = make_application(status="queued", score=40)
+    tapped.priority = True
+    session.commit()
+    adapter = FakeApplyAdapter()
+    q = make_queue(adapter)
+    for _ in range(3):
+        session.get(PortalState, "naukri").next_apply_at = None
+        session.commit()
+        await q._run("naukri")
+    assert adapter.applied == [tapped.job_id, high_score.job_id, low.job_id]
+
+
+async def test_applied_records_event_and_usage(session, make_application, make_queue):
+    entry = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Notice period"))
+    entry.answer = "30 days"
+    session.commit()
+    app = make_application(status="queued")
+    resolved = []
+    adapter = FakeApplyAdapter([ApplyResult("applied", used_entry_ids=(entry.id,))],
+                               on_apply=lambda job, bank: resolved.append(
+                                   bank.resolve(Question("What is your notice period?")).value))
+    await make_queue(adapter)._run("naukri")
+    assert _status(session, app) == "applied"
+    [ev] = _events(session, app.id, "applied")
+    assert ev.source == "naukri" and ev.at == NOW
+    assert session.get(AnswerEntry, entry.id).usage_count == 1
+    assert resolved == ["30 days"]  # the adapter got a bank built from the saved entries
+
+
+async def test_needs_answer_saves_questions(session, make_application, make_queue):
+    app = make_application(status="queued")
+    questions = (Question("Expected CTC?", "number"), Question("Shift?", "choice", ("Day", "Night")))
+    await make_queue(FakeApplyAdapter([ApplyResult("needs_answer", questions=questions)]))._run("naukri")
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert row.status == "needs_answer"
+    assert row.pending_questions == [{"text": "Expected CTC?", "kind": "number", "options": []},
+                                     {"text": "Shift?", "kind": "choice", "options": ["Day", "Night"]}]
+    [ev] = _events(session, app.id, "needs_answer")
+    assert ev.detail == "Expected CTC?" and ev.source == "naukri"
+
+
+async def test_failed_saves_reason_and_screenshot(session, make_application, make_queue, tmp_path):
+    app = make_application(status="queued")
+    result = ApplyResult("failed", reason="Unexpected form", screenshot=b"\x89PNG fake")
+    await make_queue(FakeApplyAdapter([result]))._run("naukri")
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert row.status == "failed" and row.last_error == "Unexpected form"
+    expected = tmp_path / "shots" / f"{app.id}-{int(NOW.timestamp())}.png"
+    assert row.screenshot_path == str(expected) and expected.read_bytes() == b"\x89PNG fake"
+    [ev] = _events(session, app.id, "failed")
+    assert ev.detail == "Unexpected form"
+
+
+async def test_login_wall_requeues_and_stops_portal(session, make_application, make_queue):
+    app = make_application(status="queued")
+    other = make_application(status="queued")
+    adapter = FakeApplyAdapter([PortalNeedsLogin()])
+    q = make_queue(adapter)
+    await q._run("naukri")
+    assert _status(session, app) == "queued" and _status(session, other) == "queued"
+    [ev] = _events(session, app.id, "requeued")
+    assert ev.detail == "login required"
+    assert _events(session, app.id, "failed") == []
+    state = session.get(PortalState, "naukri")
+    assert state.health == "needs_login"
+    assert ApplyQueue.wait_reason(session, "naukri") == "Log in to Naukri on the Mac"
+    # the portal stays stopped: the next run does not touch the adapter or reschedule
+    state.next_apply_at = None
+    session.commit()
+    q.scheduled.clear()
+    await q._run("naukri")
+    assert adapter.applied == [app.job_id] and q.scheduled == []
+
+
+async def test_cap_and_hours_and_pause_hold_queue(session, make_application, make_queue, at):
+    app = make_application(status="queued")
+    adapter = FakeApplyAdapter()
+    q = make_queue(adapter)
+    assert ApplyQueue.wait_reason(session, "naukri") is None
+    assert ApplyQueue.queued_count(session, "naukri") == 1
+
+    # paused: held, nothing scheduled (resume kicks the queue)
+    session.get(AppSettings, 1).paused = True
+    session.commit()
+    await q._run("naukri")
+    assert _status(session, app) == "queued" and q.scheduled == []
+    assert ApplyQueue.wait_reason(session, "naukri") == "Paused"
+    session.get(AppSettings, 1).paused = False
+    session.commit()
+
+    # outside active hours: held until the next active start (09:00-09:05 IST = 03:30-03:35 UTC)
+    at(NIGHT)
+    await q._run("naukri")
+    assert _status(session, app) == "queued"
+    [(_, run_at)] = q.scheduled
+    assert datetime(2026, 12, 4, 3, 30, tzinfo=timezone.utc) <= run_at <= datetime(2026, 12, 4, 3, 35, tzinfo=timezone.utc)
+    assert ApplyQueue.wait_reason(session, "naukri") == "Outside active hours"
+    q.scheduled.clear()
+
+    # daily cap: automated applies count, the manual "mark applied" does not
+    at(NOW)
+    session.get(PortalSettings, "naukri").daily_apply_cap = 2
+    session.commit()
+    make_application(status="applied", events=[("applied", NOW - timedelta(hours=1))])  # source naukri
+    manual = make_application(status="applied")
+    session.add(ApplicationEvent(application_id=manual.id, kind="applied", source="manual", at=NOW))
+    make_application(status="applied", events=[("applied", NOW - timedelta(days=1))])  # yesterday
+    session.commit()
+    assert ApplyQueue.wait_reason(session, "naukri") is None
+    make_application(status="applied", events=[("applied", NOW - timedelta(minutes=5))])
+    assert ApplyQueue.wait_reason(session, "naukri") == "Daily cap reached"
+    await q._run("naukri")
+    assert _status(session, app) == "queued" and adapter.applied == []
+    [(_, run_at)] = q.scheduled  # tomorrow 09:00-09:05 IST
+    assert datetime(2026, 12, 5, 3, 30, tzinfo=timezone.utc) <= run_at <= datetime(2026, 12, 5, 3, 35, tzinfo=timezone.utc)
+
+
+async def test_gap_sets_next_apply_at_within_range(session, make_application, make_queue):
+    make_application(status="queued")
+    make_application(status="queued")
+    adapter = FakeApplyAdapter()
+    q = make_queue(adapter)
+    await q._run("naukri")
+    session.expire_all()
+    nxt = session.get(PortalState, "naukri").next_apply_at
+    assert NOW + timedelta(seconds=45) <= nxt <= NOW + timedelta(seconds=180)
+    assert q.scheduled == [("naukri", nxt)]  # one job still queued
+    # a run that fires before the gap has passed only reschedules
+    q.scheduled.clear()
+    await q._run("naukri")
+    assert len(adapter.applied) == 1
+    assert q.scheduled == [("naukri", nxt)] and ApplyQueue.queued_count(session, "naukri") == 1
+
+
+async def test_gap_settings_used_and_no_reschedule_when_queue_empty(session, make_application, make_queue):
+    ps = session.get(PortalSettings, "naukri")
+    ps.gap_min_seconds, ps.gap_max_seconds = 60, 61
+    session.commit()
+    make_application(status="queued")
+    q = make_queue()
+    await q._run("naukri")
+    session.expire_all()
+    nxt = session.get(PortalState, "naukri").next_apply_at
+    assert NOW + timedelta(seconds=60) <= nxt <= NOW + timedelta(seconds=61)
+    assert q.scheduled == []
+
+
+async def test_stale_applying_requeued_on_start(session, make_application, make_queue):
+    stale = make_application(status="applying")
+    q = make_queue()
+    q.start()
+    try:
+        assert _status(session, stale) == "queued"
+        [ev] = _events(session, stale.id, "requeued")
+        assert ev.source == "system"
+        assert q.scheduled == [("naukri", NOW)]
+    finally:
+        q.shutdown()
+
+
+async def test_kick_schedules_at_next_apply_at_or_now(session, make_queue):
+    q = make_queue()
+    q.kick("naukri")
+    session.get(PortalState, "naukri").next_apply_at = NOW + timedelta(seconds=90)
+    session.commit()
+    q.kick("naukri")
+    q.kick("workday")  # no applying adapter: ignored
+    assert q.scheduled == [("naukri", NOW), ("naukri", NOW + timedelta(seconds=90))]
+
+
+async def test_job_applied_once_when_tapped_twice(tmp_path, at):
+    # A file database, so a separate connection sees only what the worker committed.
+    engine = db.make_engine(f"sqlite:///{tmp_path / 'q.db'}")
+    db.init_db(engine)
+    with Session(engine) as s:
+        job = Job(portal="naukri", portal_job_id="X1", title="DS", company="Acme", url="https://x", dedupe_key="k")
+        s.add(job)
+        s.flush()
+        app = Application(job_id=job.id, status="queued", score=90)
+        s.add(app)
+        later = Job(portal="naukri", portal_job_id="X2", title="DS", company="Beta", url="https://y", dedupe_key="k2")
+        s.add(later)
+        s.flush()
+        s.add(Application(job_id=later.id, status="queued", score=50))
+        s.commit()
+        app_id, job_id = app.id, job.id
+    seen = []
+
+    def on_apply(job, bank):
+        with Session(engine) as other:
+            seen.append(other.get(Application, app_id).status)
+
+    gate = asyncio.Event()
+    adapter = FakeApplyAdapter(gate=gate, on_apply=on_apply)
+    q = ApplyQueue(lambda: Session(engine), {"naukri": adapter}, PortalLocks(), random.Random(1),
+                   screenshots_dir=tmp_path / "shots")
+    q._schedule = lambda portal, run_at: None
+    first = asyncio.create_task(q._run("naukri"))
+    second = asyncio.create_task(q._run("naukri"))
+    await asyncio.sleep(0.05)
+    assert q.is_applying("naukri") and adapter.applied == [job_id]  # one apply in flight, not two
+    gate.set()
+    await asyncio.gather(first, second)
+    # and a third run right after: the job is applied, and the gap holds the next one back
+    await q._run("naukri")
+    assert adapter.applied == [job_id]
+    assert seen == ["applying"]  # committed before apply was awaited
+    assert not q.is_applying("naukri")
+    with Session(engine) as s:
+        assert s.get(Application, app_id).status == "applied"
+        kinds = s.scalars(select(ApplicationEvent.kind).where(ApplicationEvent.application_id == app_id)).all()
+        assert kinds.count("applied") == 1
+    engine.dispose()
+
+
+async def test_apply_waits_for_portal_lock(session, make_application, make_queue):
+    make_application(status="queued")
+    adapter = FakeApplyAdapter()
+    q = make_queue(adapter)
+    lock = q._locks.get("naukri")
+    async with lock:  # e.g. a scan is using the portal's browser
+        task = asyncio.create_task(q._run("naukri"))
+        await asyncio.sleep(0.05)
+        assert adapter.applied == []
+    await task
+    assert len(adapter.applied) == 1
+
+
+class _Hang(FakeApplyAdapter):
+    async def apply(self, job, bank):
+        self.applied.append(job.id)
+        await asyncio.Event().wait()
+
+
+async def test_timeout_fails_job_and_drops_browser(session, make_application, make_queue):
+    app = make_application(status="queued")
+    browser = RecordingBrowser()
+    q = make_queue(_Hang(), browser=browser, apply_timeout=0.05)
+    await asyncio.wait_for(q._run("naukri"), timeout=5)
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert row.status == "failed" and row.last_error.startswith("Unexpected error: ")
+    assert "timed out" in row.last_error
+    assert browser.dropped == ["naukri"]
+    assert not q.is_applying("naukri")
+    assert session.get(PortalState, "naukri").next_apply_at is not None
+
+
+async def test_unexpected_exception_fails_job(session, make_application, make_queue):
+    app = make_application(status="queued")
+    await make_queue(FakeApplyAdapter([RuntimeError("selector vanished")]))._run("naukri")
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert row.status == "failed" and row.last_error == "Unexpected error: selector vanished"
+    [ev] = _events(session, app.id, "failed")
+    assert ev.detail == row.last_error
+
+
+def test_default_apply_timeout_is_5_minutes(engine, tmp_path):
+    q = ApplyQueue(lambda: Session(engine), {}, PortalLocks(), screenshots_dir=tmp_path)
+    assert q._apply_timeout == 5 * 60

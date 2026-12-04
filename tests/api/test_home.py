@@ -29,3 +29,53 @@ def test_home_needs_you_capped_at_ten(owner_client, make_application):
     for _ in range(12):
         make_application(status="failed")
     assert len(owner_client.get("/api/home").json()["needs_you"]) == 10
+
+
+class _Worker:
+    def __init__(self, busy):
+        self.busy = busy
+
+    def is_scanning(self, portal):
+        return portal in self.busy
+
+    def is_applying(self, portal):
+        return portal in self.busy
+
+    def kick(self, portal):
+        pass
+
+    def shutdown(self):
+        pass
+
+
+def test_home_reports_scanning_queue_and_wait_reason(owner_client, session, make_application, time_machine):
+    from jobapp.models import ApplicationEvent, PortalState
+
+    now = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)  # 11:30 IST
+    time_machine.move_to(now)
+    make_application(status="queued")
+    make_application(status="queued")
+    manual = make_application(status="applied", events=[("applied", now)])  # automated, source naukri
+    session.add(ApplicationEvent(application_id=manual.id, kind="applied", source="manual", at=now))
+    session.get(PortalState, "naukri").last_stats = {"seen": 9, "new": 3}
+    session.commit()
+
+    p = owner_client.get("/api/home").json()["worker"]["portals"][0]
+    assert p["scanning"] is False and p["applying"] is False  # worker not running (tests)
+    assert p["queued"] == 2 and p["queue_wait"] is None and p["last_new"] == 3
+    assert p["applied_today"] == 1  # the manual "mark applied" is not an automated apply
+
+    owner_client.app.state.scheduler = _Worker({"naukri"})
+    owner_client.app.state.apply_queue = _Worker({"naukri"})
+    owner_client.post("/api/pause")
+    p = owner_client.get("/api/home").json()["worker"]["portals"][0]
+    assert p["scanning"] is True and p["applying"] is True and p["queue_wait"] == "Paused"
+
+    owner_client.post("/api/resume")
+    time_machine.move_to(datetime(2026, 12, 4, 16, 0, tzinfo=timezone.utc))  # 21:30 IST
+    p = owner_client.get("/api/home").json()["worker"]["portals"][0]
+    assert p["queue_wait"] == "Outside active hours"
+
+
+def test_home_last_new_defaults_to_zero(owner_client):
+    assert owner_client.get("/api/home").json()["worker"]["portals"][0]["last_new"] == 0
