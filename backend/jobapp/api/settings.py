@@ -1,0 +1,86 @@
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy.orm import Session
+
+from jobapp.api.schemas import AppSettingsIn, AppSettingsOut, PortalSettingsIn, PortalSettingsOut
+from jobapp.auth import require_owner
+from jobapp.db import get_session
+from jobapp.models import PORTALS, AppSettings, PortalSettings, PortalState
+
+router = APIRouter(prefix="/api", tags=["settings"], dependencies=[Depends(require_owner)])
+
+
+def _portal_settings(session: Session, portal: str) -> PortalSettings:
+    ps = session.get(PortalSettings, portal) if portal in PORTALS else None
+    if ps is None:
+        raise HTTPException(status_code=404, detail="Unknown portal")
+    return ps
+
+
+def _app_settings(session: Session) -> AppSettings:
+    return session.get(AppSettings, 1)
+
+
+@router.get("/settings/portals/{portal}", response_model=PortalSettingsOut)
+def get_portal_settings(portal: str, session: Session = Depends(get_session)):
+    return _portal_settings(session, portal)
+
+
+@router.put("/settings/portals/{portal}", response_model=PortalSettingsOut)
+def put_portal_settings(portal: str, body: PortalSettingsIn, session: Session = Depends(get_session)):
+    ps = _portal_settings(session, portal)
+    for key, value in body.model_dump().items():
+        setattr(ps, key, value)
+    session.commit()
+    return ps
+
+
+@router.get("/settings/app", response_model=AppSettingsOut)
+def get_app_settings(session: Session = Depends(get_session)):
+    return _app_settings(session)
+
+
+@router.put("/settings/app", response_model=AppSettingsOut)
+def put_app_settings(body: AppSettingsIn, session: Session = Depends(get_session)):
+    s = _app_settings(session)
+    s.daily_mail_cap = body.daily_mail_cap
+    s.tailor_enabled = body.tailor_enabled
+    session.commit()
+    return s
+
+
+@router.post("/pause", status_code=204)
+def pause(session: Session = Depends(get_session)):
+    _app_settings(session).paused = True
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/resume", status_code=204)
+def resume(session: Session = Depends(get_session)):
+    _app_settings(session).paused = False
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/portals/{portal}/scan", status_code=202)
+async def scan_portal(portal: str, request: Request, session: Session = Depends(get_session)):
+    if portal not in request.app.state.portals:
+        raise HTTPException(status_code=404, detail="Unknown portal")
+    if _app_settings(session).paused:
+        raise HTTPException(status_code=409, detail="Paused")
+    scheduler = request.app.state.scheduler
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Scheduler is not running")
+    return {"started": scheduler.scan_now(portal)}
+
+
+@router.post("/portals/{portal}/login-ok", status_code=204)
+def login_ok(portal: str, session: Session = Depends(get_session)):
+    _portal_settings(session, portal)
+    state = session.get(PortalState, portal)
+    if state is None:
+        state = PortalState(portal=portal)
+        session.add(state)
+    state.health, state.last_error = "ok", ""
+    session.commit()
+    return Response(status_code=204)

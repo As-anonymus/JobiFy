@@ -67,3 +67,20 @@ def fake_capture(status, data, final_url):
 
 async def no_sleep(*a, **k):
     return None
+
+
+class FakeAdapter:
+    def __init__(self, postings=(), raises=None, name="naukri"):
+        self.name = name
+        self.postings = list(postings)
+        self.raises = raises
+        self.calls = 0
+
+    async def discover(self, profile):
+        self.calls += 1
+        if self.raises is not None:
+            raise self.raises
+        return list(self.postings)
+
+    async def fetch_details(self, posting):
+        return DETAIL

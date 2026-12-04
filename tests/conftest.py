@@ -86,3 +86,20 @@ def owner_client(settings, engine):
     app.dependency_overrides[auth.require_owner] = lambda: "owner@example.com"
     with TestClient(app) as c:
         yield c
+
+
+@pytest.fixture
+def profile_row(session):
+    from helpers import spec
+    from jobapp.models import Profile
+
+    s = spec()
+    p = Profile(
+        name=s.name,
+        keywords=list(s.keywords),
+        locations=list(s.locations),
+        work_modes=list(s.work_modes),
+    )
+    session.add(p)
+    session.commit()
+    return p

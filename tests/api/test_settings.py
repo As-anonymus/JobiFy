@@ -1,0 +1,76 @@
+from jobapp.models import PortalState
+
+PS_OK = {"scan_min_minutes": 15, "scan_max_minutes": 25, "gap_min_seconds": 45, "gap_max_seconds": 180,
+         "daily_apply_cap": 25, "active_start": "09:00", "active_end": "21:00"}
+
+
+def test_put_portal_settings_validates(owner_client):
+    r = owner_client.put("/api/settings/portals/naukri", json={**PS_OK, "scan_min_minutes": 30, "scan_max_minutes": 20})
+    assert r.status_code == 422 and "scan_min_minutes must be ≤ scan_max_minutes" in r.text
+    assert owner_client.put("/api/settings/portals/workday", json=PS_OK).status_code == 200
+    assert owner_client.put("/api/settings/portals/linkedin", json=PS_OK).status_code == 404
+    assert owner_client.get("/api/settings/portals/linkedin").status_code == 404
+
+
+def test_put_portal_settings_rejects_bad_values(owner_client):
+    for bad in ({"scan_min_minutes": 0}, {"daily_apply_cap": 201}, {"daily_apply_cap": 0},
+                {"gap_min_seconds": 200}, {"active_start": "9am"}, {"active_start": "25:00"},
+                {"active_start": "21:00", "active_end": "09:00"}, {"active_start": "09:00", "active_end": "09:00"}):
+        assert owner_client.put("/api/settings/portals/naukri", json={**PS_OK, **bad}).status_code == 422, bad
+
+
+def test_portal_settings_roundtrip(owner_client):
+    assert owner_client.get("/api/settings/portals/naukri").json() == {"portal": "naukri", **PS_OK}
+    owner_client.put("/api/settings/portals/naukri", json={**PS_OK, "daily_apply_cap": 10})
+    assert owner_client.get("/api/settings/portals/naukri").json()["daily_apply_cap"] == 10
+
+
+def test_app_settings(owner_client):
+    assert owner_client.get("/api/settings/app").json() == {"paused": False, "daily_mail_cap": 15, "tailor_enabled": False}
+    assert owner_client.put("/api/settings/app", json={"daily_mail_cap": 20, "tailor_enabled": True}).json() == {
+        "paused": False, "daily_mail_cap": 20, "tailor_enabled": True}
+    for bad in ({"daily_mail_cap": 0, "tailor_enabled": True}, {"daily_mail_cap": 101, "tailor_enabled": True}):
+        assert owner_client.put("/api/settings/app", json=bad).status_code == 422
+
+
+def test_pause_resume(owner_client):
+    assert owner_client.post("/api/pause").status_code == 204
+    assert owner_client.get("/api/settings/app").json()["paused"] is True
+    assert owner_client.post("/api/resume").status_code == 204
+    assert owner_client.get("/api/settings/app").json()["paused"] is False
+
+
+def test_login_ok_resets_health(owner_client, session):
+    st = session.get(PortalState, "naukri")
+    st.health, st.last_error = "needs_login", "x"
+    session.commit()
+    assert owner_client.post("/api/portals/naukri/login-ok").status_code == 204
+    session.refresh(st)
+    assert st.health == "ok" and st.last_error == ""
+
+
+def test_scan_endpoint(owner_client):
+    app = owner_client.app
+
+    class Stub:
+        def __init__(self):
+            self.calls = []
+
+        def scan_now(self, portal):
+            self.calls.append(portal)
+            return True
+
+        def shutdown(self):
+            pass
+
+    assert owner_client.post("/api/portals/linkedin/scan").status_code == 404
+    assert owner_client.post("/api/portals/naukri/scan").status_code == 503
+    app.state.scheduler = stub = Stub()
+    assert owner_client.post("/api/portals/naukri/scan").status_code == 202 and stub.calls == ["naukri"]
+    owner_client.post("/api/pause")
+    assert owner_client.post("/api/portals/naukri/scan").status_code == 409
+
+
+def test_settings_require_owner(client):
+    assert client.get("/api/settings/app").status_code in (401, 403)
+    assert client.post("/api/pause").status_code in (401, 403)

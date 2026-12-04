@@ -77,3 +77,55 @@ class ProfileOut(ProfileIn):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+
+
+def _parse_hhmm(name: str, value: str) -> tuple[int, int]:
+    try:
+        hours, minutes = value.split(":")
+        if len(hours) != 2 or len(minutes) != 2:
+            raise ValueError
+        h, m = int(hours), int(minutes)
+        if not (0 <= h <= 23 and 0 <= m <= 59):
+            raise ValueError
+    except ValueError:
+        raise ValueError(f"{name} must be a time in HH:MM format") from None
+    return h, m
+
+
+class PortalSettingsIn(BaseModel):
+    scan_min_minutes: Annotated[int, Field(ge=1)]
+    scan_max_minutes: Annotated[int, Field(ge=1)]
+    gap_min_seconds: Annotated[int, Field(ge=1)]
+    gap_max_seconds: Annotated[int, Field(ge=1)]
+    daily_apply_cap: Annotated[int, Field(ge=1, le=200)]
+    active_start: str
+    active_end: str
+
+    @model_validator(mode="after")
+    def _rules(self):
+        if self.scan_min_minutes > self.scan_max_minutes:
+            raise ValueError("scan_min_minutes must be ≤ scan_max_minutes")
+        if self.gap_min_seconds > self.gap_max_seconds:
+            raise ValueError("gap_min_seconds must be ≤ gap_max_seconds")
+        start = _parse_hhmm("active_start", self.active_start)
+        end = _parse_hhmm("active_end", self.active_end)
+        if start >= end:
+            raise ValueError("active_start must be before active_end")
+        return self
+
+
+class PortalSettingsOut(PortalSettingsIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    portal: str
+
+
+class AppSettingsIn(BaseModel):
+    daily_mail_cap: Annotated[int, Field(ge=1, le=100)]
+    tailor_enabled: StrictBool
+
+
+class AppSettingsOut(AppSettingsIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    paused: bool
