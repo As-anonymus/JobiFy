@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .matching import MatchResult, ProfileSpec, evaluate
+from .models import Application, ApplicationEvent, Job
+from .portals.base import JobDetail, JobPosting, external_kind
+
+DEDUPE_WINDOW = timedelta(days=30)
+_NOISE = {"pvt", "private", "ltd", "limited", "inc", "llp", "co"}
+
+
+def _norm(s: str) -> str:
+    tokens = re.sub(r"[^a-z0-9]+", " ", s.lower()).split()
+    return " ".join(t for t in tokens if t not in _NOISE)
+
+
+def dedupe_key(company: str, title: str) -> str:
+    return f"{_norm(company)}|{_norm(title)}"
+
+
+@dataclass
+class Candidate:
+    posting: JobPosting
+    profile_id: int
+    match: MatchResult
+
+
+def select_new_matches(
+    session: Session, postings: list[JobPosting], profiles: list[ProfileSpec], now: datetime
+) -> tuple[list[Candidate], dict]:
+    stats = {"seen": 0, "duplicate": 0, "filtered": 0, "new": 0}
+    cutoff = now - DEDUPE_WINDOW
+    seen_ids: set[tuple[str, str]] = set()
+    seen_keys: set[str] = set()
+    out: list[Candidate] = []
+
+    for p in postings:
+        stats["seen"] += 1
+        key = dedupe_key(p.company, p.title)
+        ident = (p.portal, p.portal_job_id)
+        if ident in seen_ids or key in seen_keys or _exists(session, p, key, cutoff):
+            stats["duplicate"] += 1
+            continue
+
+        best: tuple[MatchResult, int] | None = None
+        for prof in sorted(profiles, key=lambda x: x.id):
+            m = evaluate(p, prof, now)
+            if m is not None and (best is None or m.score > best[0].score):
+                best = (m, prof.id)
+        if best is None:
+            stats["filtered"] += 1
+            continue
+
+        seen_ids.add(ident)
+        seen_keys.add(key)
+        out.append(Candidate(posting=p, profile_id=best[1], match=best[0]))
+        stats["new"] += 1
+    return out, stats
+
+
+def _exists(session: Session, p: JobPosting, key: str, cutoff: datetime) -> bool:
+    by_id = select(Job.id).where(Job.portal == p.portal, Job.portal_job_id == p.portal_job_id)
+    if session.scalars(by_id.limit(1)).first() is not None:
+        return True
+    by_key = (
+        select(Application.id)
+        .join(Job, Application.job_id == Job.id)
+        .where(Job.dedupe_key == key, Application.created_at >= cutoff)
+    )
+    return session.scalars(by_key.limit(1)).first() is not None
+
+
+def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime) -> Application:
+    p = c.posting
+    job = Job(
+        portal=p.portal,
+        portal_job_id=p.portal_job_id,
+        title=p.title,
+        company=p.company,
+        url=p.url,
+        location_text=p.location_text,
+        salary_text=p.salary_text,
+        description=detail.description or p.description,
+        work_mode=p.work_mode,
+        job_type=p.job_type,
+        company_type=p.company_type,
+        exp_min=p.exp_min,
+        exp_max=p.exp_max,
+        posted_at=p.posted_at,
+        skills=list(p.skills),
+        emails=list(detail.emails),
+        external_url=detail.external_url,
+        external_kind=external_kind(detail.external_url),
+        dedupe_key=dedupe_key(p.company, p.title),
+        first_seen_at=now,
+    )
+    app = Application(
+        job=job,
+        profile_id=c.profile_id,
+        score=c.match.score,
+        matched_keywords=list(c.match.matched_keywords),
+        status="matched",
+        created_at=now,
+        updated_at=now,
+    )
+    app.events.append(ApplicationEvent(kind="matched", source=p.portal, at=now))
+    session.add(app)
+    session.commit()
+    return app

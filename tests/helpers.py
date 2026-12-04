@@ -3,11 +3,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jobapp.matching import ProfileSpec
-from jobapp.portals.base import JobPosting
+from jobapp.portals.base import JobDetail, JobPosting
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 NOW = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)
+DETAIL = JobDetail(description="x")
 
 
 def load(name: str) -> dict:
