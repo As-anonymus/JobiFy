@@ -7,6 +7,20 @@ export class ApiError extends Error {
   }
 }
 
+/** FastAPI `detail` is a string (our rules) or a list of `{loc, msg}` (pydantic 422). */
+export function detailMessage(detail: unknown): string | undefined {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return undefined;
+  const parts = detail
+    .map((d) => {
+      if (typeof d?.msg !== "string") return null;
+      const loc = Array.isArray(d.loc) ? d.loc.filter((l: unknown) => l !== "body").join(".") : "";
+      return loc ? `${loc}: ${d.msg}` : d.msg;
+    })
+    .filter((m): m is string => m !== null);
+  return parts.length ? parts.join("; ") : undefined;
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -22,7 +36,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     let message = res.statusText;
     try {
       const data = await res.json();
-      if (typeof data?.detail === "string") message = data.detail;
+      message = detailMessage(data?.detail) ?? message;
     } catch {
       /* non-JSON error body */
     }

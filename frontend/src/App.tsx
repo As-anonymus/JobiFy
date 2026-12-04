@@ -6,6 +6,10 @@ import Home from "./screens/Home";
 import Review from "./screens/Review";
 import Tracker from "./screens/Tracker";
 import ApplicationDetail from "./screens/ApplicationDetail";
+import Profiles from "./screens/Profiles";
+import ProfileEdit from "./screens/ProfileEdit";
+import More from "./screens/More";
+import Pacing from "./screens/Pacing";
 import { TabBar } from "./components/TabBar";
 
 /** Never retry a 401 (the client already redirected to login); cap other retries at 2. */
@@ -16,12 +20,6 @@ export const makeQueryClient = () =>
   new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: shouldRetry } } });
 
 export const queryClient = makeQueryClient();
-
-const Placeholder = ({ text }: { text: string }) => (
-  <div className="screen">
-    <p className="muted">{text}</p>
-  </div>
-);
 
 export function AppRoutes() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me"), retry: false });
@@ -45,8 +43,11 @@ export function AppRoutes() {
         <Route path="/review" element={<Review />} />
         <Route path="/tracker" element={<Tracker />} />
         <Route path="/tracker/:id" element={<ApplicationDetail />} />
-        <Route path="/profiles" element={<Placeholder text="Profiles go here." />} />
-        <Route path="/more" element={<Placeholder text="Settings go here." />} />
+        <Route path="/profiles" element={<Profiles />} />
+        <Route path="/profiles/new" element={<ProfileEdit />} />
+        <Route path="/profiles/:id" element={<ProfileEdit />} />
+        <Route path="/more" element={<More />} />
+        <Route path="/more/pacing" element={<Pacing />} />
       </Routes>
       <TabBar />
     </div>
