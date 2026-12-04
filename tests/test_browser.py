@@ -5,23 +5,36 @@ from jobapp.browser import BrowserManager
 
 
 class FakeCtx:
-    def __init__(self, fail=False):
-        self.fail, self.closed = fail, False
+    def __init__(self, fail=False, hang=False):
+        self.fail, self.hang, self.closed = fail, hang, False
+        self.handlers = {}
+
+    def on(self, event, handler):
+        self.handlers.setdefault(event, []).append(handler)
+
+    def fire(self, event):
+        for h in self.handlers.get(event, []):
+            h(self)
 
     async def close(self):
         self.closed = True
+        if self.hang:
+            await asyncio.Event().wait()
         if self.fail:
             raise RuntimeError("boom")
+        self.fire("close")
 
 
 class FakePw:
     def __init__(self, ctxs):
         self.launches, self.stopped, self._ctxs = 0, False, list(ctxs)
         self.chromium = self
+        self.kwargs = None
 
     async def launch_persistent_context(self, *a, **k):
         await asyncio.sleep(0)
         self.launches += 1
+        self.kwargs = k
         return self._ctxs.pop(0) if self._ctxs else FakeCtx()
 
     async def stop(self):
@@ -56,3 +69,60 @@ async def test_close_continues_past_errors(monkeypatch, tmp_path):
     await m.close()
     assert first.closed and second.closed and pw.stopped
     assert m._contexts == {} and m._pw is None
+
+
+async def test_launch_keeps_chrome_extensions_enabled(monkeypatch, tmp_path):
+    """R27: the MDM kills Chrome when Playwright disables extensions."""
+    pw = FakePw([])
+    _patch(monkeypatch, pw, [])
+    await BrowserManager(tmp_path).context("naukri")
+    assert pw.kwargs["channel"] == "chrome"
+    assert set(pw.kwargs["ignore_default_args"]) == {
+        "--disable-extensions",
+        "--disable-component-extensions-with-background-pages",
+    }
+
+
+async def test_closed_context_is_evicted_and_relaunched(monkeypatch, tmp_path):
+    dead, fresh = FakeCtx(), FakeCtx()
+    pw = FakePw([dead, fresh])
+    _patch(monkeypatch, pw, [])
+    m = BrowserManager(tmp_path)
+    assert await m.context("naukri") is dead
+    dead.fire("close")  # window closed or Chrome crashed
+    assert "naukri" not in m._contexts
+    assert await m.context("naukri") is fresh and pw.launches == 2
+
+
+async def test_stale_close_event_keeps_newer_context(monkeypatch, tmp_path):
+    old, new = FakeCtx(), FakeCtx()
+    pw = FakePw([old, new])
+    _patch(monkeypatch, pw, [])
+    m = BrowserManager(tmp_path)
+    await m.context("naukri")
+    old.fire("close")
+    await m.context("naukri")
+    old.fire("close")  # late duplicate event from the old context
+    assert m._contexts["naukri"] is new
+
+
+async def test_drop_closes_and_forgets_context(monkeypatch, tmp_path):
+    first, second = FakeCtx(), FakeCtx()
+    pw = FakePw([first, second])
+    _patch(monkeypatch, pw, [])
+    m = BrowserManager(tmp_path)
+    await m.context("naukri")
+    await m.drop("naukri")
+    assert first.closed and "naukri" not in m._contexts
+    assert await m.context("naukri") is second
+    await m.drop("missing")  # no-op
+
+
+async def test_drop_gives_up_on_hung_close(monkeypatch, tmp_path):
+    hung = FakeCtx(hang=True)
+    pw = FakePw([hung])
+    _patch(monkeypatch, pw, [])
+    m = BrowserManager(tmp_path)
+    await m.context("naukri")
+    await asyncio.wait_for(m.drop("naukri", close_timeout=0.05), timeout=2)
+    assert "naukri" not in m._contexts

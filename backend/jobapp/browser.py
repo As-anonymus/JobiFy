@@ -5,6 +5,8 @@ from pathlib import Path
 
 from playwright.async_api import BrowserContext, Playwright, async_playwright
 
+CLOSE_TIMEOUT_SECONDS = 10
+
 
 class BrowserManager:
     """Lazily starts Playwright and keeps one persistent Chrome context per portal."""
@@ -31,9 +33,33 @@ class BrowserManager:
                 viewport={"width": 1366, "height": 860},
                 locale="en-IN",
                 timezone_id="Asia/Kolkata",
+                # Managed Macs force-install a security extension and kill Chrome
+                # if extensions are disabled, so keep Chrome's extension support on.
+                ignore_default_args=[
+                    "--disable-extensions",
+                    "--disable-component-extensions-with-background-pages",
+                ],
             )
+            # Forget the context when its window is closed or Chrome dies, so the next
+            # call relaunches instead of handing out a dead context.
+            ctx.on("close", lambda _: self._forget(portal, ctx))
             self._contexts[portal] = ctx
             return ctx
+
+    def _forget(self, portal: str, ctx: BrowserContext) -> None:
+        if self._contexts.get(portal) is ctx:
+            del self._contexts[portal]
+
+    async def drop(self, portal: str, close_timeout: float = CLOSE_TIMEOUT_SECONDS) -> None:
+        """Forget the portal's context and try to close it (e.g. after a hung scan)."""
+        async with self._lock:
+            ctx = self._contexts.pop(portal, None)
+        if ctx is None:
+            return
+        try:
+            await asyncio.wait_for(ctx.close(), timeout=close_timeout)
+        except Exception:
+            pass
 
     async def close(self) -> None:
         async with self._lock:
