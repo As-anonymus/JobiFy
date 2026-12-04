@@ -120,7 +120,7 @@ class NaukriAdapter:
                     if i == 0:
                         raise
                     log.warning("Naukri search for %r failed (%s); keeping earlier results", keyword, exc)
-                    break
+                    continue
                 for posting in postings:
                     found.setdefault(posting.portal_job_id, posting)
         finally:

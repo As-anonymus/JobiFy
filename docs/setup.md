@@ -72,8 +72,8 @@ It is of the form `https://<mac>.<tailnet>.ts.net`. You will use it below as the
 
 1. At https://console.cloud.google.com, create a project.
 2. Open APIs & Services, then OAuth consent screen. Choose user type **External** and fill in the app name and your email.
-3. The consent screen can stay in **Testing** with your own Google account added under **Test users**; that works for sign-in. Publishing the app is optional (the "Publish app" button may be greyed out, which is fine). If you do publish, you will see an "unverified app" warning once; choose Advanced, then continue.
-4. Open Credentials, then Create credentials, then OAuth client ID. Type: **Web application**. Leave **Authorised JavaScript origins** empty. Under **Authorised redirect URIs** add `<ts URL>/auth/callback`, and for testing on this Mac also `http://127.0.0.1:8000/auth/callback`.
+3. The consent screen can stay in **Testing** with your own Google account added under **Test users**; that works for sign-in. Publishing is optional. In Testing mode (and after publishing) Google shows a "Google hasn't verified this app" warning, including for test users. Click **Advanced**, then **Go to <app name> (unsafe)**. That is safe because it is your own app. Google expires Testing-mode refresh tokens after 7 days, but this app holds no Google refresh token: it only uses Google to confirm your identity at sign-in and then keeps its own session cookie. If sign-in ever fails, sign in again.
+4. Open Credentials, then Create credentials, then OAuth client ID. Type: **Web application**. Leave **Authorised JavaScript origins** empty. Under **Authorised redirect URIs** add `<ts URL>/auth/callback`, and for testing on this Mac also `http://127.0.0.1:8000/auth/callback`. When testing locally, `JOBAPP_PUBLIC_BASE_URL` must be `http://127.0.0.1:8000` (the default) so the redirect URI matches.
 5. Note the Client ID and Client secret.
 
 ## 5. Secrets

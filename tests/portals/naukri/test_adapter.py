@@ -171,3 +171,11 @@ async def test_first_keyword_error_still_raises(monkeypatch):
     monkeypatch.setattr(a, "_capture_json", cap)
     with pytest.raises(PortalError):
         await a.discover(spec(keywords=("a", "b")))
+
+
+def test_pick_keywords_case_duplicates_across_seeds():
+    import random
+
+    for seed in range(10):
+        a = NaukriAdapter(FakeBrowser(), rng=random.Random(seed))
+        assert a._pick_keywords(spec(keywords=("a", "A", "b"))) == ["a", "b"]
