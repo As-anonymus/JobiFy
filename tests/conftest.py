@@ -48,3 +48,31 @@ def session(engine):
 def client(settings, engine):
     with TestClient(create_app(settings, engine=engine)) as c:
         yield c
+
+
+@pytest.fixture
+def make_job(session):
+    counter = iter(range(1, 10_000))
+
+    def make(**overrides):
+        from jobapp.models import Job
+
+        n = next(counter)
+        values = dict(
+            portal="naukri",
+            portal_job_id=f"J{n}",
+            title="Data Scientist",
+            company="Acme",
+            url=f"https://example.com/job/{n}",
+            location_text="Bengaluru",
+            salary_text="",
+            description="desc",
+            dedupe_key=f"acme|data scientist|{n}",
+        )
+        values.update(overrides)
+        job = Job(**values)
+        session.add(job)
+        session.flush()
+        return job
+
+    return make

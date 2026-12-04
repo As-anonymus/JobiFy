@@ -1,0 +1,75 @@
+import pytest
+import sqlalchemy.exc
+
+
+def test_defaults_seeded(session):
+    from jobapp.models import AppSettings, PortalSettings, PortalState, ensure_defaults
+
+    ensure_defaults(session)
+    ps = session.get(PortalSettings, "naukri")
+    assert (ps.scan_min_minutes, ps.scan_max_minutes, ps.gap_min_seconds, ps.gap_max_seconds,
+            ps.daily_apply_cap, ps.active_start, ps.active_end) == (15, 25, 45, 180, 25, "09:00", "21:00")
+    assert session.get(PortalSettings, "workday") is not None
+    st = session.get(PortalState, "naukri")
+    assert (st.health, st.last_error, st.last_stats) == ("ok", "", {})
+    app = session.get(AppSettings, 1)
+    assert (app.paused, app.daily_mail_cap, app.tailor_enabled) == (False, 15, False)
+
+
+def test_init_db_seeds_and_is_idempotent(engine):
+    from sqlalchemy.orm import Session
+
+    from jobapp import db
+    from jobapp.models import PortalSettings
+
+    db.init_db(engine)
+    with Session(engine) as s:
+        assert s.query(PortalSettings).count() == 2
+
+
+def test_job_unique_per_portal(session, make_job):
+    make_job(portal_job_id="X1")
+    with pytest.raises(sqlalchemy.exc.IntegrityError):
+        make_job(portal_job_id="X1")
+
+
+def test_profile_defaults(session):
+    from jobapp.models import Profile
+
+    p = Profile(name="DS", keywords=["Data Scientist"])
+    session.add(p)
+    session.flush()
+    assert (p.posted_within_days, p.min_score, p.auto_apply, p.portal_auto_apply) == (3, 40, False, {"workday": False})
+    assert p.block_words == [] and p.archived is False and p.created_at.tzinfo is not None
+
+
+def test_application_events_ordered_and_job_link(session, make_job):
+    from datetime import datetime, timedelta, timezone
+
+    from jobapp.models import Application, ApplicationEvent
+
+    job = make_job()
+    app = Application(job_id=job.id, score=50, matched_keywords=["a"])
+    session.add(app)
+    session.flush()
+    t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    session.add_all([
+        ApplicationEvent(application_id=app.id, kind="b", source="t", at=t + timedelta(hours=1)),
+        ApplicationEvent(application_id=app.id, kind="a", source="t", at=t),
+    ])
+    session.flush()
+    session.refresh(app)
+    assert app.status == "matched"
+    assert [e.kind for e in app.events] == ["a", "b"]
+    assert app.job is job and job.application is app
+
+
+def test_application_job_unique(session, make_job):
+    from jobapp.models import Application
+
+    job = make_job()
+    session.add(Application(job_id=job.id, score=1))
+    session.flush()
+    session.add(Application(job_id=job.id, score=2))
+    with pytest.raises(sqlalchemy.exc.IntegrityError):
+        session.flush()

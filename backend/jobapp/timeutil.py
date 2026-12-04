@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-TIMEZONE = "Asia/Kolkata"
+from .config import DEFAULT_TZ
 
 
 def now_utc() -> datetime:
@@ -9,7 +9,7 @@ def now_utc() -> datetime:
 
 
 def local_tz() -> ZoneInfo:
-    return ZoneInfo(TIMEZONE)
+    return ZoneInfo(DEFAULT_TZ)
 
 
 def local_day_bounds(now: datetime) -> tuple[datetime, datetime]:

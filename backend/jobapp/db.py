@@ -16,7 +16,11 @@ def make_engine(url: str, **kwargs) -> Engine:
 
 
 def init_db(engine: Engine) -> None:
+    from . import models  # noqa: F401  (register tables on Base.metadata)
+
     Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        models.ensure_defaults(session)
 
 
 def get_session(request: Request) -> Iterator[Session]:

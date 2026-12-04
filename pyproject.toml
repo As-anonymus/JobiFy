@@ -21,3 +21,6 @@ dev = ["pytest", "pytest-asyncio", "time-machine"]
 [tool.pytest.ini_options]
 pythonpath = ["backend"]
 asyncio_mode = "auto"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

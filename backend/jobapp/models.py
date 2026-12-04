@@ -1,0 +1,147 @@
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, UniqueConstraint
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
+
+from .db import Base
+from .timeutil import now_utc
+
+APPLICATION_STATUSES = (
+    "matched", "needs_answer", "queued", "applying", "applied",
+    "failed", "skipped", "interview", "rejected", "offer",
+)
+PORTALS = ("naukri", "workday")
+
+
+def _tstamp(**kw):
+    return mapped_column(DateTime(timezone=True), **kw)
+
+
+class Profile(Base):
+    __tablename__ = "profiles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
+    block_words: Mapped[list[str]] = mapped_column(JSON, default=list)
+    locations: Mapped[list[str]] = mapped_column(JSON, default=list)
+    work_modes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    job_types: Mapped[list[str]] = mapped_column(JSON, default=list)
+    company_types: Mapped[list[str]] = mapped_column(JSON, default=list)
+    skip_companies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    exp_min: Mapped[int | None] = mapped_column(default=None)
+    exp_max: Mapped[int | None] = mapped_column(default=None)
+    posted_within_days: Mapped[int] = mapped_column(default=3)
+    min_score: Mapped[int] = mapped_column(default=40)
+    auto_apply: Mapped[bool] = mapped_column(default=False)
+    portal_auto_apply: Mapped[dict] = mapped_column(JSON, default=lambda: {"workday": False})
+    email_template: Mapped[str] = mapped_column(default="")
+    archived: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+    __table_args__ = (
+        UniqueConstraint("portal", "portal_job_id"),
+        Index("ix_jobs_dedupe_key", "dedupe_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portal: Mapped[str]
+    portal_job_id: Mapped[str]
+    title: Mapped[str]
+    company: Mapped[str]
+    url: Mapped[str]
+    location_text: Mapped[str] = mapped_column(default="")
+    salary_text: Mapped[str] = mapped_column(default="")
+    description: Mapped[str] = mapped_column(default="")
+    work_mode: Mapped[str | None] = mapped_column(default=None)
+    job_type: Mapped[str | None] = mapped_column(default=None)
+    company_type: Mapped[str | None] = mapped_column(default=None)
+    exp_min: Mapped[int | None] = mapped_column(default=None)
+    exp_max: Mapped[int | None] = mapped_column(default=None)
+    posted_at: Mapped[datetime | None] = _tstamp(default=None)
+    skills: Mapped[list[str]] = mapped_column(JSON, default=list)
+    emails: Mapped[list[str]] = mapped_column(JSON, default=list)
+    external_url: Mapped[str | None] = mapped_column(default=None)
+    external_kind: Mapped[str | None] = mapped_column(default=None)  # "workday" | "other"
+    dedupe_key: Mapped[str]
+    first_seen_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+    application: Mapped["Application | None"] = relationship(back_populates="job", uselist=False)
+
+
+class Application(Base):
+    __tablename__ = "applications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), unique=True)
+    profile_id: Mapped[int | None] = mapped_column(ForeignKey("profiles.id"), default=None)
+    score: Mapped[int] = mapped_column(default=0)
+    matched_keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(default="matched")
+    created_at: Mapped[datetime] = _tstamp(default=now_utc)
+    updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
+
+    job: Mapped[Job] = relationship(back_populates="application")
+    events: Mapped[list["ApplicationEvent"]] = relationship(
+        back_populates="application", order_by="ApplicationEvent.at"
+    )
+
+
+class ApplicationEvent(Base):
+    __tablename__ = "application_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"))
+    kind: Mapped[str]
+    source: Mapped[str]
+    detail: Mapped[str] = mapped_column(default="")
+    at: Mapped[datetime] = _tstamp(default=now_utc)
+
+    application: Mapped[Application] = relationship(back_populates="events")
+
+
+class PortalSettings(Base):
+    __tablename__ = "portal_settings"
+
+    portal: Mapped[str] = mapped_column(primary_key=True)
+    scan_min_minutes: Mapped[int] = mapped_column(default=15)
+    scan_max_minutes: Mapped[int] = mapped_column(default=25)
+    gap_min_seconds: Mapped[int] = mapped_column(default=45)
+    gap_max_seconds: Mapped[int] = mapped_column(default=180)
+    daily_apply_cap: Mapped[int] = mapped_column(default=25)
+    active_start: Mapped[str] = mapped_column(default="09:00")
+    active_end: Mapped[str] = mapped_column(default="21:00")
+
+
+class PortalState(Base):
+    __tablename__ = "portal_state"
+
+    portal: Mapped[str] = mapped_column(primary_key=True)
+    health: Mapped[str] = mapped_column(default="ok")  # ok | needs_login | error
+    last_error: Mapped[str] = mapped_column(default="")
+    last_scan_at: Mapped[datetime | None] = _tstamp(default=None)
+    next_scan_at: Mapped[datetime | None] = _tstamp(default=None)
+    last_stats: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class AppSettings(Base):
+    __tablename__ = "app_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    paused: Mapped[bool] = mapped_column(default=False)
+    daily_mail_cap: Mapped[int] = mapped_column(default=15)
+    tailor_enabled: Mapped[bool] = mapped_column(default=False)
+
+
+def ensure_defaults(session: Session) -> None:
+    for portal in PORTALS:
+        if session.get(PortalSettings, portal) is None:
+            session.add(PortalSettings(portal=portal))
+        if session.get(PortalState, portal) is None:
+            session.add(PortalState(portal=portal))
+    if session.get(AppSettings, 1) is None:
+        session.add(AppSettings(id=1))
+    session.commit()
