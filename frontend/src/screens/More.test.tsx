@@ -10,7 +10,6 @@ test("shows email, disabled rows, and re-login button only when unhealthy", asyn
   renderAt("/more");
   expect(await screen.findByText("a@b.c")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Tailor resume" })).toBeDisabled();
-  expect(screen.getByText("Answer bank")).toBeInTheDocument();
   await userEvent.click(await screen.findByText("I've logged in again"));
   await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/login-ok"]));
   await waitFor(() => expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(1));
@@ -21,4 +20,11 @@ test("no re-login button when healthy", async () => {
   renderAt("/more");
   await screen.findByText("Logged in on the Mac");
   expect(screen.queryByText("I've logged in again")).toBeNull();
+});
+
+test("answer bank row navigates", async () => {
+  mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE, "/api/answers?q=": [] });
+  renderAt("/more");
+  await userEvent.click(await screen.findByText("Answer bank"));
+  expect(await screen.findByRole("heading", { name: "Answer bank" })).toBeInTheDocument();
 });

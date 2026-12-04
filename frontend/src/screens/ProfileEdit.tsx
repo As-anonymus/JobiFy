@@ -19,6 +19,7 @@ const BLANK: ProfileInput = {
   exp_max: null,
   posted_within_days: 3,
   min_score: 40,
+  min_ctc_lpa: null,
   auto_apply: false,
   portal_auto_apply: { workday: false },
   email_template: "",
@@ -47,6 +48,26 @@ function Pills<T extends string>({ label, options, value, onChange }: {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+const COMPANY_TYPES = ["Foreign MNC", "Indian MNC", "Corporate", "Startup", "Others"];
+
+// The backend matches company types lowercase; stored values are compared case-insensitively.
+function CompanyTypePills({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const has = (t: string) => value.some((x) => x.toLowerCase() === t.toLowerCase());
+  const toggle = (t: string) =>
+    onChange(has(t) ? value.filter((x) => x.toLowerCase() !== t.toLowerCase()) : [...value, t.toLowerCase()]);
+  return (
+    <div className="field">
+      <span className="k">Company types</span>
+      <div className="pills" role="group" aria-label="Company types">
+        {COMPANY_TYPES.map((t) => (
+          <button key={t} type="button" aria-pressed={has(t)} onClick={() => toggle(t)}>{t}</button>
+        ))}
+      </div>
+      <div className="xs muted">None selected means all.</div>
     </div>
   );
 }
@@ -107,7 +128,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
         <TagInput label="Locations" value={f.locations} onChange={(v) => set("locations", v)} />
         <Pills label="Work mode" options={MODES} value={f.work_modes} onChange={(v) => set("work_modes", v)} />
         <Pills label="Job type" options={TYPES} value={f.job_types} onChange={(v) => set("job_types", v)} />
-        <TagInput label="Company types" value={f.company_types} onChange={(v) => set("company_types", v)} />
+        <CompanyTypePills value={f.company_types} onChange={(v) => set("company_types", v)} />
         <TagInput label="Skip companies" value={f.skip_companies} onChange={(v) => set("skip_companies", v)} />
         <div className="row2">
           <label className="field">
@@ -129,6 +150,11 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
             onChange={(e) => set("posted_within_days", Number(e.target.value))}
           />
         </label>
+        <label className="field">
+          <span className="k">Minimum CTC (LPA)</span>
+          <input type="number" min={0} value={f.min_ctc_lpa ?? ""} onChange={(e) => set("min_ctc_lpa", toInt(e.target.value))} />
+        </label>
+        <div className="xs muted">Jobs showing a lower salary are skipped. 'Not disclosed' always passes.</div>
         <label className="field">
           <span className="k">Minimum score: {f.min_score}</span>
           <input

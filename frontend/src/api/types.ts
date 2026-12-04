@@ -28,6 +28,7 @@ export interface ProfileInput {
   exp_max: number | null;
   posted_within_days: number;
   min_score: number;
+  min_ctc_lpa: number | null;
   auto_apply: boolean;
   portal_auto_apply: Record<string, boolean | null>;
   email_template: string;
@@ -129,4 +130,20 @@ export interface Home {
   today: { applied: number; mails_sent: number; needs_review: number; replies: number };
   worker: { paused: boolean; portals: PortalHealth[] };
   needs_you: ApplicationCard[];
+}
+
+export type AnswerKind = "text" | "number" | "yes_no" | "choice";
+
+export interface AnswerInput {
+  label: string;
+  answer: string;
+  aliases: string[];
+  kind: AnswerKind;
+  sensitive: boolean;
+}
+
+export interface AnswerEntry extends AnswerInput {
+  id: number;
+  usage_count: number;
+  updated_at: string;
 }

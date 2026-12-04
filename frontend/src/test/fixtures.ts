@@ -1,4 +1,4 @@
-import type { AppSettings, ApplicationCard, ApplicationDetail, Home, PortalSettings, ProfileInput, Tracker } from "../api/types";
+import type { AnswerEntry, AppSettings, ApplicationCard, ApplicationDetail, Home, PortalSettings, ProfileInput, Tracker } from "../api/types";
 
 export const NAUKRI_PORTAL = {
   portal: "naukri",
@@ -86,6 +86,7 @@ export const NEW_PROFILE: ProfileInput = {
   exp_max: null,
   posted_within_days: 3,
   min_score: 40,
+  min_ctc_lpa: null,
   auto_apply: false,
   portal_auto_apply: { workday: false },
   email_template: "",
@@ -131,3 +132,9 @@ export const DETAIL_FAILED: ApplicationDetail = {
   has_screenshot: true,
   events: [],
 };
+
+export const ANSWERS: AnswerEntry[] = [
+  { id: 1, label: "Notice period", answer: "30 days", aliases: ["notice", "joining time"], kind: "text", sensitive: false, usage_count: 4, updated_at: "2026-12-04T09:00:00Z" },
+  { id: 2, label: "Current CTC (LPA)", answer: "28", aliases: ["current salary"], kind: "number", sensitive: true, usage_count: 0, updated_at: "2026-12-04T09:00:00Z" },
+  { id: 3, label: "Willing to relocate?", answer: "", aliases: [], kind: "yes_no", sensitive: false, usage_count: 1, updated_at: "2026-12-04T09:00:00Z" },
+];

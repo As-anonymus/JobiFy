@@ -1,0 +1,126 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { apiGet, apiSend } from "../api/client";
+import type { AnswerEntry, AnswerInput, AnswerKind } from "../api/types";
+import { TagInput } from "../components/TagInput";
+import { useToast } from "../components/Toast";
+
+const KINDS: [AnswerKind, string][] = [["text", "Text"], ["number", "Number"], ["yes_no", "Yes / No"], ["choice", "Choice"]];
+const BLANK: AnswerInput = { label: "", answer: "", aliases: [], kind: "text", sensitive: false };
+
+function Editor({ entry, onClose }: { entry: AnswerEntry | null; onClose: () => void }) {
+  const [f, setF] = useState<AnswerInput>(entry ? { label: entry.label, answer: entry.answer, aliases: entry.aliases, kind: entry.kind, sensitive: entry.sensitive } : BLANK);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const done = (msg: string) => {
+    qc.invalidateQueries({ queryKey: ["answers"] });
+    toast(msg);
+    onClose();
+  };
+  const fail = (e: unknown) => {
+    setConfirming(false);
+    setError(e instanceof Error ? e.message : "Request failed");
+  };
+  const save = useMutation({
+    mutationFn: () => (entry ? apiSend<AnswerEntry>("PUT", `/api/answers/${entry.id}`, f) : apiSend<AnswerEntry>("POST", "/api/answers", f)),
+    onSuccess: () => done("Saved"),
+    onError: fail,
+  });
+  const del = useMutation({
+    mutationFn: () => apiSend<void>("DELETE", `/api/answers/${entry!.id}`),
+    onSuccess: () => done("Deleted"),
+    onError: fail,
+  });
+  const set = <K extends keyof AnswerInput>(k: K, v: AnswerInput[K]) => setF((p) => ({ ...p, [k]: v }));
+
+  return (
+    <div className="card sheet" role="dialog" aria-label={entry ? "Edit answer" : "Add answer"}>
+      <label className="field">
+        <span className="k">Label</span>
+        <input value={f.label} onChange={(e) => set("label", e.target.value)} />
+      </label>
+      <label className="field">
+        <span className="k">Answer</span>
+        <input value={f.answer} onChange={(e) => set("answer", e.target.value)} />
+      </label>
+      <TagInput label="Aliases" value={f.aliases} onChange={(v) => set("aliases", v)} />
+      <label className="field">
+        <span className="k">Kind</span>
+        <select value={f.kind} onChange={(e) => set("kind", e.target.value as AnswerKind)}>
+          {KINDS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        </select>
+      </label>
+      <div className="set">
+        <div className="main"><div className="t">Sensitive</div><div className="xs muted">Hidden until tapped</div></div>
+        <input type="checkbox" role="switch" aria-label="Sensitive" checked={f.sensitive} onChange={(e) => set("sensitive", e.target.checked)} />
+      </div>
+      {error && <div className="err" role="alert">{error}</div>}
+      {confirming ? (
+        <>
+          <div>Delete this answer?</div>
+          <div className="btns">
+            <button type="button" className="btn" onClick={() => setConfirming(false)}>Cancel</button>
+            <button type="button" className="btn bad" disabled={del.isPending} onClick={() => del.mutate()}>Confirm delete</button>
+          </div>
+        </>
+      ) : (
+        <div className="btns">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          {entry && <button type="button" className="btn bad" onClick={() => setConfirming(true)}>Delete</button>}
+          <button type="button" className="btn pri" disabled={save.isPending} onClick={() => { setError(null); save.mutate(); }}>Save</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AnswerBank() {
+  const [q, setQ] = useState("");
+  const [revealed, setRevealed] = useState<Set<number>>(new Set());
+  const [editing, setEditing] = useState<AnswerEntry | "new" | null>(null);
+  const { data, isError, error } = useQuery({
+    queryKey: ["answers", q],
+    queryFn: () => apiGet<AnswerEntry[]>(`/api/answers?q=${encodeURIComponent(q)}`),
+  });
+  const reveal = (id: number) => setRevealed((p) => new Set(p).add(id));
+
+  return (
+    <div className="screen">
+      <Link to="/more" className="muted">‹ Back to More</Link>
+      <h2>Answer bank</h2>
+      <input type="search" aria-label="Search answers" placeholder="Search answers" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="btns">
+        <button type="button" className="btn pri" onClick={() => setEditing("new")}>+ Add</button>
+      </div>
+      {editing && <Editor key={editing === "new" ? "new" : editing.id} entry={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
+      {data && data.length === 0 && <p className="muted">No answers yet.</p>}
+      {data?.map((a) => {
+        const hidden = a.sensitive && a.answer !== "" && !revealed.has(a.id);
+        return (
+          <div className="card" key={a.id}>
+            <div className="set">
+              <div className="main">
+                <div className="t">{a.label}</div>
+                {a.answer === "" ? (
+                  <div className="muted">Not answered yet</div>
+                ) : hidden ? (
+                  <button type="button" className="btn" aria-label={`Reveal ${a.label}`} onClick={() => reveal(a.id)}>••••</button>
+                ) : (
+                  <div>{a.answer}</div>
+                )}
+                <div className="xs muted">
+                  Used {a.usage_count}×{a.aliases.length > 0 && ` · matches ${a.aliases.map((x) => `“${x}”`).join(", ")}`}
+                </div>
+              </div>
+              <button type="button" className="btn" aria-label={`Edit ${a.label}`} onClick={() => setEditing(a)}>Edit</button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

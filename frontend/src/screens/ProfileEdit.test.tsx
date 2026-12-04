@@ -24,6 +24,44 @@ describe("ProfileEdit", () => {
     expect(await screen.findByRole("heading", { name: "Profiles" })).toBeInTheDocument();
   });
 
+  test("min ctc sends number and empty sends null", async () => {
+    const calls = mockFetch({ ...base, "POST /api/profiles": { id: 1, ...NEW_PROFILE }, "/api/profiles": [] });
+    renderAt("/profiles/new");
+    await userEvent.type(await screen.findByLabelText("Name"), "A");
+    await userEvent.type(screen.getByLabelText("Keywords"), "py{enter}");
+    await userEvent.type(screen.getByLabelText("Minimum CTC (LPA)"), "25");
+    expect(screen.getByText(/'Not disclosed' always passes/)).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(calls.find((c) => c[0] === "POST")).toBeTruthy());
+    expect((calls.find((c) => c[0] === "POST")![2] as typeof NEW_PROFILE).min_ctc_lpa).toBe(25);
+  });
+
+  test("empty min ctc is null", async () => {
+    const calls = mockFetch({ ...base, "/api/profiles/3": { id: 3, ...NEW_PROFILE, min_ctc_lpa: 20 }, "PUT /api/profiles/3": { id: 3, ...NEW_PROFILE }, "/api/profiles": [] });
+    renderAt("/profiles/3");
+    const input = await screen.findByLabelText("Minimum CTC (LPA)");
+    expect(input).toHaveValue(20);
+    await userEvent.clear(input);
+    await userEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(calls.find((c) => c[0] === "PUT")).toBeTruthy());
+    expect((calls.find((c) => c[0] === "PUT")![2] as typeof NEW_PROFILE).min_ctc_lpa).toBeNull();
+  });
+
+  test("company type pills toggle and preselect case-insensitively", async () => {
+    const calls = mockFetch({ ...base, "/api/profiles/3": { id: 3, ...NEW_PROFILE, company_types: ["Startup", "foreign mnc"] }, "PUT /api/profiles/3": { id: 3, ...NEW_PROFILE }, "/api/profiles": [] });
+    renderAt("/profiles/3");
+    const pill = async (n: string) => within_group("Company types", n);
+    await screen.findByLabelText("Name");
+    expect((await pill("Startup")).getAttribute("aria-pressed")).toBe("true");
+    expect((await pill("Foreign MNC")).getAttribute("aria-pressed")).toBe("true");
+    expect((await pill("Others")).getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(await pill("Startup"));
+    await userEvent.click(await pill("Others"));
+    await userEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(calls.find((c) => c[0] === "PUT")).toBeTruthy());
+    expect((calls.find((c) => c[0] === "PUT")![2] as typeof NEW_PROFILE).company_types).toEqual(["foreign mnc", "others"]);
+  });
+
   test("tag can be removed and overrides map to true/false/absent", async () => {
     const calls = mockFetch({ ...base, "/api/profiles/3": { id: 3, ...NEW_PROFILE }, "PUT /api/profiles/3": { id: 3, ...NEW_PROFILE }, "/api/profiles": [] });
     renderAt("/profiles/3");
