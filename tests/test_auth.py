@@ -67,6 +67,34 @@ def test_login_redirects_to_google(client, monkeypatch):
     assert seen["uri"] == "http://127.0.0.1:8000/auth/callback"
 
 
+def _capture_redirect(monkeypatch):
+    from starlette.responses import RedirectResponse
+    from jobapp import auth
+
+    seen = {}
+
+    async def fake_redirect(request, redirect_uri, **kw):
+        seen["uri"] = redirect_uri
+        return RedirectResponse("https://accounts.google.com/x")
+
+    monkeypatch.setattr(auth.oauth.google, "authorize_redirect", fake_redirect)
+    return seen
+
+
+def test_login_on_the_mac_uses_local_callback(client, monkeypatch):
+    seen = _capture_redirect(monkeypatch)
+    client.app.state.settings.public_base_url = "https://jobapp-mac.example.ts.net"
+    client.get("http://127.0.0.1:8000/auth/login", follow_redirects=False)
+    assert seen["uri"] == "http://127.0.0.1:8000/auth/callback"
+
+
+def test_login_from_the_phone_uses_public_callback(client, monkeypatch):
+    seen = _capture_redirect(monkeypatch)
+    client.app.state.settings.public_base_url = "https://jobapp-mac.example.ts.net"
+    client.get("https://jobapp-mac.example.ts.net/auth/login", follow_redirects=False)
+    assert seen["uri"] == "https://jobapp-mac.example.ts.net/auth/callback"
+
+
 def test_owner_client_fixture(owner_client):
     assert owner_client.get("/api/me").json() == {"email": "owner@example.com"}
 

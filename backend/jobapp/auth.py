@@ -30,10 +30,24 @@ def require_owner(request: Request) -> str:
     return email
 
 
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
+def callback_base(request: Request) -> str:
+    """Sign-in on the Mac itself comes back to 127.0.0.1; from the phone (Tailscale) to the public URL.
+
+    Google only redirects to URIs registered in the OAuth client, so a forged Host header cannot
+    send the code anywhere else.
+    """
+    settings: Settings = request.app.state.settings
+    if request.url.hostname in LOCAL_HOSTS:
+        return str(request.base_url).rstrip("/")
+    return settings.public_base_url.rstrip("/")
+
+
 @router.get("/auth/login")
 async def login(request: Request):
-    settings: Settings = request.app.state.settings
-    redirect_uri = f"{settings.public_base_url.rstrip('/')}/auth/callback"
+    redirect_uri = f"{callback_base(request)}/auth/callback"
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
 
