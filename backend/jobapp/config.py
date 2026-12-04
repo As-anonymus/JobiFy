@@ -4,17 +4,25 @@ from pathlib import Path
 
 import keyring
 import keyring.errors
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 KEYRING_SERVICE = "jobapp"
 DEFAULT_TZ = "Asia/Kolkata"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def data_dir() -> Path:
+    """Data folder without needing the auth settings: JOBAPP_DATA_DIR, else <repo>/data."""
+    override = os.environ.get("JOBAPP_DATA_DIR")
+    return Path(override) if override else REPO_ROOT / "data"
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="JOBAPP_")
 
     owner_email: str
-    data_dir: Path = Path("data")
+    data_dir: Path = Field(default_factory=data_dir)
     public_base_url: str = "http://127.0.0.1:8000"
     timezone: str = DEFAULT_TZ
     google_client_id: str = ""

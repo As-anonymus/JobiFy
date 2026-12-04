@@ -4,11 +4,13 @@ import sys
 import uvicorn
 
 from jobapp.main import create_app
+from jobapp.tls import use_system_trust
 
 ALLOWED_HOST = "127.0.0.1"
 
 
 def main(argv: list[str] | None = None) -> int:
+    use_system_trust()
     parser = argparse.ArgumentParser(prog="jobapp")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="run the web server")

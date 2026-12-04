@@ -5,11 +5,12 @@ import json
 from pathlib import Path
 
 from jobapp.browser import BrowserManager
-from jobapp.config import get_settings
+from jobapp.config import data_dir
 from jobapp.matching import ProfileSpec
 from jobapp.portals.naukri.adapter import SEARCH_MARKER, NaukriAdapter
 from jobapp.portals.naukri.filters import build_search_url
 from jobapp.portals.naukri.parse import parse_search_response
+from jobapp.tls import use_system_trust
 
 FIXTURE = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "naukri" / "live_search.json"
 
@@ -31,8 +32,9 @@ def find_clusters(node, path: str = "") -> list[str]:
 
 
 async def main(keyword: str, location: str) -> None:
+    use_system_trust()
     spec = ProfileSpec(id=None, name="probe", keywords=(keyword,), locations=(location,))
-    browser = BrowserManager(get_settings().data_dir, headless=False)
+    browser = BrowserManager(data_dir(), headless=False)
     try:
         adapter = NaukriAdapter(browser, max_pages=1)
         page = await (await browser.context("naukri")).new_page()

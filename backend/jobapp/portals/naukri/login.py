@@ -2,7 +2,8 @@
 import asyncio
 
 from jobapp.browser import BrowserManager
-from jobapp.config import get_settings
+from jobapp.config import data_dir
+from jobapp.tls import use_system_trust
 
 LOGIN_URL = "https://www.naukri.com/nlogin/login"
 LOGIN_COOKIE = "nauk_at"  # provisional; verified in the live probe step
@@ -11,7 +12,8 @@ TIMEOUT_SECONDS = 600
 
 
 async def main() -> None:
-    browser = BrowserManager(get_settings().data_dir, headless=False)
+    use_system_trust()
+    browser = BrowserManager(data_dir(), headless=False)
     try:
         ctx = await browser.context("naukri")
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()

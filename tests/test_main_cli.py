@@ -49,3 +49,15 @@ def test_plist_template():
         assert key in env
     assert plist["StandardOutPath"].endswith("data/logs/server.out.log")
     assert plist["StandardErrorPath"].endswith("data/logs/server.err.log")
+
+
+def test_module_runs_from_any_directory_without_pythonpath(tmp_path):
+    """The service runs `.venv/bin/python -m jobapp` with no PYTHONPATH, so jobapp must be installed."""
+    import subprocess
+    import sys
+
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    r = subprocess.run([sys.executable, "-m", "jobapp", "--help"], cwd=tmp_path, env=env,
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert "serve" in r.stdout
