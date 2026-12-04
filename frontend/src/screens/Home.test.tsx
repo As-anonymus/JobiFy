@@ -1,0 +1,57 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import { HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
+import { mockFetch, renderAt } from "../test/setup";
+
+const home = (over: object = {}, paused = false) => ({
+  ...HOME_FIXTURE,
+  worker: { paused, portals: [{ ...NAUKRI_PORTAL, ...over }] },
+});
+
+describe("Home", () => {
+  test("shows needs_login warning", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ health: "needs_login" }) });
+    renderAt("/");
+    expect(await screen.findByText("Log in to Naukri on the Mac")).toBeInTheDocument();
+  });
+
+  test("shows hero, cap and pending scan", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ next_scan_at: null }) });
+    renderAt("/");
+    expect(await screen.findByText("12 applied")).toBeInTheDocument();
+    expect(screen.getByText(/next scan pending/)).toBeInTheDocument();
+    expect(screen.getByText("Naukri daily cap · 12 / 25")).toBeInTheDocument();
+    expect(screen.getByText("Online")).toBeInTheDocument();
+  });
+
+  test("next scan minutes round up with a minimum of 1", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ next_scan_at: new Date(Date.now() + 1000).toISOString() }) });
+    renderAt("/");
+    expect(await screen.findByText(/next scan in 1 min/)).toBeInTheDocument();
+  });
+
+  test("pause posts and refetches home", async () => {
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(), "POST /api/pause": 204 });
+    renderAt("/");
+    await userEvent.click(await screen.findByText("Pause"));
+    await waitFor(() => expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(1));
+    expect(calls).toContainEqual(["POST", "/api/pause"]);
+  });
+
+  test("resume shown when paused", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({}, true) });
+    renderAt("/");
+    expect(await screen.findByText("Resume")).toBeInTheDocument();
+  });
+
+  test.each([
+    [409, "Paused — resume first"],
+    [503, "Scanner is off"],
+  ])("scan now %i toasts", async (status, text) => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(), "POST /api/portals/naukri/scan": [status, { detail: "x" }] });
+    renderAt("/");
+    await userEvent.click(await screen.findByText("Scan now"));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+});

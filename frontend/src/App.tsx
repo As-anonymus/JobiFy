@@ -1,6 +1,9 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ApiError, apiGet } from "./api/client";
+import { ToastProvider } from "./components/Toast";
+import Home from "./screens/Home";
+import Review from "./screens/Review";
 import { TabBar } from "./components/TabBar";
 
 /** Never retry a 401 (the client already redirected to login); cap other retries at 2. */
@@ -33,16 +36,18 @@ export function AppRoutes() {
   }
   if (!me.data) return <div className="splash">Loading…</div>;
   return (
+    <ToastProvider>
     <div className="shell">
       <Routes>
-        <Route path="/" element={<Placeholder text="Dashboard goes here." />} />
-        <Route path="/review" element={<Placeholder text="Review queue goes here." />} />
+        <Route path="/" element={<Home />} />
+        <Route path="/review" element={<Review />} />
         <Route path="/tracker" element={<Placeholder text="Tracker goes here." />} />
         <Route path="/profiles" element={<Placeholder text="Profiles go here." />} />
         <Route path="/more" element={<Placeholder text="Settings go here." />} />
       </Routes>
       <TabBar />
     </div>
+    </ToastProvider>
   );
 }
 

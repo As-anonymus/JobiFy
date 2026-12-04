@@ -1,0 +1,56 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import { CARD_60, CARD_92, HOME_FIXTURE } from "../test/fixtures";
+import { mockFetch, renderAt } from "../test/setup";
+
+const base = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE };
+
+describe("Review", () => {
+  test("skip removes card and calls API", async () => {
+    const calls = mockFetch({
+      ...base,
+      "/api/review": { ready: [CARD_92, CARD_60], needs_answer: [] },
+      "POST /api/applications/1/skip": { ...CARD_92, status: "skipped" },
+    });
+    renderAt("/review");
+    await userEvent.click((await screen.findAllByText("Skip"))[0]);
+    await waitFor(() => expect(screen.queryByText(CARD_92.job.title)).toBeNull());
+    expect(calls).toContainEqual(["POST", "/api/applications/1/skip"]);
+    await waitFor(() => expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(1));
+  });
+
+  test("failed mark-applied restores card and toasts", async () => {
+    mockFetch({
+      ...base,
+      "/api/review": { ready: [CARD_92], needs_answer: [] },
+      "POST /api/applications/1/mark-applied": [409, { detail: "Cannot change from skipped" }],
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Mark applied"));
+    expect(await screen.findByText("Cannot change from skipped")).toBeInTheDocument();
+    expect(screen.getByText(CARD_92.job.title)).toBeInTheDocument();
+  });
+
+  test("external job shows company-site chip and Open uses external_url in a new tab", async () => {
+    mockFetch({
+      ...base,
+      "/api/review": { ready: [{ ...CARD_60, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } }], needs_answer: [] },
+    });
+    renderAt("/review");
+    expect(await screen.findByText("Apply on company site")).toBeInTheDocument();
+    const a = screen.getByText("Open").closest("a");
+    expect(a).toHaveAttribute("href", "https://careers.x.com/a");
+    expect(a).toHaveAttribute("target", "_blank");
+    expect(a).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  test("segmented control switches lists; empty state shows next scan", async () => {
+    mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [CARD_60] } });
+    renderAt("/review");
+    expect(await screen.findByText("Needs answer · 1")).toBeInTheDocument();
+    expect(await screen.findByText(/No new matches\. Next scan in \d+ min\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Needs answer · 1"));
+    expect(screen.getByText(CARD_60.job.title)).toBeInTheDocument();
+  });
+});

@@ -14,7 +14,7 @@ test("renders five tabs when signed in", async () => {
   for (const t of ["Home", "Review", "Tracker", "Profiles", "More"]) {
     expect(await screen.findByText(t)).toBeInTheDocument();
   }
-  expect(await screen.findByText("3")).toBeInTheDocument(); // review badge
+  await waitFor(() => expect(document.querySelector(".badge")).toHaveTextContent("3")); // review badge
 });
 
 test("redirects to login on 401", async () => {

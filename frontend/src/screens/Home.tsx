@@ -1,0 +1,111 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, apiGet, apiSend } from "../api/client";
+import { nextScanLabel } from "../api/format";
+import type { Home as HomeData, PortalHealth } from "../api/types";
+import { useToast } from "../components/Toast";
+import { logoColor } from "../components/JobCard";
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+};
+
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string } {
+  if (p.health === "needs_login") return { cls: "bad", text: `Log in to ${cap(p.portal)} on the Mac` };
+  if (p.health === "error") return { cls: "bad", text: p.last_error || "Error" };
+  if (paused || p.health === "paused") return { cls: "warn", text: "Paused" };
+  return { cls: "ok", text: "Online" };
+}
+
+function PortalCard({ p, paused, onScan, scanning }: { p: PortalHealth; paused: boolean; onScan: () => void; scanning: boolean }) {
+  const st = statusOf(p, paused);
+  const pct = p.daily_apply_cap > 0 ? Math.min(100, Math.round((p.applied_today / p.daily_apply_cap) * 100)) : 0;
+  return (
+    <div className="card">
+      <div className="mac">
+        <span className={`dot ${st.cls}`} />
+        <div style={{ flex: 1 }}>
+          <b>{st.text}</b> <span className="muted sm">· {nextScanLabel([p])}</span>
+        </div>
+      </div>
+      <div className="sm muted" style={{ marginTop: 8 }}>
+        {cap(p.portal)} daily cap · {p.applied_today} / {p.daily_apply_cap}
+      </div>
+      <div className="bar">
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      <div className="btns">
+        <button className="btn" type="button" onClick={onScan} disabled={scanning}>
+          Scan now
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function Home() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data, isError, error } = useQuery({
+    queryKey: ["home"],
+    queryFn: () => apiGet<HomeData>("/api/home"),
+    refetchInterval: 60_000,
+  });
+  const invalidate = () => qc.invalidateQueries({ queryKey: ["home"] });
+  const pauseToggle = useMutation({
+    mutationFn: (paused: boolean) => apiSend<void>("POST", paused ? "/api/resume" : "/api/pause"),
+    onSettled: invalidate,
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+  });
+  const scan = useMutation({
+    mutationFn: (portal: string) => apiSend<unknown>("POST", `/api/portals/${portal}/scan`),
+    onSettled: invalidate,
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 409) toast("Paused — resume first");
+      else if (e instanceof ApiError && e.status === 503) toast("Scanner is off");
+      else toast(e instanceof Error ? e.message : "Request failed");
+    },
+  });
+
+  if (isError) return <div className="screen"><p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p></div>;
+  if (!data) return <div className="screen"><p className="muted">Loading…</p></div>;
+  const { today, worker, needs_you } = data;
+  return (
+    <div className="screen">
+      <h2>{greeting()}</h2>
+      <div className="hero">
+        <div className="sub">Today</div>
+        <div className="big">{today.applied} applied</div>
+        <div className="stats">
+          <div className="stat"><b>{today.mails_sent}</b><span>Mail sent</span></div>
+          <div className="stat"><b>{today.needs_review}</b><span>Need review</span></div>
+          <div className="stat"><b>{today.replies}</b><span>Replies</span></div>
+        </div>
+      </div>
+      <h3>Mac worker</h3>
+      <div className="btns" style={{ marginTop: 0, marginBottom: 10 }}>
+        <button className="btn" type="button" onClick={() => pauseToggle.mutate(worker.paused)} disabled={pauseToggle.isPending}>
+          {worker.paused ? "Resume" : "Pause"}
+        </button>
+      </div>
+      {worker.portals.map((p) => (
+        <PortalCard key={p.portal} p={p} paused={worker.paused} scanning={scan.isPending} onScan={() => scan.mutate(p.portal)} />
+      ))}
+      <h3>Needs you</h3>
+      <div className="card">
+        {needs_you.length === 0 && <div className="muted sm">Nothing needs you right now.</div>}
+        {needs_you.map((c) => (
+          <div className="li" key={c.id}>
+            <div className="logo" style={{ background: logoColor(c.job.company) }}>{c.job.company.charAt(0).toUpperCase()}</div>
+            <div className="main">
+              <div className="t">{c.job.title} · {c.job.company}</div>
+              {c.status === "failed" ? <span className="chip c-bad">Failed</span> : <span className="chip c-warn">Needs review</span>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
