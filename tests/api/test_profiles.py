@@ -1,0 +1,62 @@
+VALID = {"name": "Data Scientist · Pune", "keywords": ["Data Scientist", "Machine Learning", "GenAI"],
+         "block_words": ["Sales", "Intern"], "locations": ["Pune", "Remote"], "work_modes": ["hybrid", "remote"],
+         "job_types": ["full_time"], "company_types": ["product", "startup"], "exp_min": 2, "exp_max": 5,
+         "skip_companies": ["Initech Global"]}
+
+
+def test_create_and_list(owner_client):
+    r = owner_client.post("/api/profiles", json=VALID)
+    assert r.status_code == 201 and r.json()["posted_within_days"] == 3 and r.json()["auto_apply"] is False
+    assert [p["name"] for p in owner_client.get("/api/profiles").json()] == ["Data Scientist · Pune"]
+
+
+def test_rejects_empty_keywords(owner_client):
+    assert owner_client.post("/api/profiles", json={**VALID, "keywords": [" "]}).status_code == 422
+
+
+def test_rejects_bad_exp_range(owner_client):
+    assert owner_client.post("/api/profiles", json={**VALID, "exp_min": 6, "exp_max": 2}).status_code == 422
+
+
+def test_rejects_unknown_work_mode(owner_client):
+    assert owner_client.post("/api/profiles", json={**VALID, "work_modes": ["moon"]}).status_code == 422
+
+
+def test_rejects_bad_ranges_and_portals(owner_client):
+    for bad in ({"posted_within_days": 0}, {"posted_within_days": 31}, {"min_score": 101},
+                {"job_types": ["gig"]}, {"name": "  "}, {"portal_auto_apply": {"foo": True}},
+                {"portal_auto_apply": {"naukri": "yes"}}):
+        assert owner_client.post("/api/profiles", json={**VALID, **bad}).status_code == 422, bad
+
+
+def test_lists_are_normalised(owner_client):
+    r = owner_client.post("/api/profiles", json={**VALID, "keywords": [" Python ", "python", "", "SQL"],
+                                                 "work_modes": ["remote", "remote"]})
+    assert r.json()["keywords"] == ["Python", "SQL"] and r.json()["work_modes"] == ["remote"]
+
+
+def test_get_put_and_missing(owner_client):
+    pid = owner_client.post("/api/profiles", json=VALID).json()["id"]
+    assert owner_client.get(f"/api/profiles/{pid}").json()["name"] == VALID["name"]
+    r = owner_client.put(f"/api/profiles/{pid}", json={**VALID, "name": "New", "auto_apply": True})
+    assert r.status_code == 200 and r.json()["name"] == "New" and r.json()["auto_apply"] is True
+    assert owner_client.get("/api/profiles/999").status_code == 404
+    assert owner_client.put("/api/profiles/999", json=VALID).status_code == 404
+    assert owner_client.delete("/api/profiles/999").status_code == 404
+
+
+def test_delete_archives_and_keeps_applications(owner_client, session, make_job):
+    from jobapp.models import Application, Profile
+    pid = owner_client.post("/api/profiles", json=VALID).json()["id"]
+    job = make_job()
+    session.add(Application(job_id=job.id, profile_id=pid, score=80, matched_keywords=[])); session.commit()
+    assert owner_client.delete(f"/api/profiles/{pid}").status_code == 204
+    assert owner_client.get("/api/profiles").json() == []
+    assert owner_client.get(f"/api/profiles/{pid}").status_code == 404
+    session.expire_all()
+    assert session.get(Profile, pid).archived is True
+    assert session.query(Application).count() == 1
+
+
+def test_requires_owner(client):
+    assert client.get("/api/profiles").status_code == 401

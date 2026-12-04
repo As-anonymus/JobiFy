@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
+from jobapp.api import profiles
 from jobapp.config import Settings, get_secret, get_settings
 
 
@@ -26,6 +27,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     )
     app.include_router(auth.router)
     app.include_router(auth.api_router)
+    app.include_router(profiles.router)
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:
