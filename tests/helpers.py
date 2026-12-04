@@ -46,3 +46,24 @@ def spec(**overrides) -> ProfileSpec:
     )
     values.update(overrides)
     return ProfileSpec(**values)
+
+
+class _FakeContext:
+    async def new_page(self):
+        return object()
+
+
+class FakeBrowser:
+    async def context(self, portal: str):
+        return _FakeContext()
+
+
+def fake_capture(status, data, final_url):
+    async def _capture(page, url, marker):
+        return status, data, final_url
+
+    return _capture
+
+
+async def no_sleep(*a, **k):
+    return None
