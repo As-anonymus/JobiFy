@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
-import { lastScanLabel, nextScanLabel } from "../api/format";
+import { firstName, lastScanLabel, nextScanLabel } from "../api/format";
 import type { Home as HomeData, PortalHealth } from "../api/types";
 import { useToast } from "../components/Toast";
 import { logoColor } from "../components/JobCard";
@@ -41,31 +42,32 @@ const WATCH_GIVE_UP_MS = 60_000;
 // A scan started from this phone: shown as Scanning… until the worker has been seen scanning and then idle.
 type Watch = { since: number; seen: boolean; lastScan: string | null };
 
-function PortalCard({ p, paused, onScan, scanning }: { p: PortalHealth; paused: boolean; onScan: () => void; scanning: boolean }) {
+function PortalSection({ p, paused, onScan, scanning, pill }: { p: PortalHealth; paused: boolean; onScan: () => void; scanning: boolean; pill?: ReactNode }) {
   const st = statusOf(p, paused);
   const pct = p.daily_apply_cap > 0 ? Math.min(100, Math.round((p.applied_today / p.daily_apply_cap) * 100)) : 0;
   return (
-    <div className="card">
+    <div className="portal">
       <div className="mac">
         <span className={`dot ${st.cls}`} />
-        <div style={{ flex: 1 }}>
+        <div className="main">
           <b>{st.text}</b> <span className="muted sm">· {nextScanLabel([p])}</span>
         </div>
+        {pill}
       </div>
-      <div className="sm muted" style={{ marginTop: 8 }}>{lastScanLabel(p.last_scan_at)}</div>
-      <div className="sm muted" style={{ marginTop: 8 }}>
+      <div className="sm muted cap">
         {cap(p.portal)} daily cap · {p.applied_today} / {p.daily_apply_cap}
       </div>
       <div className="bar">
         <i style={{ width: `${pct}%` }} />
       </div>
       {(p.queued > 0 || p.applying) && (
-        <div className="sm muted" style={{ marginTop: 8 }}>
+        <div className="sm queue">
           {p.applying ? "Applying now · " : ""}{p.queued} queued{p.queue_wait ? ` · ${p.queue_wait}` : ""}
         </div>
       )}
-      <div className="btns">
-        <button className="btn" type="button" onClick={onScan} disabled={scanning}>
+      <div className="foot">
+        <span className="xs muted">{lastScanLabel(p.last_scan_at)}</span>
+        <button className="pill" type="button" onClick={onScan} disabled={scanning}>
           {scanning ? "Scanning…" : "Scan now"}
         </button>
       </div>
@@ -76,6 +78,8 @@ function PortalCard({ p, paused, onScan, scanning }: { p: PortalHealth; paused: 
 export default function Home() {
   const qc = useQueryClient();
   const toast = useToast();
+  const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
+  const name = firstName(me.data?.email);
   const [watch, setWatch] = useState<Record<string, Watch>>({});
   const { data, isError, error, dataUpdatedAt } = useQuery({
     queryKey: ["home"],
@@ -127,9 +131,19 @@ export default function Home() {
   if (isError) return <div className="screen"><p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p></div>;
   if (!data) return <div className="screen"><p className="muted">Loading…</p></div>;
   const { today, worker, needs_you } = data;
+  const pausePill = (
+    <button
+      className={`pill ${worker.paused ? "pri" : "acc"}`}
+      type="button"
+      onClick={() => pauseToggle.mutate(worker.paused)}
+      disabled={pauseToggle.isPending}
+    >
+      {worker.paused ? "Resume" : "Pause"}
+    </button>
+  );
   return (
     <div className="screen">
-      <h2>{greeting()}</h2>
+      <h2>{greeting()}{name ? `, ${name}` : ""}</h2>
       <div className="hero">
         <div className="sub">Today</div>
         <div className="big">{today.applied} applied</div>
@@ -140,27 +154,47 @@ export default function Home() {
         </div>
       </div>
       <h3>Mac worker</h3>
-      <div className="btns" style={{ marginTop: 0, marginBottom: 10 }}>
-        <button className="btn" type="button" onClick={() => pauseToggle.mutate(worker.paused)} disabled={pauseToggle.isPending}>
-          {worker.paused ? "Resume" : "Pause"}
-        </button>
-      </div>
-      {worker.portals.map((p) => (
-        <PortalCard key={p.portal} p={p} paused={worker.paused} scanning={p.scanning || p.portal in watch || (scan.isPending && scan.variables === p.portal)} onScan={() => scan.mutate(p.portal)} />
-      ))}
-      <h3>Needs you</h3>
-      <div className="card">
-        {needs_you.length === 0 && <div className="muted sm">Nothing needs you right now.</div>}
-        {needs_you.map((c) => (
-          <div className="li" key={c.id}>
-            <div className="logo" style={{ background: logoColor(c.job.company) }}>{c.job.company.charAt(0).toUpperCase()}</div>
-            <div className="main">
-              <div className="t">{c.job.title} · {c.job.company}</div>
-              {c.status === "failed" ? <span className="chip c-bad">Failed</span> : <span className="chip c-warn">Needs review</span>}
-            </div>
-          </div>
+      <div className="card worker">
+        {worker.portals.map((p, i) => (
+          <PortalSection
+            key={p.portal}
+            p={p}
+            paused={worker.paused}
+            scanning={p.scanning || p.portal in watch || (scan.isPending && scan.variables === p.portal)}
+            onScan={() => scan.mutate(p.portal)}
+            pill={i === 0 ? pausePill : undefined}
+          />
         ))}
+        {worker.portals.length === 0 && (
+          <div className="mac">
+            <div className="main muted sm">No portals yet</div>
+            {pausePill}
+          </div>
+        )}
       </div>
+      <h3>Needs you</h3>
+      {needs_you.length === 0 ? (
+        <div className="card empty">
+          <span className="tick" aria-hidden="true">✓</span>
+          <div>
+            <div className="t">All caught up</div>
+            <div className="xs muted">Nothing needs you right now.</div>
+          </div>
+        </div>
+      ) : (
+        <div className="card list">
+          {needs_you.map((c) => (
+            <Link className="li row" key={c.id} to={c.status === "failed" ? `/tracker/${c.id}` : "/review"}>
+              <div className="logo" style={{ background: logoColor(c.job.company) }}>{c.job.company.charAt(0).toUpperCase()}</div>
+              <div className="main">
+                <div className="t">{c.job.title} · {c.job.company}</div>
+                {c.status === "failed" ? <span className="chip c-bad">Failed</span> : <span className="chip c-warn">Needs review</span>}
+              </div>
+              <span className="chev" aria-hidden="true">›</span>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

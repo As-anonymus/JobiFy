@@ -28,15 +28,15 @@ export default function More() {
           </div>
           <input type="checkbox" role="switch" aria-label="Tailor resume" disabled checked={false} readOnly />
         </div>
+        <Link to="/more/answers" className="row set">
+          <div className="main"><div className="t">Answer bank</div><div className="xs muted">Saved answers for application questions</div></div>
+          <span className="chev" aria-hidden="true">›</span>
+        </Link>
+        <Link to="/more/pacing" className="row set">
+          <div className="main"><div className="t">Pacing</div><div className="xs muted">Scan timing, caps and active hours</div></div>
+          <span className="chev" aria-hidden="true">›</span>
+        </Link>
       </div>
-      <Link to="/more/answers" className="card row set">
-        <div className="main"><div className="t">Answer bank</div><div className="xs muted">Saved answers for application questions</div></div>
-        <span className="chev">›</span>
-      </Link>
-      <Link to="/more/pacing" className="card row set">
-        <div className="main"><div className="t">Pacing</div><div className="xs muted">Scan timing, caps and active hours</div></div>
-        <span className="chev">›</span>
-      </Link>
       <h3>Connections</h3>
       <div className="card">
         <div className="set">
@@ -63,7 +63,7 @@ export default function More() {
         )}
       </div>
       <h3>About</h3>
-      <div className="card xs muted">Job App · v{__APP_VERSION__}</div>
+      <div className="card sm muted">Job App · v{__APP_VERSION__}</div>
     </div>
   );
 }

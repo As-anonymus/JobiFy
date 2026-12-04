@@ -63,7 +63,7 @@ export default function ApplicationDetail() {
   if (isError) {
     return (
       <div className="screen">
-        <Link to="/tracker" className="muted">‹ Back to Tracker</Link>
+        <Link to="/tracker" className="back">‹ Back to Tracker</Link>
         {error instanceof ApiError && error.status === 404 ? (
           <p>Application not found</p>
         ) : (
@@ -77,13 +77,13 @@ export default function ApplicationDetail() {
   const events = [...data.events].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
   return (
     <div className="screen">
-      <Link to="/tracker" className="muted">‹ Back to Tracker</Link>
+      <Link to="/tracker" className="back">‹ Back to Tracker</Link>
       <h2>{data.job.company}</h2>
       <JobCard
         card={data}
         actions={
           <>
-            <div>{data.chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}</div>
+            <div className="chips">{data.chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}</div>
             <div className="btns">
               <a className="btn" href={data.job.external_url ?? data.job.url} target="_blank" rel="noopener noreferrer">
                 Open job
@@ -96,10 +96,10 @@ export default function ApplicationDetail() {
             </div>
             {data.status === "failed" && (
               <>
-                <div className="sm" style={{ marginTop: 8 }}>{data.last_error || "Apply failed"}</div>
+                <div className="fail">{data.last_error || "Apply failed"}</div>
                 {data.has_screenshot && (
-                  <a href={`/api/applications/${data.id}/screenshot`} target="_blank" rel="noopener noreferrer">
-                    <img src={`/api/applications/${data.id}/screenshot`} alt="Screenshot of the failed apply" style={{ width: "100%", borderRadius: 12, marginTop: 8 }} />
+                  <a className="shot" href={`/api/applications/${data.id}/screenshot`} target="_blank" rel="noopener noreferrer">
+                    <img src={`/api/applications/${data.id}/screenshot`} alt="Screenshot of the failed apply" />
                   </a>
                 )}
                 <div className="btns">
@@ -132,7 +132,7 @@ export default function ApplicationDetail() {
         }
       />
       <h3>Timeline</h3>
-      <div className="card tl">
+      <div className={`card tl${events.length ? "" : " none"}`}>
         {events.length === 0 && <div className="muted sm">No events yet.</div>}
         {events.map((e, i) => (
           <div key={`${e.at}-${i}`}>

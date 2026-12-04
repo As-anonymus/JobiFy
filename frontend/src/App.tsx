@@ -30,7 +30,7 @@ export function AppRoutes() {
         <div style={{ textAlign: "center" }}>
           <h2>Can't reach the Mac</h2>
           <p>{me.error instanceof Error ? me.error.message : "Unknown error"}</p>
-          <button onClick={() => me.refetch()}>Retry</button>
+          <button type="button" className="btn pri" onClick={() => me.refetch()}>Retry</button>
         </div>
       </div>
     );

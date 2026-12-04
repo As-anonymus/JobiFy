@@ -89,38 +89,40 @@ export default function AnswerBank() {
 
   return (
     <div className="screen">
-      <Link to="/more" className="muted">‹ Back to More</Link>
-      <h2>Answer bank</h2>
-      <input type="search" aria-label="Search answers" placeholder="Search answers" value={q} onChange={(e) => setQ(e.target.value)} />
-      <div className="btns">
-        <button type="button" className="btn pri" onClick={() => setEditing("new")}>+ Add</button>
+      <Link to="/more" className="back">‹ Back to More</Link>
+      <div className="head">
+        <h2>Answer bank</h2>
+        <button type="button" className="pill acc" onClick={() => setEditing("new")}>+ Add</button>
       </div>
+      <input className="search" type="search" aria-label="Search answers" placeholder="Search saved answers" value={q} onChange={(e) => setQ(e.target.value)} />
       {editing && <Editor key={editing === "new" ? "new" : editing.id} entry={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
       {data && data.length === 0 && <p className="muted">No answers yet.</p>}
-      {data?.map((a) => {
-        const hidden = a.sensitive && a.answer !== "" && !revealed.has(a.id);
-        return (
-          <div className="card" key={a.id}>
-            <div className="set">
-              <div className="main">
-                <div className="t">{a.label}</div>
-                {a.answer === "" ? (
-                  <div className="muted">Not answered yet</div>
-                ) : hidden ? (
-                  <button type="button" className="btn" aria-label={`Reveal ${a.label}`} onClick={() => reveal(a.id)}>••••</button>
-                ) : (
-                  <div>{a.answer}</div>
-                )}
-                <div className="xs muted">
-                  Used {a.usage_count}×{a.aliases.length > 0 && ` · matches ${a.aliases.map((x) => `“${x}”`).join(", ")}`}
+      {data && data.length > 0 && (
+        <div className="card list">
+          {data.map((a) => {
+            const hidden = a.sensitive && a.answer !== "" && !revealed.has(a.id);
+            return (
+              <div className="li top" key={a.id}>
+                <div className="main">
+                  <div className="t">{a.label}</div>
+                  {a.answer === "" ? (
+                    <div className="ans muted">Not answered yet</div>
+                  ) : hidden ? (
+                    <button type="button" className="reveal" aria-label={`Reveal ${a.label}`} onClick={() => reveal(a.id)}>••••</button>
+                  ) : (
+                    <div className="ans">{a.answer}</div>
+                  )}
+                  <div className="xs muted">
+                    Used {a.usage_count}×{a.aliases.length > 0 && ` · matches ${a.aliases.map((x) => `“${x}”`).join(", ")}`}
+                  </div>
                 </div>
+                <button type="button" className="link-btn" aria-label={`Edit ${a.label}`} onClick={() => setEditing(a)}>Edit</button>
               </div>
-              <button type="button" className="btn" aria-label={`Edit ${a.label}`} onClick={() => setEditing(a)}>Edit</button>
-            </div>
-          </div>
-        );
-      })}
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

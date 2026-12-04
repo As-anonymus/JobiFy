@@ -38,7 +38,7 @@ export default function Tracker() {
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
-      <div style={{ marginBottom: 8 }}>
+      <div className="filters">
         {FILTERS.map((f) => (
           <button
             key={f.key}
@@ -56,9 +56,9 @@ export default function Tracker() {
       {!data && !isError && <p className="muted">Loading…</p>}
       {data && data.items.length === 0 && <p className="muted">No applications found.</p>}
       {data && data.items.length > 0 && (
-        <div className="card">
+        <div className="card list">
           {data.items.map((c) => (
-            <Link key={c.id} to={`/tracker/${c.id}`} className="li row">
+            <Link key={c.id} to={`/tracker/${c.id}`} className="li top row">
               <div className="logo" style={{ background: logoColor(c.job.company) }}>
                 {c.job.company.charAt(0).toUpperCase()}
               </div>

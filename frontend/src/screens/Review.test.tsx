@@ -32,10 +32,18 @@ describe("Review", () => {
     expect(screen.getByText(CARD_60.job.title)).toBeInTheDocument();
   });
 
+  test("job chips show proper-case labels", async () => {
+    mockFetch({ ...base, "/api/review": { ready: [CARD_92], needs_answer: [] } });
+    renderAt("/review");
+    expect(await screen.findByText("Naukri")).toBeInTheDocument();
+    expect(screen.getByText("Hybrid")).toBeInTheDocument();
+    expect(screen.getByText("Full-time")).toBeInTheDocument();
+  });
+
   test("external job shows company site link and mark applied", async () => {
     mockFetch({ ...base, "/api/review": { ready: [CARD_60], needs_answer: [] } });
     renderAt("/review");
-    const a = (await screen.findByText("Open company site")).closest("a");
+    const a = (await screen.findByText("Company site")).closest("a");
     expect(a).toHaveAttribute("href", CARD_60.job.external_url);
     expect(screen.getByText("Mark applied")).toBeInTheDocument();
     expect(screen.queryByText("Apply")).toBeNull();
@@ -95,14 +103,14 @@ describe("Review", () => {
     expect(save).toBeEnabled();
   });
 
-  test("external job shows company-site chip and Open company site uses external_url in a new tab", async () => {
+  test("external job shows company-site chip and Company site uses external_url in a new tab", async () => {
     mockFetch({
       ...base,
       "/api/review": { ready: [{ ...CARD_60, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } }], needs_answer: [] },
     });
     renderAt("/review");
     expect(await screen.findByText("Apply on company site")).toBeInTheDocument();
-    const a = screen.getByText("Open company site").closest("a");
+    const a = screen.getByText("Company site").closest("a");
     expect(a).toHaveAttribute("href", "https://careers.x.com/a");
     expect(a).toHaveAttribute("target", "_blank");
     expect(a).toHaveAttribute("rel", "noopener noreferrer");

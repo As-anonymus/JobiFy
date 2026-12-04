@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { lastScanLabel, nextScanLabel, relativeTime } from "./format";
+import { chipLabel, firstName, lastScanLabel, nextScanLabel, relativeTime } from "./format";
 
 const NOW = new Date("2026-12-04T12:00:00Z").getTime();
 
@@ -27,4 +27,19 @@ test("lastScanLabel shows time since the last scan, or that none ran yet", () =>
   expect(lastScanLabel("2026-12-04T11:40:00Z", NOW)).toBe("Last scan 20m ago");
   expect(lastScanLabel("2026-12-04T09:00:00Z", NOW)).toBe("Last scan 3h ago");
   expect(lastScanLabel(null, NOW)).toBe("No scan yet");
+});
+
+test("chipLabel shows stored values in proper case", () => {
+  expect(["naukri", "full_time", "hybrid", "remote", "office", "contract"].map(chipLabel)).toEqual([
+    "Naukri", "Full-time", "Hybrid", "Remote", "Office", "Contract",
+  ]);
+  expect(chipLabel("some_thing")).toBe("Some thing");
+  expect(chipLabel("₹30-40 LPA")).toBe("₹30-40 LPA");
+});
+
+test("firstName takes the email's local part without digits, in title case", () => {
+  expect(firstName("owner2@example.com")).toBe("Asha");
+  expect(firstName("OWNER@example.com")).toBe("Owner");
+  expect(firstName("12345@example.com")).toBeNull();
+  expect(firstName(undefined)).toBeNull();
 });

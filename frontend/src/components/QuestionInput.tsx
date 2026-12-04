@@ -18,7 +18,7 @@ export function QuestionInput({
   // A choice without options (the portal did not send them) is answered as text.
   const pick = (kind === "choice" || kind === "multi") && options.length > 0;
   return (
-    <div style={{ marginTop: 10 }}>
+    <div>
       <div className="sm"><b>{text}</b></div>
       {pick ? (
         <div className="pills" role="group" aria-label={text}>

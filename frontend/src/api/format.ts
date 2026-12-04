@@ -24,3 +24,19 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   if (mins < 60 * 24) return `${Math.floor(mins / 60)}h`;
   return `${Math.floor(mins / (60 * 24))}d`;
 }
+
+const LABELS: Record<string, string> = { full_time: "Full-time" };
+
+/** A stored enum value for display ("naukri" → "Naukri", "full_time" → "Full-time"); free text passes through. */
+export function chipLabel(value: string): string {
+  if (LABELS[value]) return LABELS[value];
+  if (!/^[a-z_]+$/.test(value)) return value;
+  const s = value.replace(/_/g, " ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** "person42@x.com" → "Asha": the email's first word of letters, title-cased; null if none. */
+export function firstName(email: string | undefined): string | null {
+  const word = (email ?? "").split("@")[0].replace(/\d/g, "").split(/[^\p{L}]+/u).find(Boolean);
+  return word ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : null;
+}

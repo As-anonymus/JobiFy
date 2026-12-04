@@ -21,10 +21,12 @@ function NeedsAnswer({ card, busy, onSubmit, onAction }: {
   const complete = card.pending_questions.every((q) => hasValue(answers[q.text]));
   return (
     <>
-      {card.pending_questions.map((q) => (
-        <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers((a) => ({ ...a, [q.text]: v }))} />
-      ))}
-      <div className="muted sm" style={{ marginTop: 8 }}>Saved to your answer bank</div>
+      <div className="q">
+        {card.pending_questions.map((q) => (
+          <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers((a) => ({ ...a, [q.text]: v }))} />
+        ))}
+        <div className="muted xs saved">Saved to your answer bank</div>
+      </div>
       <div className="btns">
         <button type="button" className="btn" disabled={busy} onClick={() => onAction("skip")}>Skip</button>
         <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Applied on Naukri</button>
@@ -111,7 +113,7 @@ export default function Review() {
                 <button type="button" className="btn" onClick={() => act.mutate({ id: c.id, action: "skip" })}>Skip</button>
                 {c.job.external_kind ? (
                   <>
-                    <a className="btn" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">Open company site</a>
+                    <a className="btn" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">Company site</a>
                     <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "mark-applied" })}>Mark applied</button>
                   </>
                 ) : (

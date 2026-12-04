@@ -11,6 +11,18 @@ const home = (over: object = {}, paused = false) => ({
 });
 
 describe("Home", () => {
+  test("greets the owner by first name from /api/me", async () => {
+    mockFetch({ "/api/me": { email: "owner2@example.com" }, "/api/home": home() });
+    renderAt("/");
+    expect(await screen.findByRole("heading", { level: 2, name: /^Good (morning|afternoon|evening), Asha$/ })).toBeInTheDocument();
+  });
+
+  test("an empty Needs you list says all caught up", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [] } });
+    renderAt("/");
+    expect(await screen.findByText("All caught up")).toBeInTheDocument();
+  });
+
   test("shows needs_login warning", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ health: "needs_login" }) });
     renderAt("/");

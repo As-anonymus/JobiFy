@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { chipLabel } from "../api/format";
 import type { ApplicationCard } from "../api/types";
 
 const LOGO_COLORS = ["#0ea5e9", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6366f1"];
@@ -20,10 +21,10 @@ function postedAgo(iso: string | null): string | null {
 export function JobCard({ card, actions }: { card: ApplicationCard; actions?: ReactNode }) {
   const { job } = card;
   const chips = [
-    job.portal,
+    job.portal && chipLabel(job.portal),
     postedAgo(job.posted_at),
-    job.work_mode,
-    job.job_type?.replace("_", " "),
+    job.work_mode && chipLabel(job.work_mode),
+    job.job_type && chipLabel(job.job_type),
     job.salary_text,
   ].filter(Boolean) as string[];
   return (
@@ -32,10 +33,10 @@ export function JobCard({ card, actions }: { card: ApplicationCard; actions?: Re
         <div className="logo" style={{ background: logoColor(job.company) }}>
           {job.company.charAt(0).toUpperCase()}
         </div>
-        <div>
+        <div className="who">
           <div className="t">
             <a href={job.url} target="_blank" rel="noopener">
-              {job.title}
+              {job.title}<span className="ext" aria-hidden="true">↗</span>
             </a>
           </div>
           <div className="muted sm">
@@ -44,7 +45,7 @@ export function JobCard({ card, actions }: { card: ApplicationCard; actions?: Re
         </div>
         <span className="score">{card.score}</span>
       </div>
-      <div>
+      <div className="chips">
         {chips.map((c) => (
           <span key={c} className="chip">
             {c}
@@ -53,7 +54,7 @@ export function JobCard({ card, actions }: { card: ApplicationCard; actions?: Re
         {job.external_kind === "other" && <span className="chip c-warn">Apply on company site</span>}
       </div>
       {card.matched_keywords.length > 0 && (
-        <div className="muted sm">Matches {card.matched_keywords.join(", ")}</div>
+        <div className="sm match">Matches <b>{card.matched_keywords.join(", ")}</b></div>
       )}
       {actions}
     </div>

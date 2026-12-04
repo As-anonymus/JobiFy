@@ -125,8 +125,9 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
 
   return (
     <div className="screen">
-      <Link to="/profiles" className="muted">‹ Back to Profiles</Link>
+      <Link to="/profiles" className="back">‹ Back to Profiles</Link>
       <h2>{id ? "Edit profile" : "New profile"}</h2>
+      <h3>Search</h3>
       <div className="card">
         <label className="field">
           <span className="k">Name</span>
@@ -135,10 +136,13 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
         <TagInput label="Keywords" value={f.keywords} onChange={(v) => set("keywords", v)} />
         <TagInput label="Block words" value={f.block_words} onChange={(v) => set("block_words", v)} />
         <TagInput label="Locations" value={f.locations} onChange={(v) => set("locations", v)} />
+        <TagInput label="Skip companies" value={f.skip_companies} onChange={(v) => set("skip_companies", v)} />
+      </div>
+      <h3>Filters</h3>
+      <div className="card">
         <Pills label="Work mode" options={MODES} value={f.work_modes} onChange={(v) => set("work_modes", v)} />
         <Pills label="Job type" options={TYPES} value={f.job_types} onChange={(v) => set("job_types", v)} />
         <CompanyTypePills value={f.company_types} onChange={(v) => set("company_types", v)} />
-        <TagInput label="Skip companies" value={f.skip_companies} onChange={(v) => set("skip_companies", v)} />
         <div className="row2">
           <label className="field">
             <span className="k">Experience min (yrs)</span>
@@ -163,7 +167,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
           <span className="k">Minimum CTC (LPA)</span>
           <input type="number" min={0} step={1} value={f.min_ctc_lpa ?? ""} onChange={(e) => set("min_ctc_lpa", toInt(e.target.value))} />
         </label>
-        <div className="xs muted">Jobs showing a lower salary are skipped. 'Not disclosed' always passes.</div>
+        <div className="xs muted note">Jobs showing a lower salary are skipped. 'Not disclosed' always passes.</div>
         <label className="field">
           <span className="k">Minimum score: {f.min_score}</span>
           <input
@@ -176,6 +180,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
           />
         </label>
       </div>
+      <h3>Auto-apply</h3>
       <div className="card">
         <div className="set">
           <div className="main">
@@ -189,7 +194,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
           return (
             <div className="set" key={portal}>
               <div className="main"><div className="t">{name}</div></div>
-              <div className="seg" role="group" aria-label={`${name} auto-apply`} style={{ marginBottom: 0, minWidth: 190 }}>
+              <div className="seg" role="group" aria-label={`${name} auto-apply`}>
                 {OVERRIDES.map(([text, v]) => (
                   <button key={text} type="button" className={cur === v ? "on" : ""} aria-pressed={cur === v} onClick={() => setOverride(portal, v)}>
                     {text}
@@ -201,6 +206,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
         })}
         <div className="xs muted">Applying arrives in the next update</div>
       </div>
+      <h3>Mail</h3>
       <div className="card">
         <label className="field">
           <span className="k">Email template</span>
@@ -239,7 +245,7 @@ export default function ProfileEdit() {
   if (isError)
     return (
       <div className="screen">
-        <Link to="/profiles" className="muted">‹ Back to Profiles</Link>
+        <Link to="/profiles" className="back">‹ Back to Profiles</Link>
         <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>
       </div>
     );
