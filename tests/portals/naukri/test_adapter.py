@@ -52,7 +52,7 @@ async def test_fetch_details_falls_back_without_json(monkeypatch):
 
 def _page(n_ok, n_skipped=0, start=0):
     item = load("search_sample.json")["jobDetails"][0]
-    items = [{**item, "jobId": f"J{i}"} for i in range(n_ok)]
+    items = [{**item, "jobId": f"J{i}"} for i in range(start, start + n_ok)]
     items += [{"jobId": None} for _ in range(n_skipped)]
     return {"jobDetails": items}
 
