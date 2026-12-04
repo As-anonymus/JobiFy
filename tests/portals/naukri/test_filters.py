@@ -45,3 +45,9 @@ def test_single_keyword_comma_cities_and_stray_locations_dropped():
     assert u.startswith("https://www.naukri.com/gen-ai-jobs-in-pune?")
     q = parse_qs(urlparse(u).query)
     assert q["k"] == ["gen ai"] and q["l"] == ["pune, Bangalore, mumbai"]
+
+
+def test_all_stray_locations_mean_no_location_filter():
+    u = build_search_url(spec(locations=("Foreign MNC - Indian MNC - Startup", "Startup")), "gen ai")
+    assert u.startswith("https://www.naukri.com/gen-ai-jobs-in-india?")
+    assert "l" not in parse_qs(urlparse(u).query)

@@ -123,8 +123,8 @@ def test_score_never_exceeds_100():
 
 def test_stray_location_entries_never_match():
     p = posting(location_text="Startup - Pune")
-    assert evaluate(p, spec(locations=("Startup",), min_score=1, keywords=("data scientist",)), NOW) is None
-    assert evaluate(p, spec(locations=("Startup - Pune",), min_score=1, keywords=("data scientist",)), NOW) is None
+    assert evaluate(p, spec(locations=("Startup", "Mumbai"), min_score=1, keywords=("data scientist",)), NOW) is None
+    assert evaluate(p, spec(locations=("Startup - Pune", "Mumbai"), min_score=1, keywords=("data scientist",)), NOW) is None
 
 
 def test_ctc_below_minimum_rejected():
@@ -145,3 +145,9 @@ def test_unparseable_ctc_passes():
 
 def test_no_minimum_ignores_ctc():
     assert evaluate(posting(salary_text="1-2 Lacs PA"), spec(), NOW) is not None
+
+
+def test_all_stray_locations_mean_no_location_filter():
+    p = posting(location_text="Pune")
+    r = evaluate(p, spec(locations=("Foreign MNC - Indian MNC - Startup", "Startup"), min_score=1, keywords=("data scientist",)), NOW)
+    assert r is not None

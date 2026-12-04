@@ -55,6 +55,7 @@ def is_stray_location(loc: str) -> bool:
 
 
 def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
+    locations = tuple(loc for loc in locations if not is_stray_location(loc))
     if not locations:
         return True
     lowered = [loc.lower() for loc in locations]
@@ -63,7 +64,7 @@ def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     text = posting.location_text.lower()
     if not text.strip():
         return True
-    return any(loc != "remote" and not is_stray_location(loc) and loc in text for loc in lowered)
+    return any(loc != "remote" and loc in text for loc in lowered)
 
 
 def _experience_ok(posting: JobPosting, profile: ProfileSpec) -> bool:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import re
 from dataclasses import replace
@@ -23,6 +24,8 @@ from jobapp.portals.text import extract_emails
 if TYPE_CHECKING:
     from jobapp.answers import AnswerBank
     from jobapp.models import Job
+
+log = logging.getLogger(__name__)
 
 SEARCH_MARKER = "/jobapi/v3/search"
 DETAIL_MARKER = S.JOB_DETAIL_ENDPOINT
@@ -73,7 +76,13 @@ class NaukriAdapter:
             raise PortalError(f"navigation failed: {exc}") from exc
 
     def _pick_keywords(self, profile: ProfileSpec) -> list[str]:
-        keywords = list(profile.keywords)
+        keywords: list[str] = []
+        seen: set[str] = set()
+        for kw in profile.keywords:
+            kw = kw.strip()
+            if kw and kw.lower() not in seen:
+                seen.add(kw.lower())
+                keywords.append(kw)
         if len(keywords) <= 2:
             return keywords
         return [keywords[0], self._rng.choice(keywords[1:])]
@@ -103,7 +112,16 @@ class NaukriAdapter:
             for i, keyword in enumerate(self._pick_keywords(profile)):
                 if i > 0:
                     await asyncio.sleep(random.uniform(20, 60))
-                for posting in await self._search_keyword(page, profile, keyword):
+                try:
+                    postings = await self._search_keyword(page, profile, keyword)
+                except PortalNeedsLogin:
+                    raise
+                except PortalError as exc:
+                    if i == 0:
+                        raise
+                    log.warning("Naukri search for %r failed (%s); keeping earlier results", keyword, exc)
+                    break
+                for posting in postings:
                     found.setdefault(posting.portal_job_id, posting)
         finally:
             await self._close(page)

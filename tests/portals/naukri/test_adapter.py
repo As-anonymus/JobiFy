@@ -133,3 +133,41 @@ async def test_login_wall_on_second_keyword_raises(monkeypatch):
     monkeypatch.setattr("jobapp.portals.naukri.adapter.asyncio.sleep", sleep)
     with pytest.raises(PortalNeedsLogin):
         await a.discover(spec(keywords=("a", "b")))
+
+
+def test_pick_keywords_dedupes_and_drops_blanks():
+    import random
+
+    a = NaukriAdapter(FakeBrowser(), rng=random.Random(1))
+    assert a._pick_keywords(spec(keywords=("AI", " ", "ai", "AI ", ""))) == ["AI"]
+    picked = a._pick_keywords(spec(keywords=("a", "A", "", "b", "B")))
+    assert picked == ["a", "b"]
+
+
+async def test_second_keyword_error_keeps_first_results(monkeypatch):
+    a = NaukriAdapter(FakeBrowser())
+    n = 0
+
+    async def cap(page, url, marker):
+        nonlocal n
+        n += 1
+        return (200, _page(3), OK_URL) if n == 1 else (500, None, OK_URL)
+
+    async def sleep(s):
+        pass
+
+    monkeypatch.setattr(a, "_capture_json", cap)
+    monkeypatch.setattr("jobapp.portals.naukri.adapter.asyncio.sleep", sleep)
+    found = await a.discover(spec(keywords=("a", "b")))
+    assert len(found) == 3
+
+
+async def test_first_keyword_error_still_raises(monkeypatch):
+    a = NaukriAdapter(FakeBrowser())
+
+    async def cap(page, url, marker):
+        return 500, None, OK_URL
+
+    monkeypatch.setattr(a, "_capture_json", cap)
+    with pytest.raises(PortalError):
+        await a.discover(spec(keywords=("a", "b")))
