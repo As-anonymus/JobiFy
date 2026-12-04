@@ -47,13 +47,22 @@ cd ..
 1. On the Mac, install Tailscale from the Mac App Store or from https://tailscale.com/download. This may ask for an admin password. (`brew install --cask tailscale` works only if Homebrew is writable.)
 2. On the iPhone, install Tailscale from the App Store. Sign in to the same account on both devices.
 3. In the Tailscale admin console (https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS certificates.
-4. On the Mac, run:
+4. Open the Tailscale app on the Mac and make sure you are signed in. The menu-bar icon should show "Connected". Do this before the next command, or it will fail.
+5. The App Store and .pkg versions of Tailscale do not put `tailscale` on your PATH (you would get "command not found"), so use the full path:
 
 ```
-tailscale serve --bg 8000
+/Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 8000
 ```
 
-5. Note the URL it prints, of the form `https://<mac>.<tailnet>.ts.net`. You will use it below as the "ts URL".
+Optional shortcut for this Terminal window: `alias tailscale=/Applications/Tailscale.app/Contents/MacOS/Tailscale`
+
+6. To see the URL, run:
+
+```
+/Applications/Tailscale.app/Contents/MacOS/Tailscale serve status
+```
+
+It is of the form `https://<mac>.<tailnet>.ts.net`. You will use it below as the "ts URL".
 
 ## 4. Google Cloud (sign-in)
 
@@ -80,7 +89,13 @@ For the first, paste the Google Client secret. For the second, paste the output 
 scripts/install-agent.sh you@gmail.com https://<mac>.<tailnet>.ts.net <google-client-id>
 ```
 
-The script writes `~/Library/LaunchAgents/com.jobapp.server.plist` and prints a `launchctl load ...` command. Run that command to start the service. It then starts at every login and restarts if it stops.
+The script writes `~/Library/LaunchAgents/com.jobapp.server.plist` and prints a `launchctl load ...` command. If you are re-installing, unload it first, because a loaded agent does not pick up a changed plist:
+
+```
+launchctl unload ~/Library/LaunchAgents/com.jobapp.server.plist
+```
+
+Then run the printed load command to start the service. It then starts at every login and restarts if it stops.
 
 Check the logs:
 

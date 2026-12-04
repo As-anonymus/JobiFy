@@ -8,8 +8,13 @@ fi
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$DIR/.." && pwd)"
 DEST="$HOME/Library/LaunchAgents/com.jobapp.server.plist"
+PY="$REPO/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+  echo "Missing $PY. Run 'uv sync' in $REPO first (see docs/setup.md step 1)." >&2
+  exit 1
+fi
 mkdir -p "$REPO/data/logs" "$HOME/Library/LaunchAgents"
-python3 - "$REPO/ops/com.jobapp.server.plist" "$DEST" "$REPO" "$1" "$2" "$3" <<'PY'
+"$PY" - "$REPO/ops/com.jobapp.server.plist" "$DEST" "$REPO" "$1" "$2" "$3" <<'PY'
 import sys
 from xml.sax.saxutils import escape
 src, dest, repo, email, url, cid = sys.argv[1:]
@@ -21,5 +26,7 @@ open(dest, "w").write(text)
 PY
 plutil -lint "$DEST"
 echo "Wrote $DEST"
-echo "To start the service, run:"
+echo "If you are re-installing, unload it first:"
+echo "  launchctl unload $DEST"
+echo "Then start the service:"
 echo "  launchctl load $DEST"
