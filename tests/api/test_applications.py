@@ -130,6 +130,13 @@ def test_apply_from_failed_allowed(owner_client, make_application):
     assert owner_client.post(f"/api/applications/{a.id}/apply").status_code == 409
 
 
+def test_apply_from_wrong_status_409_leaves_priority_unchanged(owner_client, make_application, session):
+    a = make_application(status="applied")
+    assert owner_client.post(f"/api/applications/{a.id}/apply").status_code == 409
+    session.expire_all()
+    assert a.priority is False and a.status == "applied"
+
+
 def _needs_answer(make_application, session, questions):
     a = make_application(status="needs_answer")
     a.pending_questions = questions
@@ -165,11 +172,32 @@ def test_answers_unknown_question_422(owner_client, make_application, session):
     assert a.status == "needs_answer" and a.pending_questions
 
 
-def test_screenshot_404_when_missing_and_served_when_present(owner_client, make_application, session, tmp_path):
+def test_answers_must_cover_every_pending_question(owner_client, make_application, session):
+    a = _needs_answer(make_application, session,
+                      [{"text": "Favourite colour?", "kind": "text", "options": []},
+                       {"text": "Which tools?", "kind": "text", "options": []}])
+    r = owner_client.post(f"/api/applications/{a.id}/answers",
+                          json={"answers": [{"question": "Favourite colour?", "answer": "Blue"}]})
+    assert r.status_code == 422
+    session.expire_all()
+    assert a.status == "needs_answer" and len(a.pending_questions) == 2 and a.priority is False
+
+
+def test_screenshot_outside_data_dir_404(owner_client, make_application, session, tmp_path):
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"\x89PNG")
+    a = make_application(status="failed")
+    a.screenshot_path = str(outside)
+    session.commit()
+    assert owner_client.get(f"/api/applications/{a.id}/screenshot").status_code == 404
+
+
+def test_screenshot_404_when_missing_and_served_when_present(owner_client, make_application, session, settings):
     a = make_application(status="failed")
     assert owner_client.get(f"/api/applications/{a.id}/screenshot").status_code == 404
     assert owner_client.get(f"/api/applications/{a.id}").json()["has_screenshot"] is False
-    png = tmp_path / "s.png"
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    png = settings.data_dir / "s.png"
     png.write_bytes(b"\x89PNG")
     a.screenshot_path = str(png)
     session.commit()

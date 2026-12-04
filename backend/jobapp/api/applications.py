@@ -57,9 +57,11 @@ def _get(session: Session, app_id: int) -> Application:
 
 
 def _change(session: Session, app: Application, allowed: tuple[str, ...], new_status: str,
-            kind: str, source: str, event_detail: str = "") -> ApplicationCard:
+            kind: str, source: str, event_detail: str = "", mutate=None) -> ApplicationCard:
     if app.status not in allowed:
         raise HTTPException(status_code=409, detail=f"Cannot change from {app.status}")
+    if mutate is not None:
+        mutate(app)
     now = now_utc()
     app.status = new_status
     app.updated_at = now
@@ -109,8 +111,8 @@ def apply(app_id: int, request: Request, session: Session = Depends(get_session)
     app = _get(session, app_id)
     if app.job.external_kind is not None:
         raise HTTPException(status_code=409, detail="Apply on company site")
-    app.priority = True
-    result = _change(session, app, ("matched", "failed"), "queued", "queued", "owner")
+    result = _change(session, app, ("matched", "failed"), "queued", "queued", "owner",
+                     mutate=lambda a: setattr(a, "priority", True))
     _kick(request, app.job.portal)
     return result
 
@@ -121,6 +123,8 @@ def answer(app_id: int, body: AnswersIn, request: Request, session: Session = De
     if app.status != "needs_answer":
         raise HTTPException(status_code=409, detail=f"Cannot change from {app.status}")
     pending = {q["text"]: q for q in app.pending_questions or []}
+    if set(pending) - {item.question for item in body.answers}:
+        raise HTTPException(status_code=422, detail="Every pending question needs an answer")
     items = []
     for item in body.answers:
         q = pending.get(item.question)
@@ -130,19 +134,25 @@ def answer(app_id: int, body: AnswersIn, request: Request, session: Session = De
         items.append((Question(q["text"], q.get("kind", "text"), tuple(q.get("options") or ())), value))
     for q, value in items:
         record_answer(session, q, value)
-    app.pending_questions = []
-    app.priority = True
-    result = _change(session, app, ("needs_answer",), "queued", "answered", "owner")
+
+    def requeue(a: Application) -> None:
+        a.pending_questions = []
+        a.priority = True
+
+    result = _change(session, app, ("needs_answer",), "queued", "answered", "owner", mutate=requeue)
     _kick(request, app.job.portal)
     return result
 
 
 @router.get("/applications/{app_id}/screenshot")
-def screenshot(app_id: int, session: Session = Depends(get_session)):
+def screenshot(app_id: int, request: Request, session: Session = Depends(get_session)):
     app = _get(session, app_id)
-    if not app.screenshot_path or not Path(app.screenshot_path).is_file():
+    if not app.screenshot_path:
         raise HTTPException(status_code=404, detail="No screenshot")
-    return FileResponse(app.screenshot_path, media_type="image/png")
+    path = Path(app.screenshot_path).resolve()
+    if not path.is_relative_to(request.app.state.settings.data_dir.resolve()) or not path.is_file():
+        raise HTTPException(status_code=404, detail="No screenshot")
+    return FileResponse(path, media_type="image/png")
 
 
 def _has_event(*kinds: str):
