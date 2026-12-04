@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+import pytest
 from helpers import load
 from jobapp.portals.base import JobDetail, external_kind
 from jobapp.portals.naukri.parse import parse_job_detail, parse_search_response
@@ -60,3 +61,39 @@ def test_detail_unexpected_shape():
 def test_external_kind_exact_workday_host():
     assert external_kind("https://evilmyworkdayjobs.com/x") == "other"
     assert external_kind("https://myworkdayjobs.com/x") == "workday"
+
+
+@pytest.mark.parametrize("bad", [
+    {"placeholders": ["Pune", "3-5 Yrs"]},
+    {"placeholders": {"type": "location", "label": "Pune"}},
+    {"tagsAndSkills": ["Python", "ML"]},
+    {"jobDescription": ["<p>x</p>"]},
+    {"title": ["Data", "Scientist"]},
+    {"title": {"text": "Data Scientist"}},
+    {"companyName": {"name": "Acme"}},
+    {"jobId": {"id": 1}},
+    {"title": True},
+])
+def test_malformed_field_skips_item_only(bad):
+    postings, skipped = parse_search_response({"jobDetails": [{**_item(), **bad}, _item(jobId="2")]})
+    assert [p.portal_job_id for p in postings] == ["2"] and skipped == 1
+
+
+def test_int_id_title_company_are_stringified():
+    postings, skipped = parse_search_response({"jobDetails": [_item(jobId=7, title=2026, companyName=3)]})
+    assert skipped == 0
+    p = postings[0]
+    assert (p.portal_job_id, p.title, p.company) == ("7", "2026", "3")
+
+
+@pytest.mark.parametrize("detail, expected", [
+    ({"description": ["<p>a@b.in</p>"]}, JobDetail(description="")),
+    ({"description": {"html": "x"}}, JobDetail(description="")),
+    ({"description": "<p>hi</p>", "applyRedirectUrl": {"url": "https://x.myworkdayjobs.com/a"}},
+     JobDetail(description="hi")),
+    ({"description": "<p>hi</p>", "applyRedirectUrl": ["https://x.com"]}, JobDetail(description="hi")),
+])
+def test_detail_malformed_fields_ignored(detail, expected):
+    d = parse_job_detail({"jobDetails": detail})
+    assert d == expected
+    assert external_kind(d.external_url) is None

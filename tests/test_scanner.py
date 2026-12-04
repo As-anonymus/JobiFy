@@ -2,19 +2,20 @@ import asyncio
 import random
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from helpers import NOW, FakeAdapter, no_sleep, posting
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from jobapp import scanner
-from jobapp.models import AppSettings, Application, PortalSettings, PortalState
+from jobapp.models import AppSettings, Application, Job, PortalSettings, PortalState
 from jobapp.portals.base import PortalError, PortalNeedsLogin
 from jobapp.scanner import ScanScheduler, run_scan
 
 
 async def test_run_scan_stores_matches(session, profile_row):
-    stats = await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep)
+    stats = await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
     assert stats["new"] == 1 and session.get(PortalState, "naukri").health == "ok"
     state = session.get(PortalState, "naukri")
     assert state.last_scan_at == NOW and state.last_stats["new"] == 1
@@ -23,28 +24,28 @@ async def test_run_scan_stores_matches(session, profile_row):
 
 async def test_no_profiles_does_nothing(session):
     adapter = FakeAdapter(postings=[posting("N1")])
-    assert await run_scan(session, adapter, NOW, no_sleep) == {"seen": 0, "duplicate": 0, "filtered": 0, "new": 0}
+    assert await run_scan(session, adapter, NOW, no_sleep, no_sleep) == {"seen": 0, "duplicate": 0, "filtered": 0, "new": 0}
     assert adapter.calls == 0
 
 
 async def test_needs_login_pauses_portal(session, profile_row):
-    await run_scan(session, FakeAdapter(raises=PortalNeedsLogin()), NOW, no_sleep)
+    await run_scan(session, FakeAdapter(raises=PortalNeedsLogin()), NOW, no_sleep, no_sleep)
     state = session.get(PortalState, "naukri")
     assert state.health == "needs_login" and "login expired" in state.last_error
     again = FakeAdapter(postings=[posting("N1")])
-    assert await run_scan(session, again, NOW, no_sleep) == {"skipped": "needs_login"} and again.calls == 0
+    assert await run_scan(session, again, NOW, no_sleep, no_sleep) == {"skipped": "needs_login"} and again.calls == 0
 
 
 async def test_portal_error_recorded_and_next_scan_runs(session, profile_row):
-    await run_scan(session, FakeAdapter(raises=PortalError("boom")), NOW, no_sleep)
+    await run_scan(session, FakeAdapter(raises=PortalError("boom")), NOW, no_sleep, no_sleep)
     state = session.get(PortalState, "naukri")
     assert state.health == "error" and state.last_error == "boom"
-    stats = await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep)
+    stats = await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
     assert stats["new"] == 1 and state.health == "ok" and state.last_error == ""
 
 
 async def test_unexpected_error_does_not_propagate(session, profile_row):
-    await run_scan(session, FakeAdapter(raises=ValueError("odd")), NOW, no_sleep)
+    await run_scan(session, FakeAdapter(raises=ValueError("odd")), NOW, no_sleep, no_sleep)
     state = session.get(PortalState, "naukri")
     assert state.health == "error" and state.last_error == "odd"
 
@@ -56,7 +57,7 @@ async def test_fetch_details_error_keeps_stored_matches(session, profile_row):
                 raise PortalNeedsLogin()
             return await super().fetch_details(p)
 
-    await run_scan(session, Flaky(postings=[posting("N1"), posting("N2", title="Senior Data Scientist")]), NOW, no_sleep)
+    await run_scan(session, Flaky(postings=[posting("N1"), posting("N2", title="Senior Data Scientist")]), NOW, no_sleep, no_sleep)
     assert session.scalar(select(func.count()).select_from(Application)) == 1
     assert session.get(PortalState, "naukri").health == "needs_login"
 
@@ -64,7 +65,7 @@ async def test_fetch_details_error_keeps_stored_matches(session, profile_row):
 async def test_paused_skips(session, profile_row):
     session.get(AppSettings, 1).paused = True
     session.commit()
-    assert await run_scan(session, FakeAdapter(postings=[]), NOW, no_sleep) == {"skipped": "paused"}
+    assert await run_scan(session, FakeAdapter(postings=[]), NOW, no_sleep, no_sleep) == {"skipped": "paused"}
 
 
 async def test_scheduler_schedules_and_reschedules(engine, monkeypatch):
@@ -129,7 +130,7 @@ async def test_store_error_recorded_and_earlier_match_kept(session, profile_row,
 
     monkeypatch.setattr(scanner, "store_match", boom)
     await run_scan(session, FakeAdapter(postings=[posting("N1"), posting("N2", title="Senior Data Scientist")]),
-                   NOW, no_sleep)
+                   NOW, no_sleep, no_sleep)
     state = session.get(PortalState, "naukri")
     assert state.health == "error"
     assert session.scalar(select(func.count()).select_from(Application)) == 1
@@ -196,3 +197,148 @@ async def test_session_factory_failure_still_schedules_next_job(engine, monkeypa
     await sched._run("naukri")
     assert len(added) == 1 and added[0][0] == "naukri"
     assert NOW + timedelta(minutes=15) <= added[0][1] <= NOW + timedelta(minutes=25)
+
+
+@pytest.mark.parametrize("error", [PortalError("navigation failed"), TypeError("bad detail json"), KeyError("x")])
+async def test_bad_detail_page_falls_back_to_posting_description(session, profile_row, error):
+    class BadDetail(FakeAdapter):
+        async def fetch_details(self, p):
+            if p.portal_job_id == "N1":
+                raise error
+            return await super().fetch_details(p)
+
+    postings = [posting("N1", description="Mail hr@acme.in"), posting("N2", title="Senior Data Scientist")]
+    stats = await run_scan(session, BadDetail(postings=postings), NOW, no_sleep, no_sleep)
+    assert stats["new"] == 2 and session.get(PortalState, "naukri").health == "ok"
+    job = session.scalar(select(Job).where(Job.portal_job_id == "N1"))
+    assert job.description == "Mail hr@acme.in" and job.emails == ["hr@acme.in"]
+
+
+def _add_profiles(session, n):
+    from jobapp.models import Profile
+
+    for i in range(n):
+        session.add(Profile(name=f"P{i}", keywords=["Data Scientist"], locations=["Pune"], work_modes=["hybrid"]))
+    session.commit()
+
+
+async def test_detail_fetches_capped_per_scan(session, profile_row):
+    fetched = []
+
+    class Counting(FakeAdapter):
+        async def fetch_details(self, p):
+            fetched.append(p.portal_job_id)
+            return await super().fetch_details(p)
+
+    postings = [posting(f"N{i}", company=f"Company {i}") for i in range(15)]
+    stats = await run_scan(session, Counting(postings=postings), NOW, no_sleep, no_sleep)
+    assert scanner.MAX_DETAILS_PER_SCAN == 12
+    assert fetched == [f"N{i}" for i in range(12)]
+    assert stats["new"] == 12 and stats["deferred"] == 3
+    assert session.scalar(select(func.count()).select_from(Application)) == 12
+    # the deferred ones were not stored, so the next scan finds and stores them
+    stats = await run_scan(session, Counting(postings=postings), NOW, no_sleep, no_sleep)
+    assert stats["new"] == 3 and stats["deferred"] == 0
+    assert session.scalar(select(func.count()).select_from(Application)) == 15
+
+
+async def test_gap_between_profile_searches_only(session):
+    _add_profiles(session, 3)
+    events = []
+
+    class Recording(FakeAdapter):
+        async def discover(self, profile):
+            events.append("search")
+            return []
+
+    async def gap():
+        events.append("gap")
+
+    await run_scan(session, Recording(), NOW, no_sleep, gap)
+    assert events == ["search", "gap", "search", "gap", "search"]
+
+
+async def test_scheduler_delays_use_rng_ranges(engine, monkeypatch):
+    slept = []
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    monkeypatch.setattr(scanner.asyncio, "sleep", fake_sleep)
+    sched = ScanScheduler(lambda: Session(engine), {"naukri": FakeAdapter()}, random.Random(3))
+    for _ in range(20):
+        await sched._profile_delay()
+    assert all(20 <= s <= 60 for s in slept) and len(set(slept)) > 1
+
+
+class HangingAdapter(FakeAdapter):
+    async def discover(self, profile):
+        await asyncio.Event().wait()
+
+
+class RecordingBrowser:
+    def __init__(self):
+        self.dropped = []
+
+    async def drop(self, portal):
+        self.dropped.append(portal)
+
+
+async def test_hung_scan_times_out_marks_error_drops_browser_and_reschedules(engine, monkeypatch):
+    with Session(engine) as s:
+        _add_profiles(s, 1)
+    monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
+    browser = RecordingBrowser()
+    sched = ScanScheduler(lambda: Session(engine), {"naukri": HangingAdapter()}, random.Random(1),
+                          browser=browser, scan_timeout=0.05)
+    await asyncio.wait_for(sched._run("naukri"), timeout=5)
+    with Session(engine) as s:
+        state = s.get(PortalState, "naukri")
+        assert state.health == "error" and "timed out" in state.last_error
+        assert NOW + timedelta(minutes=15) <= state.next_scan_at <= NOW + timedelta(minutes=25)
+    assert browser.dropped == ["naukri"]
+    assert "naukri" not in sched._running and sched.scan_now("naukri") is True
+
+
+def test_default_scan_timeout_is_25_minutes(engine):
+    assert ScanScheduler(lambda: Session(engine), {})._scan_timeout == 25 * 60
+
+
+def test_app_gives_scheduler_the_browser(settings_factory, engine, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import jobapp.main as main_mod
+    from jobapp.browser import BrowserManager
+
+    made = []
+
+    class FakeScheduler:
+        def __init__(self, session_factory, adapters, **kw):
+            made.append(kw)
+
+        def start(self):
+            pass
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(main_mod, "ScanScheduler", FakeScheduler)
+    with TestClient(main_mod.create_app(settings_factory(scheduler_enabled=True), engine=engine)):
+        pass
+    assert isinstance(made[0]["browser"], BrowserManager)
+
+
+async def test_hung_browser_drop_does_not_block_rescheduling(engine, monkeypatch):
+    with Session(engine) as s:
+        _add_profiles(s, 1)
+    monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
+    monkeypatch.setattr(scanner, "DROP_TIMEOUT_SECONDS", 0.05, raising=False)
+
+    class StuckBrowser:
+        async def drop(self, portal):
+            await asyncio.Event().wait()
+
+    sched = ScanScheduler(lambda: Session(engine), {"naukri": HangingAdapter()}, random.Random(1),
+                          browser=StuckBrowser(), scan_timeout=0.05)
+    await asyncio.wait_for(sched._run("naukri"), timeout=5)
+    assert _next_at(engine) is not None and "naukri" not in sched._running

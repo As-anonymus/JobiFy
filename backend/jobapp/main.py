@@ -28,7 +28,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if settings.scheduler_enabled:
-            app.state.scheduler = ScanScheduler(lambda: Session(engine), adapters)
+            app.state.scheduler = ScanScheduler(lambda: Session(engine), adapters, browser=browser)
             app.state.scheduler.start()
         try:
             yield

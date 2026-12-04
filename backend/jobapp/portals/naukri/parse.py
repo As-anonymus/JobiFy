@@ -14,8 +14,16 @@ def _placeholder(item: dict, kind: str) -> str:
     return ""
 
 
+def _text(value) -> str | None:
+    """Accept only str or int (not bool) for identifying fields."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return None
+    return str(value)
+
+
 def _parse_item(item: dict) -> JobPosting | None:
-    job_id, title, company, url = (item.get(k) for k in ("jobId", "title", "companyName", "jdURL"))
+    job_id, title, company = (_text(item.get(k)) for k in ("jobId", "title", "companyName"))
+    url = item.get("jdURL")
     if not (job_id and title and company and url):
         return None
     if not isinstance(url, str):
@@ -32,7 +40,7 @@ def _parse_item(item: dict) -> JobPosting | None:
     skills = tuple(s.strip() for s in (item.get("tagsAndSkills") or "").split(",") if s.strip())
     return JobPosting(
         portal="naukri",
-        portal_job_id=str(job_id),
+        portal_job_id=job_id,
         title=title,
         company=company,
         url=url,
@@ -51,7 +59,10 @@ def parse_search_response(data: dict) -> tuple[list[JobPosting], int]:
     postings: list[JobPosting] = []
     skipped = 0
     for item in data.get("jobDetails") or []:
-        posting = _parse_item(item) if isinstance(item, dict) else None
+        try:
+            posting = _parse_item(item) if isinstance(item, dict) else None
+        except Exception:  # one oddly shaped item must not abort the scan
+            posting = None
         if posting is None:
             skipped += 1
         else:
@@ -63,9 +74,11 @@ def parse_job_detail(data: dict) -> JobDetail:
     d = data.get("jobDetails")
     if not isinstance(d, dict):
         return JobDetail(description="")
-    raw = d.get("description") or ""
+    raw = d.get("description")
+    raw = raw if isinstance(raw, str) else ""
+    external = d.get("applyRedirectUrl")
     return JobDetail(
         description=strip_html(raw),
         emails=extract_emails(raw),
-        external_url=d.get("applyRedirectUrl") or None,
+        external_url=external if isinstance(external, str) and external else None,
     )

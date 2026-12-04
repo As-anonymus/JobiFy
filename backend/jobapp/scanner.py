@@ -10,16 +10,36 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .browser import BrowserManager
 from .ingest import select_new_matches, store_match
 from .models import AppSettings, PortalSettings, PortalState, Profile
 from .pacing import is_active, next_scan_delay, seconds_until_active
-from .portals.base import PortalAdapter, PortalError, PortalNeedsLogin
+from .portals.base import JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin
+from .portals.text import extract_emails
 from .timeutil import now_utc
 
 log = logging.getLogger(__name__)
 
 NEEDS_LOGIN_MESSAGE = "Naukri login expired — log in on the Mac"
 FIRST_SCAN_DELAY_SECONDS = 10
+# Detail pages are the bulk of a scan's traffic; cap them to keep the account's
+# footprint human-sized. Uncapped matches are not stored, so the next scan finds them.
+MAX_DETAILS_PER_SCAN = 12
+# A scan is normally a few minutes; past this, assume Chrome is hung.
+SCAN_TIMEOUT_SECONDS = 25 * 60
+DROP_TIMEOUT_SECONDS = 60
+
+
+async def _details(adapter: PortalAdapter, posting: JobPosting) -> JobDetail:
+    """Fetch the detail page; on anything but a login wall, use the posting's own text."""
+    try:
+        return await adapter.fetch_details(posting)
+    except PortalNeedsLogin:
+        raise
+    except Exception:
+        log.warning("detail fetch for %s %s failed; using search text", adapter.name,
+                    posting.portal_job_id, exc_info=True)
+        return JobDetail(description=posting.description, emails=extract_emails(posting.description))
 
 
 def _state(session: Session, portal: str) -> PortalState:
@@ -35,6 +55,7 @@ async def run_scan(
     adapter: PortalAdapter,
     now: datetime,
     detail_delay: Callable[[], Awaitable[None]],
+    profile_delay: Callable[[], Awaitable[None]],
 ) -> dict:
     state = _state(session, adapter.name)
     app_settings = session.get(AppSettings, 1)
@@ -52,12 +73,17 @@ async def run_scan(
 
     try:
         postings = []
-        for spec in specs:
+        for i, spec in enumerate(specs):
+            if i:
+                await profile_delay()
             postings.extend(await adapter.discover(spec))
         candidates, stats = select_new_matches(session, postings, specs, now)
+        stats["deferred"] = max(0, len(candidates) - MAX_DETAILS_PER_SCAN)
+        candidates = candidates[:MAX_DETAILS_PER_SCAN]
+        stats["new"] = len(candidates)
         for c in candidates:
             await detail_delay()
-            detail = await adapter.fetch_details(c.posting)
+            detail = await _details(adapter, c.posting)
             store_match(session, c, detail, now)
     except PortalNeedsLogin:
         session.rollback()
@@ -89,10 +115,14 @@ class ScanScheduler:
         session_factory: Callable[[], Session],
         adapters: dict[str, PortalAdapter],
         rng: random.Random | None = None,
+        browser: BrowserManager | None = None,
+        scan_timeout: float = SCAN_TIMEOUT_SECONDS,
     ) -> None:
         self._session_factory = session_factory
         self._adapters = adapters
         self._rng = rng or random.Random()
+        self._browser = browser
+        self._scan_timeout = scan_timeout
         self._scheduler = AsyncIOScheduler(
             job_defaults={"misfire_grace_time": None, "coalesce": True}
         )
@@ -123,6 +153,9 @@ class ScanScheduler:
     async def _detail_delay(self) -> None:
         await asyncio.sleep(self._rng.uniform(3, 8))
 
+    async def _profile_delay(self) -> None:
+        await asyncio.sleep(self._rng.uniform(20, 60))
+
     async def _run(self, portal: str) -> None:
         if portal in self._running:
             return
@@ -133,7 +166,14 @@ class ScanScheduler:
                 session = self._session_factory()
                 ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
                 if is_active(ps, now_utc()):
-                    await run_scan(session, self._adapters[portal], now_utc(), self._detail_delay)
+                    await asyncio.wait_for(
+                        run_scan(session, self._adapters[portal], now_utc(),
+                                 self._detail_delay, self._profile_delay),
+                        timeout=self._scan_timeout,
+                    )
+            except TimeoutError:
+                log.error("scan of %s timed out after %ss", portal, self._scan_timeout)
+                await self._recover_from_hang(session, portal)
             except Exception:
                 log.exception("scan of %s crashed", portal)
                 if session is not None:
@@ -147,6 +187,23 @@ class ScanScheduler:
             self._running.discard(portal)
             if session is not None:
                 session.close()
+
+    async def _recover_from_hang(self, session: Session | None, portal: str) -> None:
+        if session is not None:
+            try:
+                session.rollback()
+                state = _state(session, portal)
+                state.health = "error"
+                state.last_error = f"Scan timed out after {round(self._scan_timeout / 60)} min; restarting Chrome"
+                session.commit()
+            except Exception:
+                log.exception("recording the %s timeout failed", portal)
+                session.rollback()
+        if self._browser is not None:
+            try:
+                await asyncio.wait_for(self._browser.drop(portal), timeout=DROP_TIMEOUT_SECONDS)
+            except Exception:
+                log.exception("dropping the %s browser failed", portal)
 
     def _reschedule(self, session: Session | None, portal: str) -> None:
         if session is None:
