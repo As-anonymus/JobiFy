@@ -8,10 +8,10 @@ from jobapp.matching import ProfileSpec
 # wfhType ids verified against the live "clusters" (0 office, 3 hybrid, 2 remote).
 WORK_MODE_PARAM = "wfhType"
 WORK_MODE_IDS = {"office": "0", "remote": "2", "hybrid": "3"}
-# business_size ids verified against the live clusters. The URL param name is NOT verified: it
-# follows the cluster-id convention (wfhType is both), but was not exercised against the site.
+# The cluster key is "business_size" but the URL param is "qbusinessSize" (live check 2026-12-04:
+# qbusinessSize=62 returned the Startup count; business_size=62 was ignored). wfhType=2 also verified.
 # Postings carry no company type, so this only narrows the search server-side.
-COMPANY_TYPE_PARAM = "business_size"
+COMPANY_TYPE_PARAM = "qbusinessSize"
 COMPANY_TYPE_IDS: dict[str, str] = {
     "foreign mnc": "213",
     "corporate": "211",

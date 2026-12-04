@@ -21,6 +21,8 @@ async def _login_cookie(ctx) -> str | None:
 
 
 async def wait_for_login(ctx, poll: float = POLL_SECONDS, timeout: float = TIMEOUT_SECONDS) -> bool:
+    # nauk_at rotates roughly hourly, so a session that is still valid can read as a fresh login
+    # here. That is acceptable because the session works.
     """True once a login cookie appears that was not already there (or whose value changed)."""
     initial = await _login_cookie(ctx)
     waited = 0.0
