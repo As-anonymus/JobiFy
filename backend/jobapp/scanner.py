@@ -60,15 +60,18 @@ async def run_scan(
             detail = await adapter.fetch_details(c.posting)
             store_match(session, c, detail, now)
     except PortalNeedsLogin:
+        session.rollback()
         state.health, state.last_error = "needs_login", NEEDS_LOGIN_MESSAGE
         session.commit()
         return {"error": "needs_login"}
     except PortalError as e:
+        session.rollback()
         state.health, state.last_error = "error", str(e)
         session.commit()
         return {"error": str(e)}
     except Exception as e:  # keep the scheduler alive
         log.exception("scan of %s failed", adapter.name)
+        session.rollback()
         state.health, state.last_error = "error", str(e)
         session.commit()
         return {"error": str(e)}
@@ -90,7 +93,9 @@ class ScanScheduler:
         self._session_factory = session_factory
         self._adapters = adapters
         self._rng = rng or random.Random()
-        self._scheduler = AsyncIOScheduler()
+        self._scheduler = AsyncIOScheduler(
+            job_defaults={"misfire_grace_time": None, "coalesce": True}
+        )
         self._running: set[str] = set()
 
     def start(self) -> None:
@@ -122,22 +127,37 @@ class ScanScheduler:
         if portal in self._running:
             return
         self._running.add(portal)
+        session = None
         try:
-            with self._session_factory() as session:
-                try:
+            try:
+                session = self._session_factory()
+                ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
+                if is_active(ps, now_utc()):
                     await run_scan(session, self._adapters[portal], now_utc(), self._detail_delay)
-                except Exception:
-                    log.exception("scan of %s crashed", portal)
+            except Exception:
+                log.exception("scan of %s crashed", portal)
+                if session is not None:
                     session.rollback()
+            try:
                 self._reschedule(session, portal)
+            except Exception:
+                log.exception("rescheduling %s failed; using default delay", portal)
+                self._schedule(portal, now_utc() + timedelta(seconds=self._rng.uniform(15 * 60, 25 * 60)))
         finally:
             self._running.discard(portal)
+            if session is not None:
+                session.close()
 
-    def _reschedule(self, session: Session, portal: str) -> None:
+    def _reschedule(self, session: Session | None, portal: str) -> None:
+        if session is None:
+            raise RuntimeError("no database session")
         ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
         now = now_utc()
         if is_active(ps, now):
             delay = next_scan_delay(ps, self._rng)
+            if not is_active(ps, now + timedelta(seconds=delay)):
+                candidate = now + timedelta(seconds=delay)
+                delay += seconds_until_active(ps, candidate, self._rng)
         else:
             delay = seconds_until_active(ps, now, self._rng)
         next_at = now + timedelta(seconds=delay)

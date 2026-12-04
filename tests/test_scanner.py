@@ -1,12 +1,14 @@
+import asyncio
 import random
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from helpers import NOW, FakeAdapter, no_sleep, posting
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from jobapp import scanner
-from jobapp.models import AppSettings, Application, PortalState
+from jobapp.models import AppSettings, Application, PortalSettings, PortalState
 from jobapp.portals.base import PortalError, PortalNeedsLogin
 from jobapp.scanner import ScanScheduler, run_scan
 
@@ -82,3 +84,115 @@ async def test_scheduler_schedules_and_reschedules(engine, monkeypatch):
         assert sched._scheduler.get_job("naukri") is not None
     finally:
         sched.shutdown()
+
+
+def _sched(engine, monkeypatch, now=NOW, calls=None, adapter=None):
+    async def fake_run_scan(*a, **k):
+        if calls is not None:
+            calls.append(1)
+        return {}
+
+    monkeypatch.setattr(scanner, "run_scan", fake_run_scan)
+    monkeypatch.setattr(scanner, "now_utc", lambda: now)
+    return ScanScheduler(lambda: Session(engine), {"naukri": adapter or FakeAdapter()}, random.Random(1))
+
+
+def _next_at(engine):
+    with Session(engine) as s:
+        return s.get(PortalState, "naukri").next_scan_at
+
+
+async def test_past_due_job_still_fires(engine, monkeypatch):
+    sched = ScanScheduler(lambda: Session(engine), {"naukri": FakeAdapter()}, random.Random(1))
+    fired = []
+
+    async def fake_run(portal):
+        fired.append(portal)
+
+    monkeypatch.setattr(sched, "_run", fake_run)
+    sched._scheduler.start()
+    try:
+        sched._schedule("naukri", datetime.now(timezone.utc) - timedelta(hours=1))
+        await asyncio.sleep(0.3)
+        assert fired == ["naukri"]
+    finally:
+        sched.shutdown()
+
+
+async def test_store_error_recorded_and_earlier_match_kept(session, profile_row, monkeypatch):
+    real = scanner.store_match
+
+    def boom(session, c, detail, now):
+        if c.posting.portal_job_id == "N2":
+            raise IntegrityError("stmt", {}, Exception("dup"))
+        return real(session, c, detail, now)
+
+    monkeypatch.setattr(scanner, "store_match", boom)
+    await run_scan(session, FakeAdapter(postings=[posting("N1"), posting("N2", title="Senior Data Scientist")]),
+                   NOW, no_sleep)
+    state = session.get(PortalState, "naukri")
+    assert state.health == "error"
+    assert session.scalar(select(func.count()).select_from(Application)) == 1
+
+
+async def test_candidate_outside_hours_moves_to_next_morning(engine, monkeypatch):
+    now = datetime(2026, 12, 4, 15, 25, tzinfo=timezone.utc)  # 20:55 IST
+    sched = _sched(engine, monkeypatch, now=now)
+    with Session(engine) as s:
+        ps = s.get(PortalSettings, "naukri")
+        ps.scan_min_minutes = ps.scan_max_minutes = 15  # candidate 21:10 IST
+        s.commit()
+    await sched._run("naukri")
+    nxt = _next_at(engine)
+    assert datetime(2026, 12, 5, 3, 30, tzinfo=timezone.utc) <= nxt <= datetime(2026, 12, 5, 3, 35, tzinfo=timezone.utc)
+
+
+async def test_run_while_inactive_skips_scan_and_reschedules(engine, monkeypatch):
+    calls = []
+    now = datetime(2026, 12, 3, 21, 30, tzinfo=timezone.utc)  # 03:00 IST
+    sched = _sched(engine, monkeypatch, now=now, calls=calls)
+    await sched._run("naukri")
+    assert calls == []
+    nxt = _next_at(engine)  # 09:00-09:05 IST same day = 03:30-03:35 UTC
+    assert datetime(2026, 12, 4, 3, 30, tzinfo=timezone.utc) <= nxt <= datetime(2026, 12, 4, 3, 35, tzinfo=timezone.utc)
+
+
+async def test_scan_now_and_running_flag(engine, monkeypatch):
+    calls = []
+    sched = _sched(engine, monkeypatch, calls=calls)
+    sched._scheduler.start()
+    try:
+        assert sched.scan_now("naukri") is True
+        sched._running.add("naukri")
+        assert sched.scan_now("naukri") is False
+        await sched._run("naukri")  # overlapping run is a no-op
+        assert calls == []
+        sched._running.discard("naukri")
+        await sched._run("naukri")
+        assert calls == [1]
+        assert "naukri" not in sched._running
+    finally:
+        sched.shutdown()
+
+
+async def test_crash_in_run_scan_still_reschedules(engine, monkeypatch):
+    sched = _sched(engine, monkeypatch)
+
+    async def crash(*a, **k):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(scanner, "run_scan", crash)
+    await sched._run("naukri")
+    nxt = _next_at(engine)
+    assert NOW + timedelta(minutes=15) <= nxt <= NOW + timedelta(minutes=25)
+    assert "naukri" not in sched._running
+
+
+async def test_session_factory_failure_still_schedules_next_job(engine, monkeypatch):
+    sched = _sched(engine, monkeypatch)
+    sched._session_factory = lambda: (_ for _ in ()).throw(RuntimeError("db locked"))
+    added = []
+    monkeypatch.setattr(sched, "_schedule", lambda portal, at: added.append((portal, at)))
+    await sched._run("naukri")
+    assert len(added) == 1 and added[0][0] == "naukri"
+    assert NOW + timedelta(minutes=15) <= added[0][1] <= NOW + timedelta(minutes=25)
