@@ -165,7 +165,6 @@ async def test_scan_now_and_running_flag(engine, monkeypatch):
     try:
         assert sched.scan_now("naukri") == "started"
         sched._running.add("naukri")
-        assert sched.is_scanning("naukri")
         assert sched.scan_now("naukri") == "running"
         await sched._run("naukri")  # overlapping run is a no-op
         assert calls == []
@@ -209,7 +208,7 @@ async def test_scan_waits_for_portal_lock_and_kicks_apply_queue(engine, monkeypa
     monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
 
     async def fake_run_scan(*a, **k):
-        calls.append(1)
+        calls.append(sched.is_scanning("naukri"))
         return {}
 
     monkeypatch.setattr(scanner, "run_scan", fake_run_scan)
@@ -219,9 +218,24 @@ async def test_scan_waits_for_portal_lock_and_kicks_apply_queue(engine, monkeypa
     async with locks.get("naukri"):  # e.g. an apply is using the portal's browser
         task = asyncio.create_task(sched._run("naukri"))
         await asyncio.sleep(0.05)
-        assert calls == [] and sched.is_scanning("naukri")
+        assert calls == [] and not sched.is_scanning("naukri")  # waiting is not scanning
+        assert sched.scan_now("naukri") == "running"
     await task
-    assert calls == [1] and kicked == ["naukri"]
+    assert calls == [True] and kicked == ["naukri"] and not sched.is_scanning("naukri")
+
+
+async def test_stop_cancels_in_flight_scan(engine, monkeypatch):
+    with Session(engine) as s:
+        _add_profiles(s, 1)
+    monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
+    sched = ScanScheduler(lambda: Session(engine), {"naukri": HangingAdapter()}, random.Random(1))
+    sched._scheduler.start()
+    task = asyncio.create_task(sched._run("naukri"))
+    await asyncio.sleep(0.05)
+    assert sched.is_scanning("naukri")
+    await asyncio.wait_for(sched.stop(), timeout=5)
+    assert task.done() and not sched._scheduler.running
+    assert not sched.is_scanning("naukri") and "naukri" not in sched._running
 
 
 async def test_crash_in_run_scan_still_reschedules(engine, monkeypatch):
@@ -359,7 +373,7 @@ def test_app_gives_scheduler_the_browser(settings_factory, engine, monkeypatch):
         def start(self):
             pass
 
-        def shutdown(self):
+        async def stop(self):
             pass
 
     queues = []
@@ -382,6 +396,44 @@ def test_app_gives_scheduler_the_browser(settings_factory, engine, monkeypatch):
     assert made[0]["locks"] is queues[0]["locks"]
     assert queues[0]["browser"] is made[0]["browser"]
     assert queues[0]["screenshots_dir"] == settings.data_dir / "screenshots"
+
+
+def test_lifespan_stops_workers_before_closing_browser(settings_factory, engine, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import jobapp.main as main_mod
+    from jobapp.browser import BrowserManager
+
+    order = []
+
+    class Worker:
+        def __init__(self, *a, **kw):
+            pass
+
+        def start(self):
+            pass
+
+        def kick(self, portal):
+            pass
+
+    class BrokenScheduler(Worker):
+        async def stop(self):
+            order.append("scheduler")
+            raise RuntimeError("stop failed")
+
+    class Queue(Worker):
+        async def stop(self):
+            order.append("queue")
+
+    async def close(self):
+        order.append("browser")
+
+    monkeypatch.setattr(main_mod, "ScanScheduler", BrokenScheduler)
+    monkeypatch.setattr(main_mod, "ApplyQueue", Queue)
+    monkeypatch.setattr(BrowserManager, "close", close)
+    with TestClient(main_mod.create_app(settings_factory(scheduler_enabled=True), engine=engine)):
+        pass
+    assert order == ["scheduler", "queue", "browser"]
 
 
 async def test_hung_browser_drop_does_not_block_rescheduling(engine, monkeypatch):

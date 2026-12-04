@@ -44,12 +44,12 @@ class _Worker:
     def kick(self, portal):
         pass
 
-    def shutdown(self):
+    async def stop(self):
         pass
 
 
 def test_home_reports_scanning_queue_and_wait_reason(owner_client, session, make_application, time_machine):
-    from jobapp.models import ApplicationEvent, PortalState
+    from jobapp.models import Application, ApplicationEvent, PortalState
 
     now = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)  # 11:30 IST
     time_machine.move_to(now)
@@ -75,6 +75,11 @@ def test_home_reports_scanning_queue_and_wait_reason(owner_client, session, make
     time_machine.move_to(datetime(2026, 12, 4, 16, 0, tzinfo=timezone.utc))  # 21:30 IST
     p = owner_client.get("/api/home").json()["worker"]["portals"][0]
     assert p["queue_wait"] == "Outside active hours"
+
+    session.query(Application).filter(Application.status == "queued").update({"status": "skipped"})
+    session.commit()
+    p = owner_client.get("/api/home").json()["worker"]["portals"][0]
+    assert p["queued"] == 0 and p["queue_wait"] is None  # nothing is waiting
 
 
 def test_home_last_new_defaults_to_zero(owner_client):

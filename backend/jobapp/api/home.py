@@ -32,6 +32,7 @@ def home(request: Request, session: Session = Depends(get_session)):
     for name in (p for p in PORTALS if p in registered):
         state = session.get(PortalState, name)
         cfg = session.get(PortalSettings, name)
+        queued = ApplyQueue.queued_count(session, name)
         portals.append({
             "portal": name,
             "health": state.health if state else "ok",
@@ -43,8 +44,8 @@ def home(request: Request, session: Session = Depends(get_session)):
             "daily_apply_cap": cfg.daily_apply_cap if cfg else 25,
             "scanning": bool(scheduler and scheduler.is_scanning(name)),
             "applying": bool(queue and queue.is_applying(name)),
-            "queued": ApplyQueue.queued_count(session, name),
-            "queue_wait": ApplyQueue.wait_reason(session, name),
+            "queued": queued,
+            "queue_wait": ApplyQueue.wait_reason(session, name) if queued else None,
             "last_new": ((state.last_stats if state else None) or {}).get("new", 0),
         })
 

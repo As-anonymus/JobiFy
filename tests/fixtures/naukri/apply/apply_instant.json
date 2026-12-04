@@ -1,0 +1,71 @@
+{
+  "url": "https://www.naukri.com/cloudgateway-workflow/workflow-services/apply-workflow/v1/apply",
+  "status": 200,
+  "method": "POST",
+  "request_post_data": {
+    "strJobsarr": [
+      "041226011455"
+    ],
+    "logstr": "----F-0-1---",
+    "flowtype": "show",
+    "crossdomain": true,
+    "jquery": 1,
+    "rdxMsgId": "",
+    "chatBotSDK": true,
+    "mandatory_skills": [
+      "Data Science"
+    ],
+    "optional_skills": [
+      "Python",
+      "SQL",
+      "Tensorflow",
+      "Pytorch",
+      "Scikit-Learn",
+      "EDA",
+      "Statistics",
+      "Time Series",
+      "Forecasting",
+      "NLP",
+      "Computer Vision",
+      "Transformers",
+      "Predictive Modeling"
+    ],
+    "applyTypeId": "107",
+    "closebtn": "y",
+    "applySrc": "----F-0-1---",
+    "sid": "",
+    "mid": ""
+  },
+  "body": {
+    "statusCode": 0,
+    "jobs": [
+      {
+        "status": 200,
+        "message": "You have successfully applied to this job.",
+        "jobId": "041226011455",
+        "isCustom": false,
+        "companyName": "Nice Software Solutions",
+        "jobTitle": "Data Scientist"
+      }
+    ],
+    "quotaDetails": {
+      "dailyApplied": 1,
+      "monthlyApplied": 1,
+      "monthlyQuota": 2000,
+      "dailyQuota": 50
+    },
+    "skippableQuestions": [
+      "53957196",
+      "53957197",
+      "53957198"
+    ],
+    "applyRedirectUrl": "https://www.naukri.com/myapply/saveApply?strJobsarr=[041226011455]&applytype=single&resId=<ID>&ApplyMode=1&id=<ID>&src=h&logstr=----F-0-1--------F-0-1---&applySrc=----F-0-1---&multiApplyResp=%7B%22041226011455%22%3A200%7D&jobTitle=Data%20Scientist",
+    "ncFlow": false,
+    "flowType": "default",
+    "aurusFlow": false,
+    "applyStatus": {
+      "041226011455": 200
+    },
+    "pzero": false
+  }
+}

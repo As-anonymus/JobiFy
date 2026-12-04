@@ -1,0 +1,76 @@
+{
+  "url": "https://www.naukri.com/cloudgateway-chatbot/chatbot-services/botapi/v5/respond",
+  "status": 200,
+  "method": "POST",
+  "request_post_data": {
+    "input": {
+      "text": [
+        "<ANSWER>"
+      ],
+      "id": [
+        "-1"
+      ]
+    },
+    "appName": "021226023317_apply",
+    "domain": "Naukri",
+    "conversation": "021226023317_apply",
+    "channel": "web",
+    "status": "Fresh",
+    "utmSource": "",
+    "utmContent": "",
+    "deviceType": "WEB"
+  },
+  "body": {
+    "speechResponse": [
+      {
+        "response": "Thank you for your responses.",
+        "type": "text"
+      }
+    ],
+    "options": [],
+    "ubaEvent": null,
+    "isEditable": false,
+    "isLeafNode": true,
+    "actionType": [
+      {
+        "action": "CLOSE",
+        "time": "2000"
+      },
+      {
+        "action": "DISABLE_CHATBOX"
+      }
+    ],
+    "footer": [],
+    "progress": {
+      "percent1": 0,
+      "percent2": 0,
+      "percent3": 0,
+      "percent4": 0,
+      "percent": 0.0
+    },
+    "currentConversationName": "RecruiterQUP_educationDetails",
+    "currentNodeName": "Thank you",
+    "currentNode": 15,
+    "dataCommitted": true,
+    "controls": [],
+    "title": [
+      null
+    ],
+    "showProgressBar": false,
+    "collapseResponse": {
+      "speechResponse": [],
+      "options": []
+    },
+    "applyData": {
+      "021226023317": {
+        "answers": {
+          "53873439": "<ANSWER>",
+          "53873440": "<ANSWER>",
+          "53873441": "<ANSWER>"
+        }
+      }
+    },
+    "isApply": true,
+    "conversation_session_id": "<SESSION>"
+  }
+}

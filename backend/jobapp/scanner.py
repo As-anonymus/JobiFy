@@ -136,6 +136,8 @@ class ScanScheduler:
             job_defaults={"misfire_grace_time": None, "coalesce": True}
         )
         self._running: set[str] = set()
+        self._scanning: set[str] = set()
+        self._tasks: set[asyncio.Task] = set()
 
     def start(self) -> None:
         self._scheduler.start()
@@ -147,8 +149,17 @@ class ScanScheduler:
         if self._scheduler.running:
             self._scheduler.shutdown(wait=False)
 
+    async def stop(self) -> None:
+        """Stop scheduling and cancel any in-flight scan before the browser closes."""
+        self.shutdown()
+        tasks = [t for t in self._tasks if not t.done()]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     def is_scanning(self, portal: str) -> bool:
-        return portal in self._running
+        """True while a scan holds the portal (not while it waits for an apply to finish)."""
+        return portal in self._scanning
 
     def scan_now(self, portal: str) -> str:
         """Queue an immediate scan: "started", or why not ("running", "paused", "needs_login", "inactive")."""
@@ -182,11 +193,14 @@ class ScanScheduler:
         if portal in self._running:
             return
         self._running.add(portal)
+        task = asyncio.current_task()
+        self._tasks.add(task)
         session = None
         scanned = False
         try:
             # The apply queue drives the same browser; wait for it outside the scan timeout.
             async with self._locks.get(portal):
+                self._scanning.add(portal)
                 try:
                     session = self._session_factory()
                     ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
@@ -204,6 +218,8 @@ class ScanScheduler:
                     log.exception("scan of %s crashed", portal)
                     if session is not None:
                         session.rollback()
+                finally:
+                    self._scanning.discard(portal)
             if scanned and self._after_scan is not None:
                 try:
                     self._after_scan(portal)
@@ -216,6 +232,7 @@ class ScanScheduler:
                 self._schedule(portal, now_utc() + timedelta(seconds=self._rng.uniform(15 * 60, 25 * 60)))
         finally:
             self._running.discard(portal)
+            self._tasks.discard(task)
             if session is not None:
                 session.close()
 

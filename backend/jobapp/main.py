@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from jobapp.portals.naukri.adapter import NaukriAdapter
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
 
+log = logging.getLogger(__name__)
+
 
 def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     settings = settings or get_settings()
@@ -29,21 +32,25 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        if settings.scheduler_enabled:
-            locks = PortalLocks()
-            app.state.apply_queue = ApplyQueue(lambda: Session(engine), adapters, locks, browser=browser,
-                                               screenshots_dir=settings.data_dir / "screenshots")
-            app.state.scheduler = ScanScheduler(lambda: Session(engine), adapters, browser=browser,
-                                                locks=locks, after_scan=app.state.apply_queue.kick)
-            app.state.apply_queue.start()
-            app.state.scheduler.start()
         try:
+            if settings.scheduler_enabled:
+                locks = PortalLocks()
+                app.state.apply_queue = ApplyQueue(lambda: Session(engine), adapters, locks, browser=browser,
+                                                   screenshots_dir=settings.data_dir / "screenshots")
+                app.state.scheduler = ScanScheduler(lambda: Session(engine), adapters, browser=browser,
+                                                    locks=locks, after_scan=app.state.apply_queue.kick)
+                app.state.apply_queue.start()
+                app.state.scheduler.start()
             yield
         finally:
-            if app.state.scheduler is not None:
-                app.state.scheduler.shutdown()
-            if app.state.apply_queue is not None:
-                app.state.apply_queue.shutdown()
+            # Cancel in-flight scans and applies before Chrome goes away; each step on its own,
+            # so one failure does not skip the rest.
+            for worker in (app.state.scheduler, app.state.apply_queue):
+                if worker is not None:
+                    try:
+                        await worker.stop()
+                    except Exception:
+                        log.exception("stopping %s failed", type(worker).__name__)
             await browser.close()
 
     app = FastAPI(title="jobapp", lifespan=lifespan)

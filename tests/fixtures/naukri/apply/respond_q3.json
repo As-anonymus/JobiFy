@@ -1,0 +1,78 @@
+{
+  "url": "https://www.naukri.com/cloudgateway-chatbot/chatbot-services/botapi/v5/respond",
+  "status": 200,
+  "method": "POST",
+  "request_post_data": {
+    "input": {
+      "text": [
+        "<ANSWER>"
+      ],
+      "id": [
+        "-1"
+      ]
+    },
+    "appName": "021226023317_apply",
+    "domain": "Naukri",
+    "conversation": "021226023317_apply",
+    "channel": "web",
+    "status": "Fresh",
+    "utmSource": "",
+    "utmContent": "",
+    "deviceType": "WEB"
+  },
+  "body": {
+    "editResponse": "I made a mistake",
+    "editResponseType": "1",
+    "speechResponse": [
+      {
+        "response": "How many years of experience do you have in AWS ?",
+        "type": "text"
+      }
+    ],
+    "options": [],
+    "ubaEvent": null,
+    "input": {
+      "type": "text",
+      "name": "Text",
+      "placeholder": ""
+    },
+    "isEditable": true,
+    "isLeafNode": true,
+    "prefilled_value": [],
+    "prefilled": "",
+    "actionType": [],
+    "footer": [],
+    "progress": {
+      "percent1": 0,
+      "percent2": 0,
+      "percent3": 0,
+      "percent4": 0,
+      "percent": 0.0
+    },
+    "currentConversationName": "021226023317_apply",
+    "currentNodeName": "apply2",
+    "currentNode": 2,
+    "dataCommitted": false,
+    "controls": [],
+    "title": [
+      null
+    ],
+    "constraints": [
+      {
+        "name": "max_length",
+        "value": 100
+      }
+    ],
+    "showProgressBar": false,
+    "applyData": {
+      "021226023317": {
+        "answers": {
+          "53873439": "<ANSWER>",
+          "53873440": "<ANSWER>"
+        }
+      }
+    },
+    "isApply": true,
+    "conversation_session_id": "<SESSION>"
+  }
+}

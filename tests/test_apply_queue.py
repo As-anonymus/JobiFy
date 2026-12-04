@@ -315,6 +315,88 @@ async def test_unexpected_exception_fails_job(session, make_application, make_qu
     assert ev.detail == row.last_error
 
 
-def test_default_apply_timeout_is_5_minutes(engine, tmp_path):
-    q = ApplyQueue(lambda: Session(engine), {}, PortalLocks(), screenshots_dir=tmp_path)
-    assert q._apply_timeout == 5 * 60
+def test_default_apply_timeout_is_5_minutes():
+    assert apply_queue.APPLY_TIMEOUT_SECONDS == 5 * 60
+
+
+async def test_adapter_own_timeout_is_an_ordinary_error(session, make_application, make_queue):
+    app = make_application(status="queued")
+    browser = RecordingBrowser()
+    q = make_queue(FakeApplyAdapter([TimeoutError("page.goto: Timeout 30000ms exceeded")]), browser=browser)
+    await q._run("naukri")
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert row.status == "failed" and row.last_error == "Unexpected error: page.goto: Timeout 30000ms exceeded"
+    assert browser.dropped == []
+
+
+async def test_stop_during_apply_leaves_applying_and_start_requeues(session, make_application, make_queue):
+    app = make_application(status="queued")
+    q = make_queue(FakeApplyAdapter(gate=asyncio.Event()))  # blocks until stopped
+    q.start()
+    task = asyncio.create_task(q._run("naukri"))
+    await asyncio.sleep(0.05)
+    assert q.is_applying("naukri")
+    await asyncio.wait_for(q.stop(), timeout=5)
+    assert task.done() and not q.is_applying("naukri") and not q._scheduler.running
+    assert _status(session, app) == "applying"
+    assert _events(session, app.id, "failed") == []
+
+    fresh = make_queue()
+    fresh.start()
+    try:
+        assert _status(session, app) == "queued"
+        assert [e.source for e in _events(session, app.id, "requeued")] == ["system"]
+    finally:
+        await fresh.stop()
+
+
+async def test_start_requeues_before_starting_scheduler(make_queue):
+    q = make_queue()
+
+    def boom():
+        raise RuntimeError("database is locked")
+
+    q._requeue_stale = boom
+    with pytest.raises(RuntimeError):
+        q.start()
+    assert not q._scheduler.running
+
+
+async def test_record_failure_fails_job_and_keeps_gap(session, make_application, make_queue):
+    from sqlalchemy.exc import OperationalError
+
+    app = make_application(status="queued", score=90)
+    make_application(status="queued", score=10)
+    q = make_queue()
+
+    def broken_record(*a, **k):
+        raise OperationalError("UPDATE", {}, Exception("database is locked"))
+
+    q._record = broken_record
+    await q._run("naukri")
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert row.status == "failed"
+    assert row.last_error.startswith("Unexpected error: could not record result: ")
+    assert "database is locked" in row.last_error and "(outcome: applied)" in row.last_error
+    [ev] = _events(session, app.id, "failed")
+    assert ev.detail == row.last_error
+    nxt = session.get(PortalState, "naukri").next_apply_at
+    assert NOW + timedelta(seconds=45) <= nxt <= NOW + timedelta(seconds=180)
+    assert q.scheduled == [("naukri", nxt)]  # the other job is still queued
+
+
+async def test_bank_build_failure_fails_job(session, make_application, make_queue, monkeypatch):
+    app = make_application(status="queued")
+    adapter = FakeApplyAdapter()
+
+    def boom(entries):
+        raise ValueError("bad alias data")
+
+    monkeypatch.setattr(apply_queue, "AnswerBank", boom)
+    await make_queue(adapter)._run("naukri")
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert row.status == "failed" and row.last_error == "Unexpected error: bad alias data"
+    assert adapter.applied == [] and session.get(PortalState, "naukri").next_apply_at is not None

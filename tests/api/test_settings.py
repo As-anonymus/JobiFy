@@ -60,7 +60,7 @@ def test_scan_endpoint(owner_client):
             self.calls.append(portal)
             return self.reason
 
-        def shutdown(self):
+        async def stop(self):
             pass
 
     assert owner_client.post("/api/portals/linkedin/scan").status_code == 404
@@ -81,7 +81,7 @@ class _Queue:
     def kick(self, portal):
         self.kicks.append(portal)
 
-    def shutdown(self):
+    async def stop(self):
         pass
 
 

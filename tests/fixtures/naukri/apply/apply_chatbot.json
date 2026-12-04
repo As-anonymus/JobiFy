@@ -1,0 +1,164 @@
+{
+  "url": "https://www.naukri.com/cloudgateway-workflow/workflow-services/apply-workflow/v1/apply",
+  "status": 200,
+  "method": "POST",
+  "request_post_data": {
+    "strJobsarr": [
+      "021226023317"
+    ],
+    "logstr": "----F-0-1---",
+    "flowtype": "show",
+    "crossdomain": true,
+    "jquery": 1,
+    "rdxMsgId": "",
+    "chatBotSDK": true,
+    "mandatory_skills": [
+      "Machine Learning",
+      "Python",
+      "SQL",
+      "AWS"
+    ],
+    "optional_skills": [
+      "Artificial Intelligence",
+      "ML",
+      "Lambada",
+      "bedrock",
+      "Glue",
+      "Amazon Ec2",
+      "Data Science"
+    ],
+    "applyTypeId": "107",
+    "closebtn": "y",
+    "applySrc": "----F-0-1---",
+    "sid": "",
+    "mid": ""
+  },
+  "body": {
+    "statusCode": 0,
+    "jobs": [
+      {
+        "jobId": "021226023317",
+        "isCustom": false,
+        "questionnaire": [
+          {
+            "questionId": "53873439",
+            "questionName": "How many years of experience do you have in Python?",
+            "questionType": "Text Box",
+            "isMandatory": true,
+            "categoryType": null,
+            "category": "EXPERIENCE_IN_7681",
+            "prefillData": null,
+            "answerOption": {},
+            "fieldStoreType": null,
+            "profileFieldName": null,
+            "jobFieldKey": null,
+            "questionnaireId": 13346696,
+            "questionnaireType": "DEFAULT",
+            "subEntity": null,
+            "ddData": null,
+            "dynamicQuesMetaData": null,
+            "answerOptionsMetadata": {}
+          },
+          {
+            "questionId": "53873440",
+            "questionName": "How many years of experience do you have in SQL?",
+            "questionType": "Text Box",
+            "isMandatory": true,
+            "categoryType": null,
+            "category": "EXPERIENCE_IN_641",
+            "prefillData": null,
+            "answerOption": {},
+            "fieldStoreType": null,
+            "profileFieldName": null,
+            "jobFieldKey": null,
+            "questionnaireId": 13346696,
+            "questionnaireType": "DEFAULT",
+            "subEntity": null,
+            "ddData": null,
+            "dynamicQuesMetaData": null,
+            "answerOptionsMetadata": {}
+          },
+          {
+            "questionId": "53873441",
+            "questionName": "How many years of experience do you have in AWS ?",
+            "questionType": "Text Box",
+            "isMandatory": true,
+            "categoryType": null,
+            "category": "EXPERIENCE_IN_9125",
+            "prefillData": null,
+            "answerOption": {},
+            "fieldStoreType": null,
+            "profileFieldName": null,
+            "jobFieldKey": null,
+            "questionnaireId": 13346696,
+            "questionnaireType": "DEFAULT",
+            "subEntity": null,
+            "ddData": null,
+            "dynamicQuesMetaData": null,
+            "answerOptionsMetadata": {}
+          }
+        ],
+        "companyName": "Navlakha Management Services",
+        "jobTitle": "Data Scientist"
+      }
+    ],
+    "applyRedirectUrl": "https://www.naukri.com/myapply/saveApply?strJobsarr=[021226023317]&applytype=single&resId=<ID>&ApplyMode=1&id=<ID>&src=d3skt0p&logstr=----F-0-1--------F-0-1---&applySrc=----F-0-1---&multiApplyResp=%7B%7D&jobTitle=Data%20Scientist",
+    "ncFlow": false,
+    "flowType": "default",
+    "aurusFlow": false,
+    "pzero": false,
+    "chatbotResponse": {
+      "speechResponse": [
+        {
+          "response": " Hi <NAME>, thank you for showing interest. Kindly answer all the recruiter's questions to successfully apply for the job.",
+          "type": "text"
+        },
+        {
+          "response": "How many years of experience do you have in Python?",
+          "type": "text"
+        }
+      ],
+      "options": [],
+      "ubaEvent": null,
+      "input": {
+        "type": "text",
+        "name": "Text",
+        "placeholder": ""
+      },
+      "isLeafNode": false,
+      "prefilled_value": [],
+      "prefilled": "",
+      "actionType": [],
+      "footer": [],
+      "progress": {
+        "percent1": 0,
+        "percent2": 0,
+        "percent3": 0,
+        "percent4": 0,
+        "percent": 0.0
+      },
+      "currentConversationName": "021226023317_apply",
+      "currentNodeName": "apply0",
+      "currentNode": 0,
+      "dataCommitted": false,
+      "controls": [],
+      "title": [
+        null
+      ],
+      "constraints": [
+        {
+          "name": "max_length",
+          "value": 100
+        }
+      ],
+      "showProgressBar": false,
+      "applyData": {
+        "021226023317": {
+          "answers": {}
+        }
+      },
+      "isApply": true,
+      "conversation_session_id": "<SESSION>"
+    }
+  }
+}

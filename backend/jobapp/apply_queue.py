@@ -97,18 +97,30 @@ class ApplyQueue:
         )
         self._running: set[str] = set()
         self._applying: set[str] = set()
+        self._tasks: set[asyncio.Task] = set()
 
     # -- lifecycle -------------------------------------------------------------------------
 
     def start(self) -> None:
+        self._requeue_stale()  # first, so a failure here leaves no scheduler running
         self._scheduler.start()
-        self._requeue_stale()
         for portal in self._adapters:
             self.kick(portal)
 
     def shutdown(self) -> None:
         if self._scheduler.running:
             self._scheduler.shutdown(wait=False)
+
+    async def stop(self) -> None:
+        """Stop scheduling and cancel any in-flight run before the browser closes.
+
+        A cancelled apply leaves its job `applying`; the next start() requeues it.
+        """
+        self.shutdown()
+        tasks = [t for t in self._tasks if not t.done()]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def _requeue_stale(self) -> None:
         """Nothing is applying at startup, so an `applying` row was cut off by a restart."""
@@ -162,6 +174,8 @@ class ApplyQueue:
         if portal in self._running:
             return
         self._running.add(portal)
+        task = asyncio.current_task()
+        self._tasks.add(task)
         try:
             async with self._locks.get(portal):
                 with self._session_factory() as session:
@@ -173,6 +187,7 @@ class ApplyQueue:
             log.exception("apply run for %s crashed", portal)
         finally:
             self._running.discard(portal)
+            self._tasks.discard(task)
 
     async def _attempt(self, session: Session, portal: str) -> datetime | None:
         """Apply to at most one job. Returns when the queue should run next, or None."""
@@ -197,36 +212,69 @@ class ApplyQueue:
             .limit(1))
         if app is None:
             return None
+        app_id = app.id
         app.status, app.updated_at = "applying", now
         session.commit()  # committed before the apply is awaited, so nothing else can pick this job
 
-        job = app.job
-        bank = AnswerBank(session.scalars(select(AnswerEntry)).all())
+        # From here on every exit except cancellation (shutdown; start() requeues) leaves the job
+        # out of `applying`.
         self._applying.add(portal)
         try:
-            result = await self._apply(portal, job, bank)
+            result = await self._apply(session, portal, app_id)
         finally:
             self._applying.discard(portal)
 
-        self._record(session, portal, app, result)
-        state.next_apply_at = now_utc() + timedelta(
-            seconds=self._rng.uniform(ps.gap_min_seconds, ps.gap_max_seconds))
-        session.commit()
+        try:
+            self._record(session, portal, app, result)
+            state.next_apply_at = self._next_gap(ps)
+            session.commit()
+        except Exception as e:
+            log.exception("recording the result for application %s failed", app_id)
+            session.rollback()
+            return self._record_failure(portal, app_id, result, e)
         return state.next_apply_at if self.queued_count(session, portal) else None
 
-    async def _apply(self, portal: str, job: Job, bank: AnswerBank) -> ApplyResult | None:
+    def _next_gap(self, ps: PortalSettings) -> datetime:
+        return now_utc() + timedelta(seconds=self._rng.uniform(ps.gap_min_seconds, ps.gap_max_seconds))
+
+    def _record_failure(self, portal: str, app_id: int, result: ApplyResult | None,
+                        error: Exception) -> datetime | None:
+        """Fallback when recording failed: mark the job failed in a fresh session and keep the gap."""
+        outcome = "needs_login" if result is None else result.outcome
+        reason = f"Unexpected error: could not record result: {error} (outcome: {outcome})"
+        with self._session_factory() as session:
+            now = now_utc()
+            app = session.get(Application, app_id)
+            app.status, app.last_error, app.updated_at = "failed", reason, now
+            session.add(ApplicationEvent(application_id=app_id, kind="failed", source=portal, detail=reason, at=now))
+            state = _portal_state(session, portal)
+            state.next_apply_at = self._next_gap(_portal_settings(session, portal))
+            session.commit()
+            return state.next_apply_at if self.queued_count(session, portal) else None
+
+    async def _apply(self, session: Session, portal: str, app_id: int) -> ApplyResult | None:
         """The adapter's result; None when the portal hit a login wall."""
+        budget = asyncio.timeout(self._apply_timeout)
         try:
-            return await asyncio.wait_for(self._adapters[portal].apply(job, bank), timeout=self._apply_timeout)
+            job = session.get(Application, app_id).job
+            bank = AnswerBank(session.scalars(select(AnswerEntry)).all())
+            async with budget:
+                return await self._adapters[portal].apply(job, bank)
         except PortalNeedsLogin:
             return None
-        except TimeoutError:
-            log.error("apply to job %s on %s timed out after %ss", job.id, portal, self._apply_timeout)
+        except TimeoutError as e:
+            if not budget.expired():  # raised by the adapter itself, not our budget
+                return self._unexpected(portal, app_id, e)
+            log.error("apply to application %s on %s timed out after %ss", app_id, portal, self._apply_timeout)
             await self._drop_browser(portal)
             return ApplyResult("failed", reason=f"Unexpected error: apply timed out after {self._apply_timeout:g} s")
         except Exception as e:
-            log.exception("apply to job %s on %s crashed", job.id, portal)
-            return ApplyResult("failed", reason=f"Unexpected error: {str(e) or type(e).__name__}")
+            return self._unexpected(portal, app_id, e)
+
+    @staticmethod
+    def _unexpected(portal: str, app_id: int, e: Exception) -> ApplyResult:
+        log.error("apply to application %s on %s crashed", app_id, portal, exc_info=e)
+        return ApplyResult("failed", reason=f"Unexpected error: {str(e) or type(e).__name__}")
 
     def _record(self, session: Session, portal: str, app: Application, result: ApplyResult | None) -> None:
         now = now_utc()

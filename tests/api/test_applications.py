@@ -102,7 +102,7 @@ class FakeQueue:
     def kick(self, portal):
         self.kicked.append(portal)
 
-    def shutdown(self):
+    async def stop(self):
         pass
 
 
