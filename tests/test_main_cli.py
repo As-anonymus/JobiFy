@@ -47,6 +47,8 @@ def test_plist_template():
     env = plist["EnvironmentVariables"]
     for key in ("JOBAPP_OWNER_EMAIL", "JOBAPP_PUBLIC_BASE_URL", "JOBAPP_GOOGLE_CLIENT_ID", "PATH"):
         assert key in env
+    assert env["PYTHONUNBUFFERED"] == "1"  # logs reach the files promptly
+    assert plist["ThrottleInterval"] == 30  # no tight crash-restart loop
     assert plist["StandardOutPath"].endswith("data/logs/server.out.log")
     assert plist["StandardErrorPath"].endswith("data/logs/server.err.log")
 

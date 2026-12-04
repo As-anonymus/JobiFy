@@ -9,9 +9,13 @@ These steps run the app on your Mac and let you reach it from your iPhone throug
 - Install `uv` (Homebrew may not be writable on this Mac) and set up the project:
 
 ```
-pip install --user uv
+python3 -m pip install --user uv
 ~/Library/Python/3.13/bin/uv sync
 ```
+
+If `uv sync` fails with a certificate error, run `~/Library/Python/3.13/bin/uv sync --native-tls`. That makes uv use the Mac's keychain, the same way the app does (below).
+
+The app verifies every HTTPS connection (Google sign-in included) against the Mac's keychain, through the `truststore` package. This matters on a managed Mac whose network re-signs web traffic with a company certificate: Python's built-in certificate list does not include that certificate, but the keychain does. Never turn TLS checking off to get around certificate errors.
 
 ## 2. Node, for building the phone app
 
@@ -83,7 +87,17 @@ scripts/set-secret.sh session_secret
 
 For the first, paste the Google Client secret. For the second, paste the output of `openssl rand -hex 32` (run that in a separate Terminal tab and copy it).
 
-## 6. Install and start the background service
+## 6. Log in to Naukri
+
+Do this before starting the service. Naukri's Chrome profile can be open in only one Chrome at a time, so the login window cannot open while the service is running.
+
+```
+.venv/bin/python -m jobapp.portals.naukri.login
+```
+
+A Chrome window opens. Log in to Naukri yourself, including any OTP. The window closes when it sees you are logged in.
+
+## 7. Install and start the background service
 
 ```
 scripts/install-agent.sh you@gmail.com https://<mac>.<tailnet>.ts.net <google-client-id>
@@ -109,13 +123,14 @@ To stop it:
 launchctl unload ~/Library/LaunchAgents/com.jobapp.server.plist
 ```
 
-## 7. Log in to Naukri
+### Logging in to Naukri again later
 
-```
-.venv/bin/python -m jobapp.portals.naukri.login
-```
+The service keeps Naukri's Chrome profile open, so stop it while you log in:
 
-A Chrome window opens. Log in to Naukri yourself, including any OTP. The window closes when it sees you are logged in.
+1. Stop the service: `launchctl unload ~/Library/LaunchAgents/com.jobapp.server.plist`
+2. Log in: `.venv/bin/python -m jobapp.portals.naukri.login` (as in step 6).
+3. Start the service: `launchctl load ~/Library/LaunchAgents/com.jobapp.server.plist`
+4. On the phone, tap "I've logged in again" under More, then Connections.
 
 ## 8. iPhone
 
@@ -129,5 +144,6 @@ Open the ts URL in Safari and sign in with Google (use the same account as the o
 
 ## 10. Troubleshooting
 
-- **Naukri shows "Log in to Naukri on the Mac":** the Naukri session expired. Repeat step 7, then on the phone tap "I've logged in again" under More, then Connections.
-- **The app shows "Can't reach the Mac":** check that the service is running (`launchctl list | grep jobapp`, and the logs in step 6), that the Mac is awake, and that Tailscale is running on both the Mac and the iPhone.
+- **Naukri shows "Log in to Naukri on the Mac":** the Naukri session expired. Follow "Logging in to Naukri again later" in step 7: stop the service, log in, start the service, then tap "I've logged in again" on the phone. If the login window fails to open or closes at once, the service is probably still running; stop it first.
+- **Sign-in shows a certificate error (`CERTIFICATE_VERIFY_FAILED`):** the Mac's keychain does not trust the network's certificate. Re-run `~/Library/Python/3.13/bin/uv sync` so the `truststore` package is installed, and check the company certificate is in Keychain Access under System. Do not turn TLS checking off.
+- **The app shows "Can't reach the Mac":** check that the service is running (`launchctl list | grep jobapp`, and the logs in step 7), that the Mac is awake, and that Tailscale is running on both the Mac and the iPhone.

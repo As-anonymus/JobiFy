@@ -69,3 +69,37 @@ def test_login_redirects_to_google(client, monkeypatch):
 
 def test_owner_client_fixture(owner_client):
     assert owner_client.get("/api/me").json() == {"email": "owner@example.com"}
+
+
+def test_cancelled_google_sign_in_is_a_clear_400(client, monkeypatch):
+    from authlib.integrations.starlette_client import OAuthError
+
+    from jobapp import auth
+
+    async def cancelled(request, **kwargs):
+        raise OAuthError(error="access_denied", description="user cancelled")
+
+    monkeypatch.setattr(auth.oauth.google, "authorize_access_token", cancelled)
+    r = client.get("/auth/callback?error=access_denied", follow_redirects=False)
+    assert r.status_code == 400
+    assert "Sign-in did not complete" in r.text
+    assert client.get("/api/me").status_code == 401
+
+
+def test_every_api_route_requires_owner(client):
+    """Routers added later must stay owner-only; only /api/health is public."""
+    import re
+
+    from fastapi.routing import iter_route_contexts
+
+    checked = []
+    for route in iter_route_contexts(client.app.routes):
+        if not route.path.startswith("/api/") or route.path == "/api/health":
+            continue
+        path = re.sub(r"\{[^}]+\}", "1", route.path)
+        for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
+            r = client.request(method, path, json={})
+            assert r.status_code == 401, f"{method} {route.path} -> {r.status_code}"
+            checked.append((method, route.path))
+    assert ("GET", "/api/me") in checked and ("POST", "/api/portals/{portal}/scan") in checked
+    assert len(checked) >= 20

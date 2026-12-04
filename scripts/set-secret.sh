@@ -9,4 +9,17 @@ case "${1:-}" in
     ;;
 esac
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec "$DIR/../.venv/bin/python" -c "import keyring,getpass,sys; keyring.set_password('jobapp', sys.argv[1], getpass.getpass())" "$NAME"
+REPO="$(cd "$DIR/.." && pwd)"
+PY="$REPO/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+  echo "Missing $PY. Run '~/Library/Python/3.13/bin/uv sync' in $REPO first (see docs/setup.md step 1)." >&2
+  exit 1
+fi
+exec "$PY" -c '
+import getpass, sys
+import keyring
+value = getpass.getpass()
+if not value.strip():
+    sys.exit("Empty value; nothing saved.")
+keyring.set_password("jobapp", sys.argv[1], value)
+' "$NAME"

@@ -19,6 +19,8 @@
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
   <key>EnvironmentVariables</key>
   <dict>
     <key>JOBAPP_OWNER_EMAIL</key>
@@ -27,6 +29,8 @@
     <string>__PUBLIC_BASE_URL__</string>
     <key>JOBAPP_GOOGLE_CLIENT_ID</key>
     <string>__GOOGLE_CLIENT_ID__</string>
+    <key>PYTHONUNBUFFERED</key>
+    <string>1</string>
     <key>PATH</key>
     <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>

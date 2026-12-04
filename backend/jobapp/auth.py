@@ -1,4 +1,4 @@
-from authlib.integrations.starlette_client import OAuth
+from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
@@ -40,7 +40,10 @@ async def login(request: Request):
 @router.get("/auth/callback")
 async def callback(request: Request):
     settings: Settings = request.app.state.settings
-    token = await oauth.google.authorize_access_token(request)
+    try:
+        token = await oauth.google.authorize_access_token(request)
+    except OAuthError:  # e.g. the owner cancelled on Google, or a stale/mismatched state
+        return PlainTextResponse("Sign-in did not complete. Go back to the app and try again.", status_code=400)
     info = token.get("userinfo") or {}
     email = (info.get("email") or "").strip()
     if not info.get("email_verified") or email.lower() != settings.owner_email.strip().lower():
