@@ -1,9 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
-from .db import Base
+from .db import Base, UTCDateTime
 from .timeutil import now_utc
 
 APPLICATION_STATUSES = (
@@ -14,7 +14,7 @@ PORTALS = ("naukri", "workday")
 
 
 def _tstamp(**kw):
-    return mapped_column(DateTime(timezone=True), **kw)
+    return mapped_column(UTCDateTime(), **kw)
 
 
 class Profile(Base):

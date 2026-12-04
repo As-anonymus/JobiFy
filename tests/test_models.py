@@ -1,3 +1,5 @@
+from datetime import timezone
+
 import pytest
 import sqlalchemy.exc
 
@@ -22,9 +24,14 @@ def test_init_db_seeds_and_is_idempotent(engine):
     from jobapp import db
     from jobapp.models import PortalSettings
 
+    from jobapp.models import AppSettings, PortalState
+
+    db.init_db(engine)
     db.init_db(engine)
     with Session(engine) as s:
         assert s.query(PortalSettings).count() == 2
+        assert s.query(PortalState).count() == 2
+        assert s.query(AppSettings).count() == 1
 
 
 def test_job_unique_per_portal(session, make_job):
@@ -40,7 +47,20 @@ def test_profile_defaults(session):
     session.add(p)
     session.flush()
     assert (p.posted_within_days, p.min_score, p.auto_apply, p.portal_auto_apply) == (3, 40, False, {"workday": False})
-    assert p.block_words == [] and p.archived is False and p.created_at.tzinfo is not None
+    assert p.block_words == [] and p.archived is False
+    session.expire_all()
+    assert session.get(Profile, p.id).created_at.tzinfo == timezone.utc
+
+
+def test_naive_datetime_rejected(session):
+    from datetime import datetime
+
+    from jobapp.models import Profile
+
+    session.add(Profile(name="N", created_at=datetime(2026, 1, 1)))
+    with pytest.raises(sqlalchemy.exc.StatementError):
+        session.flush()
+    session.rollback()
 
 
 def test_application_events_ordered_and_job_link(session, make_job):
