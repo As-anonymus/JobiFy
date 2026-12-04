@@ -206,3 +206,36 @@ def test_screenshot_404_when_missing_and_served_when_present(owner_client, make_
     session.commit()
     r = owner_client.get(f"/api/applications/{a.id}/screenshot")
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == b"\x89PNG"
+
+
+def test_answers_to_the_fixture_skill_questions_are_separate_entries_in_one_commit(
+        owner_client, make_application, session):
+    import json
+
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session as OrmSession
+
+    from helpers import FIXTURES
+    from jobapp.answers import AnswerBank, Question
+    from jobapp.models import AnswerEntry
+
+    body = json.loads((FIXTURES / "naukri" / "apply" / "apply_chatbot.json").read_text())["body"]
+    texts = [item["questionName"] for item in body["jobs"][0]["questionnaire"]]
+    owner_client.app.state.apply_queue = FakeQueue()
+    a = _needs_answer(make_application, session, [{"text": t, "kind": "text", "options": []} for t in texts])
+    commits = []
+    listener = lambda s: commits.append(s)  # noqa: E731
+    event.listen(OrmSession, "after_commit", listener)
+    try:
+        r = owner_client.post(f"/api/applications/{a.id}/answers", json={"answers": [
+            {"question": t, "answer": v} for t, v in zip(texts, ["3", "2", "1"])]})
+    finally:
+        event.remove(OrmSession, "after_commit", listener)
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    assert len(commits) == 1
+    session.expire_all()
+    entries = session.query(AnswerEntry).filter(AnswerEntry.label.in_(texts)).all()
+    assert len(entries) == 3
+    bank = AnswerBank(session.query(AnswerEntry).all())
+    assert [bank.resolve(Question(t)).value for t in texts] == ["3", "2", "1"]
+    assert bank.resolve(Question("How many years of experience do you have in Kubernetes?")) is None

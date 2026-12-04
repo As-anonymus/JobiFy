@@ -72,9 +72,10 @@ def bank(*entries):
     return AnswerBank(list(entries))
 
 
-PY_E = entry(1, "Python experience", "5", ["python"], "number")
-SQL_E = entry(2, "SQL experience", "4", ["sql"], "number")
-AWS_E = entry(3, "AWS experience", "2", ["aws"], "number")
+# Keyed by the whole question, the way record_answer saves the owner's answers.
+PY_E = entry(1, "Python experience", "5", ["how many years of experience do you have in python"], "number")
+SQL_E = entry(2, "SQL experience", "4", ["how many years of experience do you have in sql"], "number")
+AWS_E = entry(3, "AWS experience", "2", ["how many years of experience do you have in aws"], "number")
 
 
 async def test_unknown_question_stops_before_answering():
@@ -125,7 +126,8 @@ async def test_choice_and_multi_values_passed_through():
 async def test_too_many_questions_fails():
     qs = [Question(f"Years of experience in python round {i}?") for i in range(4)]
     cb = FakeChatbot(qs)
-    r = await run_chatbot(cb, bank(PY_E), counting_delay()[0], max_questions=3)
+    b = bank(*(entry(i, q.text, "5", [q.text], "number") for i, q in enumerate(qs, 1)))
+    r = await run_chatbot(cb, b, counting_delay()[0], max_questions=3)
     assert r.outcome == "failed" and r.reason == "Too many questions"
     assert len(cb.answers) == 3
 

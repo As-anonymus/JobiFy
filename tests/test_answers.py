@@ -67,22 +67,20 @@ def test_multi_all_parts_or_none():
 
 
 def test_record_answer_fills_seeded_entry(session):
-    q = Question("Expected CTC (in lakhs)?", "number")
+    q = Question("What is your expected CTC?", "number")
     entry = record_answer(session, q, "30")
     assert entry.label == "Expected CTC" and entry.answer == "30"
-    # the question already contains the alias "expected ctc", so no new alias is added
-    assert "Expected CTC (in lakhs)?" not in entry.aliases
+    assert entry.aliases == ["expected ctc", "expected salary", "expected annual ctc"]
     entry2 = record_answer(session, Question("Expected remuneration"), "x")
     assert entry2.label == "Expected remuneration"
     assert session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Current CTC")).answer == ""
 
 
-def test_record_answer_creates_new_entry(session):
-    n = len(session.scalars(select(AnswerEntry)).all())
-    entry = record_answer(session, Question("Favourite colour?", "choice", ("Red", "Blue")), "Blue")
-    assert entry.kind == "choice" and entry.aliases == ["Favourite colour?"] and entry.label == "Favourite colour?"
-    assert len(session.scalars(select(AnswerEntry)).all()) == n + 1
-    assert record_answer(session, Question("Shoe size", "number"), "9").kind == "number"
+def test_record_answer_does_not_fill_seed_for_a_question_with_more_in_it(session):
+    # "lakhs" is not covered by the "expected ctc" alias, so the blank seed stays blank.
+    entry = record_answer(session, Question("Expected CTC (in lakhs)?", "number"), "30")
+    assert entry.label == "Expected CTC (in lakhs)?" and entry.aliases == ["expected ctc in lakhs"]
+    assert session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Expected CTC")).answer == ""
 
 
 def test_seed_once(session):
@@ -158,3 +156,110 @@ def test_blank_best_match_is_not_replaced_by_weaker_filled_entry():
         E("Current CTC", "10", ["ctc"], "number"),
     ])
     assert bank.resolve(Question("What is your expected CTC?")) is None
+
+
+# --- C1: skill questions never share or overwrite an entry -------------------------------------
+
+def _fixture_questions():
+    import json
+
+    from helpers import FIXTURES
+
+    body = json.loads((FIXTURES / "naukri" / "apply" / "apply_chatbot.json").read_text())["body"]
+    return [Question(item["questionName"]) for item in body["jobs"][0]["questionnaire"]]
+
+
+def test_seed_has_no_generic_experience_or_work_auth_alias(session):
+    exp = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Total experience (years)"))
+    assert "years of experience" not in exp.aliases
+    auth = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Authorised to work in India"))
+    assert auth.aliases and all("india" in a for a in auth.aliases)
+
+
+def test_skill_questions_each_get_their_own_entry(session):
+    qs = _fixture_questions()
+    assert len(qs) == 3
+    entries = [record_answer(session, q, v) for q, v in zip(qs, ["3", "2", "1"])]
+    session.commit()
+    assert len({e.id for e in entries}) == 3
+    assert [e.label for e in entries] == [q.text for q in qs]
+    bank = _seeded(session)
+    assert [bank.resolve(q).value for q in qs] == ["3", "2", "1"]
+    assert bank.resolve(Question("How many years of experience do you have in Kubernetes?")) is None
+    # the seeded total-experience entry was neither filled nor given a skill alias
+    total = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Total experience (years)"))
+    assert total.answer == "" and total.aliases == ["total experience", "total years of experience"]
+
+
+def test_alias_hit_never_overwrites_a_filled_entry(session):
+    auth = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Authorised to work in India"))
+    auth.answer = "Yes"
+    session.commit()
+    q = Question("Are you authorised to work in India?")
+    assert _seeded(session).match(q) is auth  # an alias hit on a filled entry...
+    new = record_answer(session, q, "No")  # ...still never overwrites it
+    session.commit()
+    assert new.id != auth.id and auth.answer == "Yes"
+    assert _seeded(session).resolve(q).value == "No"  # the longer, exact alias wins from now on
+
+
+def test_us_work_authorisation_is_not_the_india_entry(session):
+    auth = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Authorised to work in India"))
+    auth.answer = "Yes"
+    session.commit()
+    q = Question("Are you authorized to work in the US?")
+    assert _seeded(session).resolve(q) is None
+    new = record_answer(session, q, "No")
+    session.commit()
+    assert new.id != auth.id and auth.answer == "Yes"
+
+
+def test_generic_entry_never_answers_a_specific_skill():
+    bank = AnswerBank([E("Experience", "7", ["experience", "total experience"], "number", id=1)])
+    for text in ("Years of experience in Python", "years of experience in python?",
+                 "Do you have experience in Python?", "Total years of experience in Java?"):
+        assert bank.resolve(Question(text)) is None, text
+    assert bank.resolve(Question("Total experience?")).value == "7"
+    # fuzzy matching needs token agreement too, not just a high overall score
+    bank = AnswerBank([E("Years of experience in python", "3", [], "number", id=2)])
+    assert bank.resolve(Question("Years of experience in pythons")).value == "3"
+    assert bank.resolve(Question("Years of experience in kubernetes")) is None
+    assert bank.resolve(Question("Years of experience in python and spark")) is None
+
+
+def test_compound_and_qualified_questions_go_to_the_owner(session):
+    for e in session.scalars(select(AnswerEntry)):
+        e.answer = "5"
+    session.flush()
+    bank = _seeded(session)
+    for text in ("Current CTC and Expected CTC?", "Are you okay with notice period of 30 days?",
+                 "What is your total experience in months?"):
+        assert bank.resolve(Question(text)) is None, text
+    assert bank.resolve(Question("What is your current CTC?")).value == "5"
+    assert bank.resolve(Question("Are you willing to relocate?")).value == "5"
+
+
+def test_number_question_needs_a_numeric_answer():
+    bank = AnswerBank([E("Notice", "30 days", ["notice period"], "text", id=1)])
+    assert bank.resolve(Question("Notice period?")).value == "30 days"
+    assert bank.resolve(Question("Notice period?", "number")) is None
+    bank = AnswerBank([E("Notice", "30", ["notice period"], "text", id=1)])
+    assert bank.resolve(Question("Notice period?", "number")).value == "30"
+
+
+def test_seed_alias_fix_is_one_time_and_only_for_untouched_entries(engine):
+    from sqlalchemy.orm import Session
+
+    from jobapp.models import SEED_ALIAS_FIXES
+
+    old_exp, old_auth = SEED_ALIAS_FIXES[0][1], SEED_ALIAS_FIXES[1][1]
+    with Session(engine) as s:
+        exp = s.scalar(select(AnswerEntry).where(AnswerEntry.label == "Total experience (years)"))
+        auth = s.scalar(select(AnswerEntry).where(AnswerEntry.label == "Authorised to work in India"))
+        exp.aliases, auth.aliases, auth.answer = list(old_exp), list(old_auth), "Yes"  # a live, pre-fix DB
+        s.commit()
+        for _ in range(2):  # startup runs it every time; the second run changes nothing
+            ensure_defaults(s)
+            s.expire_all()
+            assert exp.aliases == SEED_ALIAS_FIXES[0][2]
+            assert auth.aliases == old_auth  # filled by the owner: left alone

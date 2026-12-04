@@ -198,7 +198,8 @@ def job(job_id):
 
 
 def number_entry(id, alias, answer):
-    return AnswerEntry(id=id, label=f"{alias} experience", answer=answer, aliases=[alias], kind="number")
+    return AnswerEntry(id=id, label=f"{alias} experience", answer=answer,
+                       aliases=[f"experience do you have in {alias}"], kind="number")
 
 
 def adapter(ctx):

@@ -189,13 +189,33 @@ ANSWER_SEED = (
     ("Notice period", ["notice period", "how soon can you join", "joining time"], "text", False),
     ("Current CTC", ["current ctc", "current salary", "present ctc", "current annual ctc"], "number", True),
     ("Expected CTC", ["expected ctc", "expected salary", "expected annual ctc"], "number", True),
-    ("Total experience (years)",
-     ["total experience", "total years of experience", "years of experience"], "number", False),
+    ("Total experience (years)", ["total experience", "total years of experience"], "number", False),
     ("Willing to relocate", ["relocate", "relocation"], "yes_no", False),
     ("Authorised to work in India",
-     ["authorized to work", "authorised to work", "work authorization"], "yes_no", False),
+     ["authorized to work in india", "authorised to work in india", "work authorization in india",
+      "work authorisation in india"], "yes_no", False),
     ("Current location", ["current location", "current city", "where are you located"], "text", False),
 )
+
+
+# One-time fixes to seeded aliases that matched questions they do not answer: (label, the aliases as
+# first seeded, the aliases now). Applied only while the entry is untouched (old aliases, blank answer).
+SEED_ALIAS_FIXES = (
+    ("Total experience (years)",
+     ["total experience", "total years of experience", "years of experience"],
+     ["total experience", "total years of experience"]),
+    ("Authorised to work in India",
+     ["authorized to work", "authorised to work", "work authorization"],
+     ["authorized to work in india", "authorised to work in india", "work authorization in india",
+      "work authorisation in india"]),
+)
+
+
+def _fix_seed_aliases(session: Session) -> None:
+    for label, old, new in SEED_ALIAS_FIXES:
+        for entry in session.scalars(select(AnswerEntry).where(AnswerEntry.label == label)):
+            if list(entry.aliases or []) == old and not (entry.answer or "").strip():
+                entry.aliases = list(new)
 
 
 def ensure_defaults(session: Session) -> None:
@@ -208,5 +228,6 @@ def ensure_defaults(session: Session) -> None:
         session.add(AppSettings(id=1))
     if session.scalar(select(AnswerEntry.id).limit(1)) is None:
         for label, aliases, kind, sensitive in ANSWER_SEED:
-            session.add(AnswerEntry(label=label, aliases=aliases, kind=kind, sensitive=sensitive))
+            session.add(AnswerEntry(label=label, aliases=list(aliases), kind=kind, sensitive=sensitive))
+    _fix_seed_aliases(session)
     session.commit()

@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass
 
 from rapidfuzz import fuzz, process
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .models import AnswerEntry
@@ -70,14 +71,47 @@ def _map_option(answer: str, options: tuple[str, ...]) -> str | None:
     return options[best[2]]
 
 
+# Words that never decide what a question is about: question phrasing, politeness, prepositions and
+# the unit the experience seed is kept in. Anything else in a question (a skill, a country, a unit
+# such as "months" or "lakhs") must be covered by the entry, or the entry does not answer it.
+_FILLER = frozenset("""
+a an the is are am was were be been you your yours do does did have has had what which how many much
+please kindly mention enter provide share specify state tell let know i me my
+in of to for on at as per with by from and or if any can could will would should
+willing open ready able comfortable okay ok
+years year yrs yr
+""".split())  # never "us": it is a country in "work in the US"
+TOKEN_MIN = 85  # per-token similarity in fuzzy matches (plurals, -ise/-ize)
+
+
+def content_tokens(text: str) -> frozenset[str]:
+    """The tokens of a (normalised) question that decide what it asks."""
+    return frozenset(t for t in norm(text).split() if t not in _FILLER)
+
+
+def _aligned(a: frozenset[str], b: frozenset[str]) -> bool:
+    """Every content token on each side has a near-identical token on the other side."""
+    def covered(xs, ys):
+        return all(any(x == y or fuzz.ratio(x, y) >= TOKEN_MIN for y in ys) for x in xs)
+    return bool(a) and bool(b) and covered(a, b) and covered(b, a)
+
+
 class AnswerBank:
     def __init__(self, entries: list[AnswerEntry]):
         self._entries = list(entries)
 
     def match_how(self, q: Question, include_blank: bool = False) -> tuple[AnswerEntry, str] | None:
-        """Best entry and how it matched ("alias" or "fuzzy"); None when absent or ambiguous."""
+        """Best entry and how it matched ("alias" or "fuzzy"); None when absent or ambiguous.
+
+        An alias counts only when it appears in the question AND covers every content token of the
+        question, so "years of experience in Python" is never answered by a generic "experience"
+        entry. A fuzzy match needs token-level agreement on top of the overall score, for the same
+        reason ("...in Kubernetes" is not "...in Python")."""
         text = norm(q.text)
         if not text:
+            return None
+        content = content_tokens(text)
+        if not content:
             return None
         padded = f" {text} "
         candidates = [e for e in self._entries if include_blank or e.answer.strip()]
@@ -85,7 +119,7 @@ class AnswerBank:
         for e in candidates:
             for alias in e.aliases or []:
                 n = norm(alias)
-                if len(n) >= ALIAS_MIN_LEN and f" {n} " in padded:
+                if len(n) >= ALIAS_MIN_LEN and f" {n} " in padded and content <= set(n.split()):
                     if e.id not in alias_best or len(n) > alias_best[e.id][1]:
                         alias_best[e.id] = (e, len(n))
         if alias_best:
@@ -98,7 +132,7 @@ class AnswerBank:
         for e in candidates:
             for name in [e.label, *(e.aliases or [])]:
                 n = norm(name)
-                if len(n) < ALIAS_MIN_LEN:
+                if len(n) < ALIAS_MIN_LEN or not _aligned(content, content_tokens(n)):
                     continue
                 score = fuzz.token_sort_ratio(text, n)
                 if score >= FUZZY_MIN and (e.id not in scores or score > scores[e.id][1]):
@@ -127,25 +161,29 @@ class AnswerBank:
         if q.kind == "choice" or e.kind == "choice":
             opt = _map_option(answer, q.options)
             return Resolved(e.id, opt) if opt else None
-        if e.kind == "number":
+        if q.kind == "number" or e.kind == "number":
             return Resolved(e.id, answer) if _is_number(answer) else None
         return Resolved(e.id, answer)
 
 
 def record_answer(session: Session, q: Question, answer: str) -> AnswerEntry:
-    entries = list(session.query(AnswerEntry))
+    """Save the owner's answer to `q` without committing (the caller commits once).
+
+    A filled entry is never overwritten. A blank entry is filled only when it matches the question
+    (an alias covering every content token of it, or a token-aligned fuzzy match), so a seeded entry
+    only takes an answer for the question it is about. Otherwise the answer becomes its own entry,
+    keyed by the whole question."""
+    entries = list(session.scalars(select(AnswerEntry)))
     hit = AnswerBank(entries).match_how(q, include_blank=True)
-    # A fuzzy-only match must not overwrite an answer the owner already gave.
-    if hit is not None and not (hit[1] == "fuzzy" and hit[0].answer.strip()):
+    if hit is not None and not hit[0].answer.strip():
         entry = hit[0]
         entry.answer = answer
-        padded = f" {norm(q.text)} "
-        known = any(f" {norm(a)} " in padded for a in entry.aliases or [] if norm(a))
-        if not known and q.text not in (entry.aliases or []):
-            entry.aliases = [*(entry.aliases or []), q.text]
+        key = norm(q.text)
+        if hit[1] == "fuzzy" and key not in [norm(a) for a in entry.aliases or []]:
+            entry.aliases = [*(entry.aliases or []), key]
     else:
         kind = "choice" if q.kind in ("choice", "multi") else "number" if q.kind == "number" else "text"
-        entry = AnswerEntry(label=q.text, answer=answer, aliases=[q.text], kind=kind)
+        entry = AnswerEntry(label=q.text, answer=answer, aliases=[norm(q.text)], kind=kind)
         session.add(entry)
-    session.commit()
+    session.flush()
     return entry
