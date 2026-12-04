@@ -1,0 +1,25 @@
+#!/bin/bash
+# Fill in the launchd template and write it to ~/Library/LaunchAgents. Does NOT load it.
+set -euo pipefail
+if [ "$#" -ne 3 ]; then
+  echo "Usage: $0 OWNER_EMAIL PUBLIC_BASE_URL GOOGLE_CLIENT_ID" >&2
+  exit 1
+fi
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(cd "$DIR/.." && pwd)"
+DEST="$HOME/Library/LaunchAgents/com.jobapp.server.plist"
+mkdir -p "$REPO/data/logs" "$HOME/Library/LaunchAgents"
+python3 - "$REPO/ops/com.jobapp.server.plist" "$DEST" "$REPO" "$1" "$2" "$3" <<'PY'
+import sys
+from xml.sax.saxutils import escape
+src, dest, repo, email, url, cid = sys.argv[1:]
+text = open(src).read()
+for key, val in {"__REPO__": repo, "__OWNER_EMAIL__": email,
+                 "__PUBLIC_BASE_URL__": url, "__GOOGLE_CLIENT_ID__": cid}.items():
+    text = text.replace(key, escape(val))
+open(dest, "w").write(text)
+PY
+plutil -lint "$DEST"
+echo "Wrote $DEST"
+echo "To start the service, run:"
+echo "  launchctl load $DEST"

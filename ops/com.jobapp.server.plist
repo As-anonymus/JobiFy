@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.jobapp.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string>
+    <string>-i</string>
+    <string>__REPO__/.venv/bin/python</string>
+    <string>-m</string>
+    <string>jobapp</string>
+    <string>serve</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__REPO__</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>JOBAPP_OWNER_EMAIL</key>
+    <string>__OWNER_EMAIL__</string>
+    <key>JOBAPP_PUBLIC_BASE_URL</key>
+    <string>__PUBLIC_BASE_URL__</string>
+    <key>JOBAPP_GOOGLE_CLIENT_ID</key>
+    <string>__GOOGLE_CLIENT_ID__</string>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__REPO__/data/logs/server.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__REPO__/data/logs/server.err.log</string>
+</dict>
+</plist>

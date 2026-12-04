@@ -1,0 +1,118 @@
+# Setting up the job app on your Mac
+
+These steps run the app on your Mac and let you reach it from your iPhone through Tailscale. Run all commands in Terminal, from the repo folder unless a step says otherwise.
+
+## 1. Prerequisites
+
+- Python 3.13 must be installed.
+- Google Chrome must be installed. The app drives your installed Chrome directly, so there is nothing to run for Playwright (do NOT run `playwright install`).
+- Install `uv` (Homebrew may not be writable on this Mac) and set up the project:
+
+```
+pip install --user uv
+~/Library/Python/3.13/bin/uv sync
+```
+
+## 2. Node, for building the phone app
+
+1. Download Node 22 LTS for macOS Apple Silicon (`darwin-arm64`, a `.tar.gz`) from https://nodejs.org/en/download.
+2. Check the download against the checksum on https://nodejs.org/dist/ (open the folder for your version and read `SHASUMS256.txt`):
+
+```
+shasum -a 256 ~/Downloads/node-v22.*-darwin-arm64.tar.gz
+```
+
+The two values must match exactly. If they do not, delete the file and download again.
+
+3. Extract it to `~/.local/node`:
+
+```
+mkdir -p ~/.local/node
+tar -xzf ~/Downloads/node-v22.*-darwin-arm64.tar.gz -C ~/.local/node --strip-components=1
+```
+
+4. Build the app:
+
+```
+cd frontend
+PATH="$HOME/.local/node/bin:$PATH" NODE_OPTIONS=--use-system-ca npm ci
+PATH="$HOME/.local/node/bin:$PATH" NODE_OPTIONS=--use-system-ca npm run build
+cd ..
+```
+
+`--use-system-ca` makes Node trust the certificates in the Mac's keychain. This is needed behind a corporate proxy, which re-signs web traffic. Never turn TLS checking off to get around errors.
+
+## 3. Tailscale
+
+1. On the Mac, install Tailscale from the Mac App Store or from https://tailscale.com/download. This may ask for an admin password. (`brew install --cask tailscale` works only if Homebrew is writable.)
+2. On the iPhone, install Tailscale from the App Store. Sign in to the same account on both devices.
+3. In the Tailscale admin console (https://login.tailscale.com/admin/dns), turn on MagicDNS and HTTPS certificates.
+4. On the Mac, run:
+
+```
+tailscale serve --bg 8000
+```
+
+5. Note the URL it prints, of the form `https://<mac>.<tailnet>.ts.net`. You will use it below as the "ts URL".
+
+## 4. Google Cloud (sign-in)
+
+1. At https://console.cloud.google.com, create a project.
+2. Open APIs & Services, then OAuth consent screen. Choose user type **External** and fill in the app name and your email.
+3. Set **Publishing status** to **In production**. Reason: while an app is in Testing mode, Google expires its sign-in tokens after 7 days, and you would be logged out every week. When you first sign in you will see an "unverified app" warning. That is expected for a personal app; choose Advanced, then continue. It appears once.
+4. Open Credentials, then Create credentials, then OAuth client ID. Type: **Web application**. Under Authorized redirect URIs add `<ts URL>/auth/callback`.
+5. Note the Client ID and Client secret.
+
+## 5. Secrets
+
+Each command asks for the value without showing it, and saves it in the Mac keychain.
+
+```
+scripts/set-secret.sh google_client_secret
+scripts/set-secret.sh session_secret
+```
+
+For the first, paste the Google Client secret. For the second, paste the output of `openssl rand -hex 32` (run that in a separate Terminal tab and copy it).
+
+## 6. Install and start the background service
+
+```
+scripts/install-agent.sh you@gmail.com https://<mac>.<tailnet>.ts.net <google-client-id>
+```
+
+The script writes `~/Library/LaunchAgents/com.jobapp.server.plist` and prints a `launchctl load ...` command. Run that command to start the service. It then starts at every login and restarts if it stops.
+
+Check the logs:
+
+```
+tail -f data/logs/server.out.log data/logs/server.err.log
+```
+
+To stop it:
+
+```
+launchctl unload ~/Library/LaunchAgents/com.jobapp.server.plist
+```
+
+## 7. Log in to Naukri
+
+```
+.venv/bin/python -m jobapp.portals.naukri.login
+```
+
+A Chrome window opens. Log in to Naukri yourself, including any OTP. The window closes when it sees you are logged in.
+
+## 8. iPhone
+
+Open the ts URL in Safari and sign in with Google (use the same account as the owner email). Then tap Share, then Add to Home Screen.
+
+## 9. Mac settings
+
+- System Settings, then Energy (or Battery, then Options): turn on "Prevent automatic sleeping when the display is off".
+- Keep the Mac plugged in.
+- Allow the Chrome windows the app opens to stay open; do not quit them.
+
+## 10. Troubleshooting
+
+- **Naukri shows "Log in to Naukri on the Mac":** the Naukri session expired. Repeat step 7, then on the phone tap "I've logged in again" under More, then Connections.
+- **The app shows "Can't reach the Mac":** check that the service is running (`launchctl list | grep jobapp`, and the logs in step 6), that the Mac is awake, and that Tailscale is running on both the Mac and the iPhone.
