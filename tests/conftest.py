@@ -103,3 +103,27 @@ def profile_row(session):
     session.add(p)
     session.commit()
     return p
+
+
+@pytest.fixture
+def make_application(session, make_job):
+    counter = iter(range(1, 10_000))
+
+    def make(status="matched", score=50, title="Data Scientist", company="Acme Health", events=(),
+             profile=None, posted_at=None, updated_at=None):
+        from jobapp.models import Application, ApplicationEvent
+        from jobapp.timeutil import now_utc
+
+        n = next(counter)
+        job = make_job(portal_job_id=f"APP{n}", title=title, company=company, posted_at=posted_at,
+                       dedupe_key=f"app|{n}")
+        app = Application(job_id=job.id, profile_id=profile.id if profile else None, score=score,
+                          matched_keywords=["python"], status=status, updated_at=updated_at or now_utc())
+        session.add(app)
+        session.flush()
+        for kind, at in events:
+            session.add(ApplicationEvent(application_id=app.id, kind=kind, source="naukri", at=at))
+        session.commit()
+        return app
+
+    return make

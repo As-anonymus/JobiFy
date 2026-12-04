@@ -108,6 +108,7 @@ class Application(Base):
     updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
 
     job: Mapped[Job] = relationship(back_populates="application")
+    profile: Mapped["Profile | None"] = relationship()
     events: Mapped[list["ApplicationEvent"]] = relationship(
         back_populates="application", order_by="ApplicationEvent.at"
     )

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
@@ -129,3 +130,93 @@ class AppSettingsOut(AppSettingsIn):
     model_config = ConfigDict(from_attributes=True)
 
     paused: bool
+
+
+class JobCard(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    portal: str
+    title: str
+    company: str
+    url: str
+    location_text: str
+    work_mode: str | None
+    job_type: str | None
+    salary_text: str
+    posted_at: datetime | None
+    emails: list[str]
+    external_url: str | None
+    external_kind: str | None
+
+
+class ApplicationCard(BaseModel):
+    id: int
+    status: str
+    score: int
+    matched_keywords: list[str]
+    profile_name: str | None
+    chips: list[str]
+    updated_at: datetime
+    job: JobCard
+
+
+class EventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: str
+    source: str
+    detail: str
+    at: datetime
+
+
+class ApplicationDetail(ApplicationCard):
+    events: list[EventOut]
+
+
+class ReviewOut(BaseModel):
+    ready: list[ApplicationCard]
+    needs_answer: list[ApplicationCard]
+
+
+class StatusIn(BaseModel):
+    status: Literal["interview", "rejected", "offer"]
+
+
+class TrackerCounts(BaseModel):
+    all: int
+    replied: int
+    interview: int
+    failed: int
+
+
+class TrackerOut(BaseModel):
+    items: list[ApplicationCard]
+    counts: TrackerCounts
+
+
+class TodayOut(BaseModel):
+    applied: int
+    mails_sent: int
+    needs_review: int
+    replies: int
+
+
+class PortalHealthOut(BaseModel):
+    portal: str
+    health: str
+    last_error: str
+    next_scan_at: datetime | None
+    last_scan_at: datetime | None
+    applied_today: int
+    daily_apply_cap: int
+
+
+class WorkerOut(BaseModel):
+    paused: bool
+    portals: list[PortalHealthOut]
+
+
+class HomeOut(BaseModel):
+    today: TodayOut
+    worker: WorkerOut
+    needs_you: list[ApplicationCard]
