@@ -151,9 +151,11 @@ def job_page(header: str, extra: str = "") -> str:
 class FakeNaukri:
     """Serves one job page and the recorded apply/respond JSON; aborts every other request."""
 
-    def __init__(self, job_id, header=None, apply_body=None, responds=(), extra="", redirect_to=None):
+    def __init__(self, job_id, header=None, apply_body=None, responds=(), extra="", redirect_to=None,
+                 first_page=None):
         self.job_id = job_id
         self.redirect_to = redirect_to
+        self.first_page = first_page or (client_redirect(redirect_to) if redirect_to else None)
         self.page_html = job_page(header or fixture("job_header_apply_button.html"), extra)
         self.apply_body = apply_body
         self.responds = list(responds)
@@ -166,8 +168,10 @@ class FakeNaukri:
 
     async def handle(self, route):
         url = route.request.url
-        if url == JOB_URL.format(self.job_id) and self.redirect_to:
-            await route.fulfill(content_type="text/html", body=client_redirect(self.redirect_to))
+        if url == JOB_URL.format(self.job_id) and self.first_page:
+            await route.fulfill(content_type="text/html", body=self.first_page)
+        elif S.JOB_DETAIL_ENDPOINT in url:
+            await route.fulfill(content_type="application/json", body="{}")
         elif url == JOB_URL.format(self.job_id) or url == self.redirect_to:
             await route.fulfill(content_type="text/html", body=self.page_html)
         elif S.APPLY_ENDPOINT in url and self.apply_body is not None:
@@ -350,6 +354,43 @@ async def test_page_redirected_to_another_job_fails_without_clicking(context):
     r = await adapter(context).apply(job(CHATBOT_JOB_ID), AnswerBank([]))
     assert r.outcome == "failed" and r.reason == "Page is not this job (redirected?)"
     assert site.apply_posts == 0 and r.screenshot
+
+
+async def test_own_detail_then_client_redirect_does_not_click(context):
+    # The page loads this job's detail JSON, then bounces client-side to another job whose page has
+    # a live Apply button. The identity check on the live URL right before the click must stop it.
+    other = JOB_URL.format(INSTANT_JOB_ID)
+    first = ("<html><body><script>"
+             f"fetch('/jobapi/v4/job/{CHATBOT_JOB_ID}?src=jd').then(() =>"
+             f" setTimeout(() => location.replace({json.dumps(other)}), 300));"
+             "</script></body></html>")
+    site = FakeNaukri(CHATBOT_JOB_ID, apply_body=fixture_body("apply_instant.json"), redirect_to=other,
+                      first_page=first)
+    await site.install(context)
+    r = await adapter(context).apply(job(CHATBOT_JOB_ID), AnswerBank([]))
+    assert r.outcome == "failed" and r.reason == "Page is not this job (redirected?)"
+    assert site.apply_posts == 0
+
+
+@pytest.mark.parametrize(("confirm_ids", "expected"), [
+    ("[041226011455]", "pending"),   # another job
+    ("[1021226023317]", "pending"),  # superstring of this id
+    ("[021226023317]", "applied"),   # this job
+])
+async def test_lost_apply_body_counts_only_this_jobs_confirmation(context, confirm_ids, expected):
+    # The apply_body-is-None fallback: only the confirmation page naming exactly this job counts.
+    url = f"https://www.naukri.com/myapply/saveApply?strJobsarr={confirm_ids}&applytype=single"
+    html = f"<html><body>{fixture('applied_confirmation_chatbot.html')}</body></html>"
+
+    async def handle(route):
+        await route.fulfill(content_type="text/html", body=html)
+
+    await context.route("**/*", handle)
+    page = await context.new_page()
+    await page.goto(url)
+    traffic = ApplyTraffic(CHATBOT_JOB_ID)
+    traffic.record("apply", 200, None)  # status seen, body lost to the navigation
+    assert await PlaywrightChatbotPage(page, traffic, confirm_timeout_ms=300).outcome() == expected
 
 
 async def test_text_turn_for_non_text_questionnaire_entry_is_not_typed(context):

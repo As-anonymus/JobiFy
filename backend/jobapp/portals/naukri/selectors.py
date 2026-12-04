@@ -71,6 +71,8 @@ DROPDOWN = "select"
 DROPDOWN_OPTION = "option"
 
 # --- Success (observed: applied_confirmation_*.html) ---
+# The confirmation page's path; its query carries strJobsarr=[<jobId>] (observed applyRedirectUrl).
+CONFIRMATION_PATH = "/myapply/saveApply"
 # The confirmation page's <title>; recorded for reference, the text marker below is what is checked.
 CONFIRMATION_TITLE = "Apply Confirmation"
 CONFIRMATION_TEXT = ".acp-header-container .applied-job-content .job-title-text"

@@ -34,18 +34,16 @@ BUTTON_SETTLE_MS = 1_500  # wait for the job-detail response (or this long) befo
 CLICK_TIMEOUT_MS = 5_000
 SCREENSHOT_TIMEOUT_MS = 10_000
 CLOSE_TIMEOUT_SECONDS = 10
+NOT_THIS_JOB = "Page is not this job (redirected?)"
 
 
 def _is_login_wall(status: int, final_url: str) -> bool:
     return "/nlogin" in final_url or "/login" in final_url or status in (401, 403)
 
 
-def _is_this_job(job_id: str, page_url: str, detail_urls: list[str]) -> bool:
-    """The page shows this job: its URL path carries the job id, or so does a job-detail response."""
-    own = re.compile(rf"(?<!\d){re.escape(job_id)}(?!\d)")
-    if own.search(urlparse(page_url).path):
-        return True
-    return any(own.search(urlparse(u).path.split(DETAIL_MARKER, 1)[-1]) for u in detail_urls if DETAIL_MARKER in u)
+def _is_this_job(job_id: str, page_url: str) -> bool:
+    """The live page is this job: real job URLs end their path with the job id."""
+    return re.search(rf"(?<!\d){re.escape(job_id)}(?!\d)", urlparse(page_url).path) is not None
 
 
 class NaukriAdapter:
@@ -161,8 +159,8 @@ class NaukriAdapter:
         await _wait_for(lambda: bool(traffic.detail_urls), BUTTON_SETTLE_MS)
         if _is_login_wall(200, page.url):  # a client-side bounce to the login page
             raise PortalNeedsLogin("Naukri login required")
-        if not _is_this_job(str(job.portal_job_id), page.url, traffic.detail_urls):
-            return ApplyResult("failed", reason="Page is not this job (redirected?)")
+        if not _is_this_job(str(job.portal_job_id), page.url):
+            return ApplyResult("failed", reason=NOT_THIS_JOB)
 
         state, text = await self._button_state(page)
         if state == "login":
@@ -177,6 +175,8 @@ class NaukriAdapter:
         if state == "other":
             return ApplyResult("failed", reason=f"Apply button says '{text}'")
 
+        if not _is_this_job(str(job.portal_job_id), page.url):  # re-checked on the live URL right before clicking
+            return ApplyResult("failed", reason=NOT_THIS_JOB)
         await page.locator(S.APPLY_BUTTON).first.click(timeout=CLICK_TIMEOUT_MS)
         if not await _wait_for(lambda: traffic.apply_status is not None, TIMEOUT_MS):
             if _is_login_wall(200, page.url):

@@ -1,11 +1,14 @@
 import json
 
+import pytest
+
 from jobapp.answers import AnswerBank, Question
 from jobapp.models import AnswerEntry
 from jobapp.portals.naukri.chatbot import (
     ApplyTraffic,
     ChatbotError,
     UnsupportedInput,
+    confirmation_names_job,
     question_from_turn,
     run_chatbot,
 )
@@ -236,6 +239,32 @@ def test_traffic_questionnaire_type():
     t.record("apply", 200, body("apply_chatbot.json"))
     assert t.questionnaire_type("How many years of experience do you have in SQL?") == "Text Box"
     assert t.questionnaire_type("Unlisted question?") is None
+
+
+def test_traffic_questionnaire_type_tolerates_slight_rewording():
+    b = body("apply_chatbot.json")
+    b["jobs"][0]["questionnaire"][1]["questionType"] = "Radio Button"  # SYNTHETIC: SQL entry
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, b)
+    assert t.questionnaire_type("How many years experience do you have in SQL ?") == "Radio Button"
+    assert t.questionnaire_type("How many years of experience do you have in AWS?") == "Text Box"
+
+
+SAVE = "https://www.naukri.com/myapply/saveApply"
+
+
+@pytest.mark.parametrize(("url", "expected"), [
+    (f"{SAVE}?strJobsarr=[021226023317]&applytype=single", True),
+    (f"{SAVE}?strJobsarr=%5B021226023317%5D", True),
+    (f'{SAVE}?strJobsarr=["021226023317","041226011455"]', True),
+    (f"{SAVE}?strJobsarr=[041226011455]", False),
+    (f"{SAVE}?strJobsarr=[1021226023317]", False),
+    (f"{SAVE}?strJobsarr=[02122602331]", False),
+    (f"{SAVE}?multiApplyResp=%7B%22021226023317%22%3A200%7D", False),
+    ("https://www.naukri.com/job-listings-x-021226023317?strJobsarr=[021226023317]", False),
+])
+def test_confirmation_names_job(url, expected):
+    assert confirmation_names_job(url, "021226023317") is expected
 
 
 def test_traffic_unanswered_questions():

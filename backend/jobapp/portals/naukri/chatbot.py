@@ -12,7 +12,7 @@ import random
 import re
 from dataclasses import dataclass, replace
 from typing import Awaitable, Callable, Literal, Protocol
-from urllib.parse import unquote
+from urllib.parse import parse_qs, urlparse
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
@@ -201,12 +201,11 @@ class ApplyTraffic:
                 and self.job_id in (last.get("applyData") or {}))
 
     def questionnaire_type(self, text: str) -> str | None:
-        """The raw `questionType` of this job's questionnaire entry with this text, if any."""
-        key = norm(text)
-        for item in self._job().get("questionnaire") or []:
-            if isinstance(item, dict) and norm(clean_text(item.get("questionName", ""))) == key:
-                return str(item.get("questionType") or "")
-        return None
+        """The raw `questionType` of this job's questionnaire entry for this question (best match,
+        token-sort >= FUZZY_MIN, so slightly different bot wording still finds it), if any."""
+        items = [i for i in self._job().get("questionnaire") or [] if isinstance(i, dict)]
+        i = _best_index(text, [clean_text(i.get("questionName", "")) for i in items])
+        return None if i is None else str(items[i].get("questionType") or "")
 
     def unanswered_questions(self) -> tuple[Question, ...]:
         items = self._job().get("questionnaire") or []
@@ -299,7 +298,7 @@ class PlaywrightChatbotPage:
             return False
         if self._traffic is None:
             return True
-        return re.search(rf"(?<!\d){re.escape(self._traffic.job_id)}(?!\d)", unquote(self._page.url)) is not None
+        return confirmation_names_job(self._page.url, self._traffic.job_id)
 
     def _replied(self, snap: _Snapshot) -> bool:
         """The bot has finished replying to our last answer (or we have not answered yet)."""
@@ -352,6 +351,7 @@ class PlaywrightChatbotPage:
             for i, label in enumerate(labels):
                 await self._click_option(q, str(label))
                 if i < len(labels) - 1:
+                    await asyncio.sleep(min(CHOICE_SETTLE_MS / 1000, self._turn_timeout))
                     after = await self._snapshot()
                     if after is None or after.users > snap.users:  # the first pick sent itself
                         raise UnsupportedInput(q.text)
@@ -432,16 +432,35 @@ class PlaywrightChatbotPage:
         return self._traffic.unanswered_questions() if self._traffic is not None else ()
 
 
-def _best_match(text: str, candidates: list[Question]) -> Question | None:
-    """The questionnaire entry this bot line asks, by token-sort similarity >= FUZZY_MIN (the answer
-    bank's scorer). Only the single best entry counts: sibling questions such as "...in SQL?" and
-    "...in AWS ?" score about 93 against each other, so similarity never removes other entries."""
+def _best_index(text: str, candidates: list[str]) -> int | None:
+    """Index of the questionnaire text this bot line asks, by token-sort similarity >= FUZZY_MIN (the
+    answer bank's scorer). Only the single best entry counts: sibling questions such as "...in SQL?"
+    and "...in AWS ?" score about 91 against each other, so similarity never removes other entries."""
     key = norm(text)
-    scored = [(fuzz.token_sort_ratio(key, norm(c.text)), i) for i, c in enumerate(candidates) if norm(c.text)]
+    scored = [(fuzz.token_sort_ratio(key, norm(c)), -i) for i, c in enumerate(candidates) if norm(c)]
     if not scored:
         return None
-    score, i = max(scored)
-    return candidates[i] if score >= FUZZY_MIN else None
+    score, neg_i = max(scored)
+    return -neg_i if score >= FUZZY_MIN else None
+
+
+def _best_match(text: str, candidates: list[Question]) -> Question | None:
+    i = _best_index(text, [c.text for c in candidates])
+    return None if i is None else candidates[i]
+
+
+def confirmation_names_job(url: str, job_id: str) -> bool:
+    """True only on the confirmation (saveApply) page whose strJobsarr lists exactly this job id.
+    strJobsarr is a bracket list, bare ([021226023317]) or JSON-quoted; ids are compared as strings
+    so leading zeros and superstrings never match."""
+    parsed = urlparse(url)
+    if not parsed.path.rstrip("/").lower().endswith(S.CONFIRMATION_PATH.lower()):
+        return False
+    for raw in parse_qs(parsed.query).get("strJobsarr", []):
+        ids = [p.strip().strip("\"'").strip() for p in raw.strip().strip("[]").split(",")]
+        if job_id in ids:
+            return True
+    return False
 
 
 async def _questions_for_owner(cb: ChatbotPage, bank: AnswerBank, q: Question) -> tuple[Question, ...]:
