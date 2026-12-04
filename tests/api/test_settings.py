@@ -99,3 +99,24 @@ def test_resume_and_login_ok_kick_apply_queue(owner_client):
 def test_settings_require_owner(client):
     assert client.get("/api/settings/app").status_code in (401, 403)
     assert client.post("/api/pause").status_code in (401, 403)
+
+
+def test_resume_and_login_ok_clear_a_stopped_portal_and_kick(owner_client, session):
+    owner_client.app.state.apply_queue = queue = _Queue()
+    for path in ("/api/resume", "/api/portals/naukri/login-ok"):
+        st = session.get(PortalState, "naukri")
+        st.health, st.last_error = "error", "Stopped after 3 failures in a row: Unexpected error: x"
+        session.commit()
+        assert owner_client.post(path).status_code == 204
+        session.refresh(st)
+        assert st.health == "ok" and st.last_error == ""
+    assert queue.kicks == ["naukri", "naukri"]
+
+
+def test_resume_leaves_needs_login(owner_client, session):
+    st = session.get(PortalState, "naukri")
+    st.health, st.last_error = "needs_login", "x"
+    session.commit()
+    owner_client.post("/api/resume")
+    session.refresh(st)
+    assert st.health == "needs_login"

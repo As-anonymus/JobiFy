@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { apiGet, apiSend } from "../api/client";
 import { nextScanLabel } from "../api/format";
+import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { JobCard } from "../components/JobCard";
 import { QuestionInput, hasValue, type AnswerValue } from "../components/QuestionInput";
@@ -10,7 +11,12 @@ import { useToast } from "../components/Toast";
 type Action = "skip" | "mark-applied" | "apply";
 type Answers = Record<string, AnswerValue>;
 
-function NeedsAnswer({ card, busy, onSubmit }: { card: ApplicationCard; busy: boolean; onSubmit: (a: Answers) => void }) {
+function NeedsAnswer({ card, busy, onSubmit, onAction }: {
+  card: ApplicationCard;
+  busy: boolean;
+  onSubmit: (a: Answers) => void;
+  onAction: (action: Action) => void;
+}) {
   const [answers, setAnswers] = useState<Answers>({});
   const complete = card.pending_questions.every((q) => hasValue(answers[q.text]));
   return (
@@ -20,6 +26,8 @@ function NeedsAnswer({ card, busy, onSubmit }: { card: ApplicationCard; busy: bo
       ))}
       <div className="muted sm" style={{ marginTop: 8 }}>Saved to your answer bank</div>
       <div className="btns">
+        <button type="button" className="btn" disabled={busy} onClick={() => onAction("skip")}>Skip</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Applied on Naukri</button>
         <button type="button" className="btn pri" disabled={!complete || busy} onClick={() => onSubmit(answers)}>Save &amp; Apply</button>
       </div>
     </>
@@ -51,12 +59,13 @@ export default function Review() {
       if (ctx?.previous) qc.setQueryData(["review"], ctx.previous);
       toast(e instanceof Error ? e.message : "Request failed");
     },
-    onSuccess: (_d, { action }) => {
+    onSuccess: async (card, { action }) => {
       if (action === "apply") {
-        toast("Queued — applying on the Mac");
         qc.invalidateQueries({ queryKey: ["review"] });
+        toast(queuedMessage(await freshHome(qc), card.job.portal));
+      } else {
+        qc.invalidateQueries({ queryKey: ["home"] });
       }
-      qc.invalidateQueries({ queryKey: ["home"] });
     },
   });
   const saveAnswers = useMutation({
@@ -64,10 +73,9 @@ export default function Review() {
       apiSend<ApplicationCard>("POST", `/api/applications/${id}/answers`, {
         answers: Object.entries(answers).map(([question, answer]) => ({ question, answer })),
       }),
-    onSuccess: () => {
-      toast("Queued — applying on the Mac");
+    onSuccess: async (card) => {
       qc.invalidateQueries({ queryKey: ["review"] });
-      qc.invalidateQueries({ queryKey: ["home"] });
+      toast(queuedMessage(await freshHome(qc), card.job.portal));
     },
     onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
   });
@@ -92,7 +100,12 @@ export default function Review() {
           card={c}
           actions={
             tab === "needs_answer" ? (
-              <NeedsAnswer card={c} busy={saveAnswers.isPending && saveAnswers.variables?.id === c.id} onSubmit={(answers) => saveAnswers.mutate({ id: c.id, answers })} />
+              <NeedsAnswer
+                card={c}
+                busy={saveAnswers.isPending && saveAnswers.variables?.id === c.id}
+                onSubmit={(answers) => saveAnswers.mutate({ id: c.id, answers })}
+                onAction={(action) => act.mutate({ id: c.id, action })}
+              />
             ) : (
               <div className="btns">
                 <button type="button" className="btn" onClick={() => act.mutate({ id: c.id, action: "skip" })}>Skip</button>

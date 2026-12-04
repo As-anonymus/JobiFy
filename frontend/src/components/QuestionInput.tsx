@@ -15,10 +15,12 @@ export function QuestionInput({
   onChange: (v: AnswerValue) => void;
 }) {
   const { kind, options, text } = question;
+  // A choice without options (the portal did not send them) is answered as text.
+  const pick = (kind === "choice" || kind === "multi") && options.length > 0;
   return (
     <div style={{ marginTop: 10 }}>
       <div className="sm"><b>{text}</b></div>
-      {kind === "choice" || kind === "multi" ? (
+      {pick ? (
         <div className="pills" role="group" aria-label={text}>
           {options.map((o) => {
             const chosen = kind === "multi" ? Array.isArray(value) && value.includes(o) : value === o;

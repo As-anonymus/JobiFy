@@ -141,3 +141,49 @@ describe("Review", () => {
     );
   });
 });
+
+describe("Review needs answer escape hatches", () => {
+  test.each([
+    ["Skip", "skip"],
+    ["Applied on Naukri", "mark-applied"],
+  ])("%s on a needs-answer card calls %s", async (label, action) => {
+    const calls = mockFetch({
+      ...base,
+      "/api/review": { ready: [], needs_answer: [CARD_NEEDS_ANSWER] },
+      [`POST /api/applications/3/${action}`]: { ...CARD_NEEDS_ANSWER, status: "skipped" },
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.click(screen.getByText(label));
+    await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/3/${action}`]));
+    await waitFor(() => expect(screen.queryByText("Notice period?")).toBeNull());
+  });
+
+  test("a choice question without options is answered as text", async () => {
+    const card = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Shift?", kind: "choice", options: [] }] };
+    const calls = mockFetch({
+      ...base,
+      "/api/review": { ready: [], needs_answer: [card] },
+      "POST /api/applications/3/answers": { ...card, status: "queued" },
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.type(screen.getByLabelText("Shift?"), "Day");
+    await userEvent.click(screen.getByText("Save & Apply"));
+    await waitFor(() =>
+      expect(calls).toContainEqual(["POST", "/api/applications/3/answers", { answers: [{ question: "Shift?", answer: "Day" }] }]),
+    );
+  });
+
+  test("apply toast says when the queue is holding", async () => {
+    mockFetch({
+      ...base,
+      "/api/home": { ...HOME_FIXTURE, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, queued: 1, queue_wait: "Outside active hours" }] } },
+      "/api/review": { ready: [CARD_92], needs_answer: [] },
+      "POST /api/applications/1/apply": { ...CARD_92, status: "queued" },
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Apply"));
+    expect(await screen.findByText("Queued — will apply in active hours")).toBeInTheDocument();
+  });
+});

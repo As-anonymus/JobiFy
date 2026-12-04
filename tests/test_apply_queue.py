@@ -400,3 +400,82 @@ async def test_bank_build_failure_fails_job(session, make_application, make_queu
     row = session.get(Application, app.id)
     assert row.status == "failed" and row.last_error == "Unexpected error: bad alias data"
     assert adapter.applied == [] and session.get(PortalState, "naukri").next_apply_at is not None
+
+
+# --- circuit breaker ---------------------------------------------------------------------------
+
+async def _run_n(session, q, n):
+    for _ in range(n):
+        session.get(PortalState, "naukri").next_apply_at = None
+        session.commit()
+        await q._run("naukri")
+
+
+async def test_three_portal_failures_in_a_row_stop_the_portal(session, make_application, make_queue):
+    apps = [make_application(status="queued", score=100 - i) for i in range(4)]
+    adapter = FakeApplyAdapter([RuntimeError("Chrome failed to launch"),
+                                ApplyResult("failed", reason="No apply response from Naukri"),
+                                ApplyResult("failed", reason="Could not open the job page: net::ERR")])
+    q = make_queue(adapter)
+    await _run_n(session, q, 2)
+    assert session.get(PortalState, "naukri").health == "ok"
+    await _run_n(session, q, 1)
+    session.expire_all()
+    state = session.get(PortalState, "naukri")
+    assert state.health == "error"
+    assert state.last_error == "Stopped after 3 failures in a row: Could not open the job page: net::ERR"
+    assert [_status(session, a) for a in apps] == ["failed", "failed", "failed", "queued"]
+    assert ApplyQueue.wait_reason(session, "naukri") == state.last_error
+    # held: the next run neither applies nor reschedules
+    q.scheduled.clear()
+    await _run_n(session, q, 1)
+    assert len(adapter.applied) == 3 and q.scheduled == [] and _status(session, apps[3]) == "queued"
+
+
+async def test_success_resets_and_job_specific_failures_do_not_count(session, make_application, make_queue):
+    for i in range(7):
+        make_application(status="queued", score=100 - i)
+    unexpected = ApplyResult("failed", reason="Unexpected error: boom")
+    adapter = FakeApplyAdapter([unexpected, unexpected, ApplyResult("applied"), unexpected, unexpected,
+                                ApplyResult("failed", reason="Apply button says 'Apply on company site'"),
+                                ApplyResult("failed", reason="Could not answer 'x' (unsupported input)")])
+    q = make_queue(adapter)
+    await _run_n(session, q, 7)
+    session.expire_all()
+    assert session.get(PortalState, "naukri").health == "ok" and len(adapter.applied) == 7
+
+
+def test_portal_failure_classification():
+    from jobapp.apply_queue import is_portal_failure
+
+    for reason in ("Unexpected error: x", "No apply response from Naukri", "Could not open the job page: y"):
+        assert is_portal_failure(reason)
+    for reason in ("Apply button says 'x'", "Redirects to company site", "Chatbot re-asked 'q' (answer rejected?)",
+                   "Could not answer 'q' (unsupported input)"):
+        assert not is_portal_failure(reason)
+
+
+async def test_scan_does_not_clear_a_stopped_portal(session, profile_row):
+    from helpers import FakeAdapter
+    from jobapp.portals.base import PortalError
+    from jobapp.scanner import run_scan
+
+    stopped = "Stopped after 3 failures in a row: Unexpected error: x"
+    state = session.get(PortalState, "naukri")
+
+    async def no_delay():
+        pass
+
+    for adapter in (FakeAdapter(), FakeAdapter(raises=PortalError("search returned HTTP 500"))):
+        state.health, state.last_error = "error", stopped
+        session.commit()
+        await run_scan(session, adapter, NOW, no_delay, no_delay)
+        session.expire_all()
+        assert adapter.calls == 1
+        assert (state.health, state.last_error) == ("error", stopped)
+    # an ordinary scan error is still cleared by the next good scan
+    state.health, state.last_error = "error", "search returned HTTP 500"
+    session.commit()
+    await run_scan(session, FakeAdapter(), NOW, no_delay, no_delay)
+    session.expire_all()
+    assert state.health == "ok"

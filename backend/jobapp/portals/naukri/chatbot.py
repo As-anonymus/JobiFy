@@ -81,6 +81,21 @@ def _options(raw: object) -> tuple[str, ...]:
     return tuple(label for label in (_option_label(o) for o in items) if label)
 
 
+def _loose_options(raw: object) -> tuple[str, ...]:
+    """Options from fields never observed with data (`ddData`, `answerOptionsMetadata`): a list, a
+    dict holding an options list, or a dict of plain labels. Anything else (metadata such as
+    {"maxLength": 100}) gives no options, so a text question never turns into a choice."""
+    if isinstance(raw, list):
+        return _options(raw)
+    if isinstance(raw, dict):
+        for k in ("options", "values", "data", "list", "items"):
+            if isinstance(raw.get(k), list):
+                return _options(raw[k])
+        if raw and all(isinstance(v, (str, dict)) for v in raw.values()):
+            return _options(raw)
+    return ()
+
+
 def _kind(type_key: str, options: tuple[str, ...]) -> str:
     if type_key in _MULTI_TYPES:
         return "multi"
@@ -110,7 +125,8 @@ def question_from_turn(turn: dict) -> Question | None:
 
 def question_from_item(item: dict) -> Question:
     """A `questionnaire[]` entry from the apply response."""
-    options = _options(item.get("answerOption"))
+    options = (_options(item.get("answerOption")) or _loose_options(item.get("ddData"))
+               or _loose_options(item.get("answerOptionsMetadata")))
     return Question(clean_text(item.get("questionName", "")), _kind(_key(item.get("questionType")), options), options)
 
 
@@ -500,7 +516,13 @@ async def run_chatbot(cb: ChatbotPage, bank: AnswerBank, delay: Delay, max_quest
                 raise UnsupportedInput(q.text)
             resolved = bank.resolve(q)
             if resolved is None:
-                return ApplyResult("needs_answer", questions=await _questions_for_owner(cb, bank, q))
+                questions = await _questions_for_owner(cb, bank, q)
+                # An answer the bot cannot take (a date picker, an upload) would only fail after the
+                # owner typed it, so fail now instead of asking.
+                for p in questions:
+                    if p.kind not in SUPPORTED_KINDS:
+                        raise UnsupportedInput(p.text)
+                return ApplyResult("needs_answer", questions=questions)
             await delay()
             await cb.answer(q, resolved.value)
             used.append(resolved.entry_id)

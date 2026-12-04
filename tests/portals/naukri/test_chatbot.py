@@ -277,3 +277,24 @@ def test_traffic_unanswered_questions():
     assert t.unanswered_questions() == (SQL, AWS)
     t.record("respond", 200, body("respond_q3.json"))
     assert t.unanswered_questions() == (AWS,)
+
+
+def test_questionnaire_options_fall_back_to_dddata_and_metadata():
+    from jobapp.portals.naukri.chatbot import question_from_item
+
+    base = {"questionName": "Notice period?", "questionType": "List Menu", "answerOption": {}}
+    q = question_from_item({**base, "ddData": [{"label": "15 days"}, {"label": "30 days"}]})
+    assert q.kind == "choice" and q.options == ("15 days", "30 days")
+    q = question_from_item({**base, "ddData": None, "answerOptionsMetadata": {"options": ["Yes", "No"]}})
+    assert q.options == ("Yes", "No")
+    # metadata that is not a list of options never turns a text question into a choice
+    q = question_from_item({"questionName": "Why us?", "questionType": "Text Box", "answerOption": {},
+                            "ddData": None, "answerOptionsMetadata": {"maxLength": 100}})
+    assert q.kind == "text" and q.options == ()
+
+
+async def test_unsupported_pending_question_fails_instead_of_asking_the_owner():
+    when = Question("When can you start?", "date")
+    cb = FakeChatbot([SQL], pending=(SQL, when))
+    r = await run_chatbot(cb, bank(), counting_delay()[0])
+    assert r.outcome == "failed" and r.reason == "Could not answer 'When can you start?' (unsupported input)"

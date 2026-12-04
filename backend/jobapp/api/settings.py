@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobapp.api.schemas import AppSettingsIn, AppSettingsOut, PortalSettingsIn, PortalSettingsOut
@@ -58,6 +59,10 @@ def pause(session: Session = Depends(get_session)):
 @router.post("/resume", status_code=204)
 def resume(request: Request, session: Session = Depends(get_session)):
     _app_settings(session).paused = False
+    # Resume also clears a stopped portal (the apply queue's circuit breaker, or a scan error);
+    # a login wall stays until the owner logs in.
+    for state in session.scalars(select(PortalState).where(PortalState.health == "error")):
+        state.health, state.last_error = "ok", ""
     session.commit()
     queue = request.app.state.apply_queue
     if queue is not None:

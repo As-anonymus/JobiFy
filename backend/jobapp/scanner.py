@@ -22,6 +22,18 @@ from .timeutil import now_utc
 log = logging.getLogger(__name__)
 
 NEEDS_LOGIN_MESSAGE = "Naukri login expired — log in on the Mac"
+# The apply queue's circuit breaker writes "Stopped after N failures in a row: ...". Only the owner
+# (Resume / "logged in") clears it; a scan, good or bad, leaves it in place.
+STOPPED_PREFIX = "Stopped after"
+
+
+def apply_stopped(state: PortalState) -> bool:
+    return state.health == "error" and (state.last_error or "").startswith(STOPPED_PREFIX)
+
+
+def _set_error(state: PortalState, message: str) -> None:
+    if not apply_stopped(state):
+        state.health, state.last_error = "error", message
 FIRST_SCAN_DELAY_SECONDS = 10
 # Detail pages are the bulk of a scan's traffic; cap them to keep the account's
 # footprint human-sized. Uncapped matches are not stored, so the next scan finds them.
@@ -96,19 +108,20 @@ async def run_scan(
         return {"error": "needs_login"}
     except PortalError as e:
         session.rollback()
-        state.health, state.last_error = "error", str(e)
+        _set_error(state, str(e))
         session.commit()
         return {"error": str(e)}
     except Exception as e:  # keep the scheduler alive
         log.exception("scan of %s failed", adapter.name)
         session.rollback()
-        state.health, state.last_error = "error", str(e)
+        _set_error(state, str(e))
         session.commit()
         return {"error": str(e)}
 
     state.last_scan_at = now
     state.last_stats = stats
-    state.health, state.last_error = "ok", ""
+    if not apply_stopped(state):
+        state.health, state.last_error = "ok", ""
     session.commit()
     return stats
 
@@ -241,8 +254,7 @@ class ScanScheduler:
             try:
                 session.rollback()
                 state = _state(session, portal)
-                state.health = "error"
-                state.last_error = f"Scan timed out after {round(self._scan_timeout / 60)} min; restarting Chrome"
+                _set_error(state, f"Scan timed out after {round(self._scan_timeout / 60)} min; restarting Chrome")
                 session.commit()
             except Exception:
                 log.exception("recording the %s timeout failed", portal)
