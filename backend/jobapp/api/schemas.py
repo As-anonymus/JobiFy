@@ -34,6 +34,7 @@ class ProfileIn(BaseModel):
     exp_max: int | None = None
     posted_within_days: Annotated[int, Field(ge=1, le=30)] = 3
     min_score: Annotated[int, Field(ge=0, le=100)] = 40
+    min_ctc_lpa: Annotated[int, Field(ge=0)] | None = None
     auto_apply: bool = False
     portal_auto_apply: dict[str, StrictBool | None] = Field(default_factory=lambda: {"workday": False})
     email_template: str = ""

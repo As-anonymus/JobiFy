@@ -60,3 +60,11 @@ def test_delete_archives_and_keeps_applications(owner_client, session, make_job)
 
 def test_requires_owner(client):
     assert client.get("/api/profiles").status_code == 401
+
+
+def test_min_ctc_round_trip_and_rejects_negative(owner_client):
+    r = owner_client.post("/api/profiles", json={**VALID, "min_ctc_lpa": 20})
+    assert r.status_code == 201 and r.json()["min_ctc_lpa"] == 20
+    pid = r.json()["id"]
+    assert owner_client.get(f"/api/profiles/{pid}").json()["min_ctc_lpa"] == 20
+    assert owner_client.post("/api/profiles", json={**VALID, "min_ctc_lpa": -1}).status_code == 422

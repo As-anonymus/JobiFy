@@ -38,7 +38,10 @@ def make_engine(url: str, **kwargs) -> Engine:
 def init_db(engine: Engine) -> None:
     from . import models  # noqa: F401  (register tables on Base.metadata)
 
+    from .migrate import ensure_columns
+
     Base.metadata.create_all(engine)
+    ensure_columns(engine)
     with Session(engine) as session:
         models.ensure_defaults(session)
 

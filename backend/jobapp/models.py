@@ -37,6 +37,7 @@ class Profile(Base):
     exp_max: Mapped[int | None] = mapped_column(default=None)
     posted_within_days: Mapped[int] = mapped_column(default=3)
     min_score: Mapped[int] = mapped_column(default=40)
+    min_ctc_lpa: Mapped[int | None] = mapped_column(default=None)
     auto_apply: Mapped[bool] = mapped_column(default=False)
     portal_auto_apply: Mapped[dict] = mapped_column(JSON, default=lambda: {"workday": False})
     email_template: Mapped[str] = mapped_column(default="")
@@ -60,6 +61,7 @@ class Profile(Base):
             exp_max=self.exp_max,
             posted_within_days=self.posted_within_days,
             min_score=self.min_score,
+            min_ctc_lpa=self.min_ctc_lpa,
         )
 
 
@@ -104,6 +106,10 @@ class Application(Base):
     score: Mapped[int] = mapped_column(default=0)
     matched_keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(default="matched")
+    pending_questions: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    priority: Mapped[bool] = mapped_column(default=False)
+    last_error: Mapped[str] = mapped_column(default="")
+    screenshot_path: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
     updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
 
@@ -148,6 +154,7 @@ class PortalState(Base):
     last_error: Mapped[str] = mapped_column(default="")
     last_scan_at: Mapped[datetime | None] = _tstamp(default=None)
     next_scan_at: Mapped[datetime | None] = _tstamp(default=None)
+    next_apply_at: Mapped[datetime | None] = _tstamp(default=None)
     last_stats: Mapped[dict] = mapped_column(JSON, default=dict)
 
 

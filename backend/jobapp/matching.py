@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from jobapp.portals.base import JobPosting
+from jobapp.salary import parse_ctc_lpa
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class ProfileSpec:
     exp_max: int | None = None
     posted_within_days: int = 3
     min_score: int = 40
+    min_ctc_lpa: int | None = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,10 @@ def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime) -> MatchR
         return None
     if not _experience_ok(posting, profile):
         return None
+    if profile.min_ctc_lpa is not None:
+        ctc = parse_ctc_lpa(posting.salary_text)
+        if ctc is not None and ctc[1] < profile.min_ctc_lpa:
+            return None
 
     haystack = "\n".join([posting.title, *posting.skills, posting.description])
     matched = tuple(k for k in profile.keywords if k.strip() and _has_word(haystack, k))
