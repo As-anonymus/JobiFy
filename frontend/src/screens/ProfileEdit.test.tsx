@@ -37,6 +37,21 @@ describe("ProfileEdit", () => {
     expect(body.portal_auto_apply).toEqual({ naukri: true });
   });
 
+  test("reopening a saved profile shows the saved values, not stale cache", async () => {
+    const saved = { id: 3, ...NEW_PROFILE, keywords: ["python", "newtag"] };
+    mockFetch({
+      ...base,
+      "/api/profiles/3": { id: 3, ...NEW_PROFILE },
+      "PUT /api/profiles/3": saved,
+      "/api/profiles": [{ id: 3, ...NEW_PROFILE }],
+    });
+    renderAt("/profiles/3");
+    await userEvent.type(await screen.findByLabelText("Keywords"), "newtag{enter}");
+    await userEvent.click(screen.getByText("Save"));
+    await userEvent.click(await screen.findByText("Backend"));
+    expect(await screen.findByLabelText("Remove newtag")).toBeInTheDocument();
+  });
+
   test("shows 422 list errors with field names", async () => {
     mockFetch({
       ...base,

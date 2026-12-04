@@ -72,8 +72,9 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
   const save = useMutation({
     mutationFn: () =>
       id ? apiSend<Profile>("PUT", `/api/profiles/${id}`, f) : apiSend<Profile>("POST", "/api/profiles", f),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["profiles"] });
+    onSuccess: (saved) => {
+      qc.setQueryData(["profiles", String(saved.id)], saved);
+      qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
       toast("Saved");
       nav("/profiles");
     },
@@ -82,7 +83,8 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
   const del = useMutation({
     mutationFn: () => apiSend<void>("DELETE", `/api/profiles/${id}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["profiles"] });
+      qc.removeQueries({ queryKey: ["profiles", id] });
+      qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
       nav("/profiles");
     },
     onError: (e) => {
