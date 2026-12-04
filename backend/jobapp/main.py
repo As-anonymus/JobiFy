@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
@@ -59,4 +62,24 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     def health() -> dict[str, bool]:
         return {"ok": True}
 
+    _mount_frontend(app, settings.frontend_dist)
     return app
+
+
+def _mount_frontend(app: FastAPI, dist: Path) -> None:
+    """Serve the built PWA: /assets, top-level dist files, and index.html for every other GET."""
+    index = dist / "index.html"
+    if not index.is_file():
+        return
+    dist = dist.resolve()
+    if (dist / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str) -> FileResponse:
+        if path == "api" or path.startswith(("api/", "auth/")) or path == "auth":
+            raise HTTPException(status_code=404)
+        candidate = (dist / path).resolve()
+        if path and candidate.parent == dist and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(index)

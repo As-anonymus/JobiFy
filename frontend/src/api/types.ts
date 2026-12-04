@@ -1,0 +1,116 @@
+// Mirrors backend/jobapp/api/schemas.py. Field names are identical.
+export type WorkMode = "remote" | "hybrid" | "office";
+export type JobType = "full_time" | "contract";
+
+export type ChipKind =
+  | "applied"
+  | "mail_sent"
+  | "viewed"
+  | "replied"
+  | "replied_probable"
+  | "interview"
+  | "rejected"
+  | "offer"
+  | "failed";
+
+export interface ProfileInput {
+  name: string;
+  keywords: string[];
+  block_words: string[];
+  locations: string[];
+  work_modes: WorkMode[];
+  job_types: JobType[];
+  company_types: string[];
+  skip_companies: string[];
+  exp_min: number | null;
+  exp_max: number | null;
+  posted_within_days: number;
+  min_score: number;
+  auto_apply: boolean;
+  portal_auto_apply: Record<string, boolean | null>;
+  email_template: string;
+}
+
+export interface Profile extends ProfileInput {
+  id: number;
+}
+
+export interface PortalSettings {
+  portal: string;
+  scan_min_minutes: number;
+  scan_max_minutes: number;
+  gap_min_seconds: number;
+  gap_max_seconds: number;
+  daily_apply_cap: number;
+  active_start: string;
+  active_end: string;
+}
+
+export interface AppSettings {
+  daily_mail_cap: number;
+  tailor_enabled: boolean;
+  paused: boolean;
+}
+
+export interface Job {
+  portal: string;
+  title: string;
+  company: string;
+  url: string;
+  location_text: string;
+  work_mode: string | null;
+  job_type: string | null;
+  salary_text: string;
+  posted_at: string | null;
+  emails: string[];
+  external_url: string | null;
+  external_kind: string | null;
+}
+
+export interface ApplicationCard {
+  id: number;
+  status: string;
+  score: number;
+  matched_keywords: string[];
+  profile_name: string | null;
+  chips: string[];
+  updated_at: string;
+  job: Job;
+}
+
+export interface ApplicationEvent {
+  kind: string;
+  source: string;
+  detail: string;
+  at: string;
+}
+
+export interface ApplicationDetail extends ApplicationCard {
+  events: ApplicationEvent[];
+}
+
+export interface Review {
+  ready: ApplicationCard[];
+  needs_answer: ApplicationCard[];
+}
+
+export interface Tracker {
+  items: ApplicationCard[];
+  counts: { all: number; replied: number; interview: number; failed: number };
+}
+
+export interface PortalHealth {
+  portal: string;
+  health: string;
+  last_error: string;
+  next_scan_at: string | null;
+  last_scan_at: string | null;
+  applied_today: number;
+  daily_apply_cap: number;
+}
+
+export interface Home {
+  today: { applied: number; mails_sent: number; needs_review: number; replies: number };
+  worker: { paused: boolean; portals: PortalHealth[] };
+  needs_you: ApplicationCard[];
+}

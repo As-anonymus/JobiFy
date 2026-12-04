@@ -1,0 +1,97 @@
+import type { AppSettings, ApplicationCard, ApplicationDetail, Home, PortalSettings, ProfileInput } from "../api/types";
+
+export const NAUKRI_PORTAL = {
+  portal: "naukri",
+  health: "ok",
+  last_error: "",
+  next_scan_at: "2026-12-04T10:00:00Z",
+  last_scan_at: "2026-12-04T09:40:00Z",
+  applied_today: 12,
+  daily_apply_cap: 25,
+};
+
+export const CARD_92: ApplicationCard = {
+  id: 1,
+  status: "ready",
+  score: 92,
+  matched_keywords: ["python", "fastapi"],
+  profile_name: "Backend",
+  chips: [],
+  updated_at: "2026-12-04T09:00:00Z",
+  job: {
+    portal: "naukri",
+    title: "Senior Python Engineer",
+    company: "Zeta",
+    url: "https://www.naukri.com/job-listings-1",
+    location_text: "Bengaluru",
+    work_mode: "hybrid",
+    job_type: "full_time",
+    salary_text: "₹30-40 LPA",
+    posted_at: "2026-12-03T09:00:00Z",
+    emails: [],
+    external_url: null,
+    external_kind: null,
+  },
+};
+
+export const CARD_60: ApplicationCard = {
+  ...CARD_92,
+  id: 2,
+  score: 60,
+  matched_keywords: ["python"],
+  job: {
+    ...CARD_92.job,
+    title: "Data Engineer",
+    company: "Kite Labs",
+    url: "https://www.naukri.com/job-listings-2",
+    external_url: "https://kite.example/careers/2",
+    external_kind: "other",
+  },
+};
+
+export const LIST: ApplicationCard[] = [CARD_92, CARD_60];
+
+export const DETAIL_APPLIED: ApplicationDetail = {
+  ...CARD_92,
+  id: 7,
+  status: "applied",
+  chips: ["applied"],
+  events: [{ kind: "applied", source: "naukri", detail: "Applied via Naukri", at: "2026-12-04T09:30:00Z" }],
+};
+
+export const HOME_FIXTURE: Home = {
+  today: { applied: 12, mails_sent: 5, needs_review: 3, replies: 2 },
+  worker: { paused: false, portals: [NAUKRI_PORTAL] },
+  needs_you: [CARD_92],
+};
+
+export const NEW_PROFILE: ProfileInput = {
+  name: "Backend",
+  keywords: ["python", "fastapi"],
+  block_words: [],
+  locations: ["Bengaluru"],
+  work_modes: ["hybrid"],
+  job_types: ["full_time"],
+  company_types: [],
+  skip_companies: [],
+  exp_min: null,
+  exp_max: null,
+  posted_within_days: 3,
+  min_score: 40,
+  auto_apply: false,
+  portal_auto_apply: { workday: false },
+  email_template: "",
+};
+
+export const PS_DEFAULT: PortalSettings = {
+  portal: "naukri",
+  scan_min_minutes: 15,
+  scan_max_minutes: 25,
+  gap_min_seconds: 45,
+  gap_max_seconds: 180,
+  daily_apply_cap: 25,
+  active_start: "09:00",
+  active_end: "21:00",
+};
+
+export const APP_DEFAULT: AppSettings = { daily_mail_cap: 15, tailor_enabled: false, paused: false };

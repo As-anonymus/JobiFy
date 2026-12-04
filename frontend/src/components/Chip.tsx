@@ -1,0 +1,19 @@
+import type { ChipKind } from "../api/types";
+
+const CHIPS: Record<ChipKind, { label: string; cls: string }> = {
+  applied: { label: "Applied", cls: "c-ok" },
+  mail_sent: { label: "Mail sent", cls: "c-acc" },
+  viewed: { label: "Viewed", cls: "" },
+  replied: { label: "Replied ✉", cls: "c-vio" },
+  replied_probable: { label: "Replied?", cls: "c-vio" },
+  interview: { label: "Interview", cls: "c-ok" },
+  rejected: { label: "Rejected", cls: "c-bad" },
+  offer: { label: "Offer", cls: "c-ok" },
+  failed: { label: "Failed", cls: "c-bad" },
+};
+
+export function Chip({ kind }: { kind: ChipKind }) {
+  const c = CHIPS[kind];
+  if (!c) return null;
+  return <span className={`chip ${c.cls}`.trim()}>{c.label}</span>;
+}
