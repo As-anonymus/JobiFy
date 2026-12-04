@@ -1,11 +1,17 @@
+import itertools
+
 from sqlalchemy import select
 
 from jobapp.answers import AnswerBank, Question, record_answer
 from jobapp.models import AnswerEntry, ensure_defaults
 
 
-def E(label, answer="x", aliases=(), kind="text", id=1):
-    return AnswerEntry(id=id, label=label, answer=answer, aliases=list(aliases), kind=kind)
+_ids = itertools.count(1)
+
+
+def E(label, answer="x", aliases=(), kind="text", id=None):
+    return AnswerEntry(id=id if id is not None else next(_ids), label=label, answer=answer,
+                       aliases=list(aliases), kind=kind)
 
 
 def test_alias_hit_longest_wins():
@@ -144,3 +150,11 @@ def test_record_answer_fuzzy_does_not_overwrite_filled(session):
     q = Question("Notice Periods")
     new = record_answer(session, q, "60 days")
     assert new.id != e.id and e.answer == "30 days"
+
+
+def test_blank_best_match_is_not_replaced_by_weaker_filled_entry():
+    bank = AnswerBank([
+        E("Expected CTC", "", ["expected ctc"], "number"),
+        E("Current CTC", "10", ["ctc"], "number"),
+    ])
+    assert bank.resolve(Question("What is your expected CTC?")) is None

@@ -114,8 +114,8 @@ class AnswerBank:
         return hit[0] if hit else None
 
     def resolve(self, q: Question) -> Resolved | None:
-        e = self.match(q)
-        if e is None:
+        e = self.match(q, include_blank=True)
+        if e is None or not e.answer.strip():
             return None
         answer = e.answer.strip()
         if q.kind == "multi":
