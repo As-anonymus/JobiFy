@@ -1,0 +1,97 @@
+from datetime import timedelta
+
+from jobapp.matching import evaluate
+from jobapp.models import Profile
+
+from helpers import NOW, posting, spec
+
+
+def test_good_match_scores():
+    r = evaluate(posting(), spec(), NOW)
+    assert r.score == 50 and r.matched_keywords == ("Data Scientist", "Machine Learning")
+
+
+def test_block_word_in_title_rejects():
+    assert evaluate(posting(title="Data Scientist - Sales Analytics"), spec(block_words=("Sales",)), NOW) is None
+
+
+def test_block_word_in_description_only_passes():
+    assert evaluate(posting(description="work with sales team"), spec(block_words=("Sales",)), NOW) is not None
+
+
+def test_skip_company():
+    assert evaluate(posting(company="Initech Global Health Ltd"), spec(skip_companies=("Initech Global",)), NOW) is None
+
+
+def test_skip_company_normalizes_punctuation():
+    assert evaluate(posting(company="Initech-Global, Health"), spec(skip_companies=("initech global",)), NOW) is None
+
+
+def test_too_old_rejected():
+    assert evaluate(posting(posted_at=NOW - timedelta(days=4)), spec(posted_within_days=3), NOW) is None
+
+
+def test_unknown_posted_at_passes():
+    assert evaluate(posting(posted_at=None), spec(), NOW) is not None
+
+
+def test_office_rejected_when_only_remote_hybrid():
+    assert evaluate(posting(work_mode="office"), spec(), NOW) is None
+
+
+def test_unknown_mode_passes():
+    assert evaluate(posting(work_mode=None), spec(), NOW) is not None
+
+
+def test_job_type_and_company_type_filters():
+    assert evaluate(posting(job_type="Contract"), spec(job_types=("full time",)), NOW) is None
+    assert evaluate(posting(job_type="Full Time"), spec(job_types=("full time",)), NOW) is not None
+    assert evaluate(posting(company_type="Startup"), spec(company_types=("Corporate",)), NOW) is None
+    assert evaluate(posting(company_type=None), spec(company_types=("Corporate",)), NOW) is not None
+
+
+def test_location_mismatch_rejected():
+    assert evaluate(posting(location_text="Chennai", work_mode=None), spec(), NOW) is None
+
+
+def test_empty_location_text_passes():
+    assert evaluate(posting(location_text="", work_mode=None), spec(), NOW) is not None
+
+
+def test_remote_posting_passes_when_remote_listed():
+    assert evaluate(posting(location_text="Remote", work_mode="remote"), spec(), NOW) is not None
+
+
+def test_remote_posting_elsewhere_rejected_when_remote_not_listed():
+    assert evaluate(posting(location_text="Chennai", work_mode="remote"), spec(locations=("Pune",)), NOW) is None
+
+
+def test_experience_no_overlap_rejected():
+    assert evaluate(posting(exp_min=8, exp_max=12), spec(exp_min=2, exp_max=5), NOW) is None
+
+
+def test_experience_overlap_passes():
+    assert evaluate(posting(exp_min=4, exp_max=8), spec(exp_min=2, exp_max=5), NOW) is not None
+
+
+def test_below_min_score_rejected():
+    assert evaluate(posting(title="Analyst", skills=(), description=""), spec(), NOW) is None
+
+
+def test_whole_word_only():
+    assert evaluate(posting(title="Data Scientist", skills=(), description="ALLM tools"), spec(keywords=("LLM",), min_score=1), NOW) is None
+
+
+def test_keyword_with_symbols_and_case():
+    r = evaluate(posting(title="C++ developer", skills=(), description=""), spec(keywords=("c++",), min_score=1), NOW)
+    assert r.matched_keywords == ("c++",)
+
+
+def test_profile_to_spec(session):
+    p = Profile(name="DS", keywords=["a", "b"], locations=["Pune"], exp_min=2, min_score=50)
+    session.add(p)
+    session.commit()
+    s = p.to_spec()
+    assert s.id == p.id and s.name == "DS"
+    assert s.keywords == ("a", "b") and s.locations == ("Pune",) and s.block_words == ()
+    assert s.exp_min == 2 and s.posted_within_days == 3 and s.min_score == 50

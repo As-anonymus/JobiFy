@@ -1,10 +1,14 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import JSON, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from .db import Base, UTCDateTime
 from .timeutil import now_utc
+
+if TYPE_CHECKING:
+    from .matching import ProfileSpec
 
 APPLICATION_STATUSES = (
     "matched", "needs_answer", "queued", "applying", "applied",
@@ -38,6 +42,25 @@ class Profile(Base):
     email_template: Mapped[str] = mapped_column(default="")
     archived: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+    def to_spec(self) -> "ProfileSpec":
+        from .matching import ProfileSpec
+
+        return ProfileSpec(
+            id=self.id,
+            name=self.name,
+            keywords=tuple(self.keywords or ()),
+            block_words=tuple(self.block_words or ()),
+            locations=tuple(self.locations or ()),
+            work_modes=tuple(self.work_modes or ()),
+            job_types=tuple(self.job_types or ()),
+            company_types=tuple(self.company_types or ()),
+            skip_companies=tuple(self.skip_companies or ()),
+            exp_min=self.exp_min,
+            exp_max=self.exp_max,
+            posted_within_days=self.posted_within_days,
+            min_score=self.min_score,
+        )
 
 
 class Job(Base):

@@ -1,8 +1,47 @@
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from jobapp.matching import ProfileSpec
+from jobapp.portals.base import JobPosting
+
 FIXTURES = Path(__file__).parent / "fixtures"
+
+NOW = datetime(2026, 12, 4, 6, 0, tzinfo=timezone.utc)
 
 
 def load(name: str) -> dict:
     return json.loads((FIXTURES / "naukri" / name).read_text())
+
+
+def posting(id: str = "N0", **overrides) -> JobPosting:
+    values = dict(
+        portal="naukri",
+        portal_job_id=id,
+        title="Data Scientist",
+        company="Acme Health",
+        url=f"https://www.naukri.com/job/{id}",
+        location_text="Hybrid - Pune",
+        work_mode="hybrid",
+        job_type=None,
+        company_type=None,
+        exp_min=3,
+        exp_max=5,
+        skills=("Python", "Machine Learning"),
+        description="",
+        posted_at=NOW - timedelta(days=1),
+    )
+    values.update(overrides)
+    return JobPosting(**values)
+
+
+def spec(**overrides) -> ProfileSpec:
+    values = dict(
+        id=1,
+        name="DS",
+        keywords=("Data Scientist", "Machine Learning", "GenAI", "LLM"),
+        locations=("Pune", "Remote"),
+        work_modes=("hybrid", "remote"),
+    )
+    values.update(overrides)
+    return ProfileSpec(**values)
