@@ -106,9 +106,9 @@ def test_vague_questions_return_none(session):
     assert bank.resolve(Question("Expected CTC")).value == "5"
 
 
-def test_ties_return_none():
+def test_alias_tie_goes_to_newest_and_fuzzy_tie_returns_none():
     bank = AnswerBank([E("Alpha thing", "1", ["shared alias"], id=1), E("Beta thing", "2", ["shared alias"], id=2)])
-    assert bank.resolve(Question("shared alias please")) is None
+    assert bank.resolve(Question("shared alias please")).value == "2"
     bank = AnswerBank([E("Work location pune", "1", id=1), E("Work location pune", "2", id=2)])
     assert bank.resolve(Question("Work location pune")) is None
 
@@ -263,3 +263,59 @@ def test_seed_alias_fix_is_one_time_and_only_for_untouched_entries(engine):
             s.expire_all()
             assert exp.aliases == SEED_ALIAS_FIXES[0][2]
             assert auth.aliases == old_auth  # filled by the owner: left alone
+
+
+# --- R15: re-answering the same question updates its entry -------------------------------------
+
+def _count(session, **where):
+    stmt = select(AnswerEntry)
+    for k, v in where.items():
+        stmt = stmt.where(getattr(AnswerEntry, k) == v)
+    return len(session.scalars(stmt).all())
+
+
+def test_same_question_updates_filled_entry_when_saved_answer_does_not_map(session):
+    notice = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Notice period"))
+    notice.answer = "30 days"
+    session.commit()
+    n = _count(session)
+    q = Question("Notice period?", "choice", ("15 Days or less", "1 Month", "2 Months", "3 Months"))
+    assert _seeded(session).resolve(q) is None  # "30 days" maps to no option: Needs answer
+    for _ in range(3):  # owner answers; on requeue it resolves; saving again never duplicates
+        entry = record_answer(session, q, "1 Month")
+        session.commit()
+        assert entry.id == notice.id
+        assert _seeded(session).resolve(q).value == "1 Month"
+    assert _count(session) == n
+    assert len([e for e in session.scalars(select(AnswerEntry)) if "notice period" in e.aliases]) == 1
+
+
+def test_same_question_as_number_updates_text_answer(session):
+    q_text, q_num = Question("Total experience?"), Question("Total experience?", "number")
+    first = record_answer(session, q_text, "5 years")
+    session.commit()
+    assert _seeded(session).resolve(q_num) is None  # "5 years" is not a number
+    again = record_answer(session, q_num, "5")
+    session.commit()
+    assert again.id == first.id and _seeded(session).resolve(q_num).value == "5"
+    assert _count(session, label="Total experience (years)") == 1 and _count(session, label="Total experience?") == 0
+
+
+def test_exact_repeat_of_owner_question_updates_it(session):
+    q = Question("Do you have a valid passport?")
+    a = record_answer(session, q, "No")
+    b = record_answer(session, Question("DO YOU HAVE A VALID PASSPORT"), "Yes")
+    session.commit()
+    assert a.id == b.id and _seeded(session).resolve(q).value == "Yes"
+
+
+def test_skill_questions_stay_distinct_after_re_answering(session):
+    qs = _fixture_questions()
+    for values in (["3", "2", "1"], ["4", "2", "1"]):
+        for q, v in zip(qs, values):
+            record_answer(session, q, v)
+        session.commit()
+    bank = _seeded(session)
+    assert [bank.resolve(q).value for q in qs] == ["4", "2", "1"]
+    for q in qs:
+        assert _count(session, label=q.text) == 1

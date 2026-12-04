@@ -124,8 +124,10 @@ class AnswerBank:
                         alias_best[e.id] = (e, len(n))
         if alias_best:
             top = max(length for _, length in alias_best.values())
+            # Equal-length aliases (e.g. a duplicate left by older code): the newest entry wins, so
+            # a tie never sends the same question back to the owner forever.
             winners = [e for e, length in alias_best.values() if length == top]
-            return (winners[0], "alias") if len(winners) == 1 else None
+            return max(winners, key=lambda e: e.id or 0), "alias"
         if len(text.split()) < 2:
             return None
         scores: dict[int, tuple[AnswerEntry, float]] = {}
@@ -166,24 +168,38 @@ class AnswerBank:
         return Resolved(e.id, answer)
 
 
+def same_question(entry: AnswerEntry, key: str) -> bool:
+    """`key` (a normalised question) is this entry's own question: its label or one of its aliases."""
+    return bool(key) and (norm(entry.label) == key or any(norm(a) == key for a in entry.aliases or []))
+
+
 def record_answer(session: Session, q: Question, answer: str) -> AnswerEntry:
     """Save the owner's answer to `q` without committing (the caller commits once).
 
-    A filled entry is never overwritten. A blank entry is filled only when it matches the question
-    (an alias covering every content token of it, or a token-aligned fuzzy match), so a seeded entry
-    only takes an answer for the question it is about. Otherwise the answer becomes its own entry,
-    keyed by the whole question."""
+    - The same question (its normalised text equals an entry's label or alias): that entry is
+      updated, even when filled. The owner is re-answering it, e.g. because the saved "30 days"
+      did not map to the portal's options. The newest such entry wins.
+    - Otherwise a blank entry is filled only when it matches the question (an alias covering every
+      content token of it, or a token-aligned fuzzy match), so a seeded entry only takes an answer
+      for the question it is about. A filled entry is never overwritten by a different question.
+    - Otherwise the answer becomes its own entry, keyed by the whole question."""
     entries = list(session.scalars(select(AnswerEntry)))
+    key = norm(q.text)
+    same = [e for e in entries if same_question(e, key)]
+    if same:
+        entry = max(same, key=lambda e: e.id or 0)
+        entry.answer = answer
+        session.flush()
+        return entry
     hit = AnswerBank(entries).match_how(q, include_blank=True)
     if hit is not None and not hit[0].answer.strip():
         entry = hit[0]
         entry.answer = answer
-        key = norm(q.text)
         if hit[1] == "fuzzy" and key not in [norm(a) for a in entry.aliases or []]:
             entry.aliases = [*(entry.aliases or []), key]
     else:
         kind = "choice" if q.kind in ("choice", "multi") else "number" if q.kind == "number" else "text"
-        entry = AnswerEntry(label=q.text, answer=answer, aliases=[norm(q.text)], kind=kind)
+        entry = AnswerEntry(label=q.text, answer=answer, aliases=[key], kind=kind)
         session.add(entry)
     session.flush()
     return entry

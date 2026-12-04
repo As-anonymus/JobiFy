@@ -33,7 +33,8 @@ SCREENSHOT_KEEP_DAYS = 30
 # until the owner taps Resume or "logged in". Job-specific failures (the button text, a company-site
 # job, a rejected answer, an unsupported input) say nothing about the portal and are not counted.
 BREAKER_LIMIT = 3
-PORTAL_FAILURE_PREFIXES = ("Unexpected error", "No apply response", "Could not open the job page")
+PORTAL_FAILURE_PREFIXES = ("Unexpected error", "Unexpected apply response", "No apply response",
+                           "Could not open the job page", "Apply took longer than")
 
 PAUSED = "Paused"
 OUTSIDE_HOURS = "Outside active hours"
@@ -274,33 +275,35 @@ class ApplyQueue:
 
         try:
             self._record(session, portal, app, result)
-            self._note_outcome(state, result)
+            streak = self._note_outcome(state, result)
             state.next_apply_at = self._next_gap(ps)
             session.commit()
+            # Only once committed: if the commit fails, _record_failure counts this job instead.
+            self._failure_streak[portal] = streak
         except Exception as e:
             log.exception("recording the result for application %s failed", app_id)
             session.rollback()
             return self._record_failure(portal, app_id, result, e)
         return state.next_apply_at if self.queued_count(session, portal) else None
 
-    def _note_outcome(self, state: PortalState, result: ApplyResult | None) -> None:
-        """Count portal-level failures in a row; at BREAKER_LIMIT stop the portal. A success (or a
-        question for the owner, which also means the apply flow works) resets the count."""
-        portal = state.portal
+    def _note_outcome(self, state: PortalState, result: ApplyResult | None) -> int:
+        """The portal's new count of portal-level failures in a row (the caller stores it once its
+        commit succeeds); at BREAKER_LIMIT stop the portal on `state`. A success (or a question for
+        the owner, which also means the apply flow works) resets the count."""
+        current = self._failure_streak.get(state.portal, 0)
         if result is None:  # login wall: the portal is already stopped as needs_login
-            return
+            return current
         if result.outcome in ("applied", "needs_answer"):
-            self._failure_streak[portal] = 0
-            return
+            return 0
         if result.outcome != "failed" or not is_portal_failure(result.reason):
-            return
-        streak = self._failure_streak.get(portal, 0) + 1
+            return current
+        streak = current + 1
         if streak >= BREAKER_LIMIT:
-            log.error("stopping %s applies after %s failures in a row", portal, streak)
+            log.error("stopping %s applies after %s failures in a row", state.portal, streak)
             state.health = "error"
             state.last_error = f"{STOPPED_PREFIX} {streak} failures in a row: {result.reason}"
             streak = 0
-        self._failure_streak[portal] = streak
+        return streak
 
     def _next_gap(self, ps: PortalSettings) -> datetime:
         return now_utc() + timedelta(seconds=self._rng.uniform(ps.gap_min_seconds, ps.gap_max_seconds))
@@ -316,9 +319,10 @@ class ApplyQueue:
             app.status, app.last_error, app.updated_at = "failed", reason, now
             session.add(ApplicationEvent(application_id=app_id, kind="failed", source=portal, detail=reason, at=now))
             state = _portal_state(session, portal)
-            self._note_outcome(state, ApplyResult("failed", reason=reason))
+            streak = self._note_outcome(state, ApplyResult("failed", reason=reason))
             state.next_apply_at = self._next_gap(_portal_settings(session, portal))
             session.commit()
+            self._failure_streak[portal] = streak
             return state.next_apply_at if self.queued_count(session, portal) else None
 
     async def _apply(self, session: Session, portal: str, app_id: int) -> ApplyResult | None:

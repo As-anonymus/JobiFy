@@ -448,7 +448,9 @@ async def test_success_resets_and_job_specific_failures_do_not_count(session, ma
 def test_portal_failure_classification():
     from jobapp.apply_queue import is_portal_failure
 
-    for reason in ("Unexpected error: x", "No apply response from Naukri", "Could not open the job page: y"):
+    for reason in ("Unexpected error: x", "No apply response from Naukri", "Could not open the job page: y",
+                   "Unexpected apply response (HTTP 500)", "Unexpected apply response",
+                   "Apply took longer than 240 s"):
         assert is_portal_failure(reason)
     for reason in ("Apply button says 'x'", "Redirects to company site", "Chatbot re-asked 'q' (answer rejected?)",
                    "Could not answer 'q' (unsupported input)"):
@@ -536,3 +538,26 @@ async def test_start_prunes_old_screenshots(session, make_application, make_queu
         assert session.get(Application, a_new.id).screenshot_path == str(new)
     finally:
         await q.stop()
+
+
+async def test_failed_commit_counts_the_job_once(session, make_application, make_queue, monkeypatch):
+    for i in range(3):
+        make_application(status="queued", score=100 - i)
+    unexpected = ApplyResult("failed", reason="Unexpected error: boom")
+    q = make_queue(FakeApplyAdapter([unexpected, unexpected, unexpected]))
+    real_gap = q._next_gap
+    calls = []
+
+    def flaky_gap(ps):  # runs after the outcome is noted, before the commit
+        calls.append(1)
+        if len(calls) == 1:  # the first job's recording fails: _record_failure records it instead
+            raise RuntimeError("database is locked")
+        return real_gap(ps)
+
+    monkeypatch.setattr(q, "_next_gap", flaky_gap)
+    await _run_n(session, q, 2)
+    session.expire_all()
+    assert q._failure_streak["naukri"] == 2 and session.get(PortalState, "naukri").health == "ok"
+    await _run_n(session, q, 1)
+    session.expire_all()
+    assert session.get(PortalState, "naukri").health == "error"
