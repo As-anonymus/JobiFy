@@ -1,7 +1,9 @@
+import typing
 from datetime import datetime, timezone
 
 import pytest
 from helpers import load
+from jobapp.api.schemas import JobType
 from jobapp.portals.base import JobDetail, external_kind
 from jobapp.portals.naukri.parse import parse_job_detail, parse_search_response
 
@@ -103,7 +105,7 @@ def test_parse_live_fixture():
     postings, skipped = parse_search_response(load("live_search.json"))
     assert len(postings) > 0 and skipped <= 2
     assert all(p.title and p.company and p.url.startswith("https://") and p.posted_at for p in postings)
-    assert all(p.job_type in ("full-time", "contract") for p in postings)
+    assert all(p.job_type in typing.get_args(JobType) for p in postings)
     assert any(p.exp_min is not None for p in postings)
     assert any(p.work_mode == "hybrid" for p in postings)
 
@@ -122,8 +124,8 @@ def test_job_type_contract_whole_words_only():
     assert jt(title="Data Scientist (Contract)") == "contract"
     assert jt(jobDescription="6 month C2H role") == "contract"
     assert jt(jobDescription="Contractual position") == "contract"
-    assert jt(jobDescription="subcontracting and contracts") == "full-time"
-    assert jt() == "full-time"
+    assert jt(jobDescription="subcontracting and contracts") == "full_time"
+    assert jt() == "full_time"
 
 
 def test_relative_url_without_leading_slash():

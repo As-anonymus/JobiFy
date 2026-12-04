@@ -1,9 +1,16 @@
 from datetime import timedelta
 
-from jobapp.matching import evaluate
+from jobapp.matching import _allowed, evaluate
 from jobapp.models import Profile
+from jobapp.portals.naukri.parse import parse_search_response
 
-from helpers import NOW, posting, spec
+from helpers import NOW, load, posting, spec
+
+
+def test_live_naukri_postings_pass_full_time_filter():
+    postings, _ = parse_search_response(load("live_search.json"))
+    assert postings
+    assert all(_allowed(p.job_type, ("full_time",)) for p in postings)
 
 
 def test_good_match_scores():

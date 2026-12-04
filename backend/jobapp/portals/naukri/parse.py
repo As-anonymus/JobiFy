@@ -10,8 +10,8 @@ _CONTRACT_RE = re.compile(r"\b(?:contract|contractual|c2h)\b", re.IGNORECASE)
 
 
 def _job_type(title: str, description: str) -> str:
-    """Naukri has no contract filter; infer from the text, defaulting to full-time."""
-    return "contract" if _CONTRACT_RE.search(f"{title}\n{description}") else "full-time"
+    """Naukri has no contract filter; infer from the text, defaulting to full_time (the schema JobType value)."""
+    return "contract" if _CONTRACT_RE.search(f"{title}\n{description}") else "full_time"
 
 
 def _years(value) -> int | None:
