@@ -38,7 +38,7 @@ async def main(keyword: str, location: str) -> None:
     try:
         adapter = NaukriAdapter(browser, max_pages=1)
         page = await (await browser.context("naukri")).new_page()
-        status, data, final_url = await adapter._capture_json(page, build_search_url(spec), SEARCH_MARKER)
+        status, data, final_url = await adapter._capture_json(page, build_search_url(spec, keyword), SEARCH_MARKER)
         print(f"status={status} final_url={final_url}")
         if data is None:
             print("No JSON captured (login wall or timeout).")

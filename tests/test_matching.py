@@ -95,3 +95,26 @@ def test_profile_to_spec(session):
     assert s.id == p.id and s.name == "DS"
     assert s.keywords == ("a", "b") and s.locations == ("Pune",) and s.block_words == ()
     assert s.exp_min == 2 and s.posted_within_days == 3 and s.min_score == 50
+
+
+def test_score_denominator_capped_at_five():
+    kws = tuple(f"kw{i}" for i in range(10))
+    r = evaluate(posting(title="kw0 kw1", skills=(), description=""), spec(keywords=kws, min_score=1), NOW)
+    assert r.score == 40
+
+
+def test_single_keyword_hit_scores_100():
+    r = evaluate(posting(title="LLM engineer", skills=(), description=""), spec(keywords=("llm",), min_score=1), NOW)
+    assert r.score == 100
+
+
+def test_score_never_exceeds_100():
+    kws = tuple(f"kw{i}" for i in range(8))
+    r = evaluate(posting(title=" ".join(kws), skills=(), description=""), spec(keywords=kws, min_score=1), NOW)
+    assert r.score == 100
+
+
+def test_stray_location_entries_never_match():
+    p = posting(location_text="Startup - Pune")
+    assert evaluate(p, spec(locations=("Startup",), min_score=1, keywords=("data scientist",)), NOW) is None
+    assert evaluate(p, spec(locations=("Startup - Pune",), min_score=1, keywords=("data scientist",)), NOW) is None

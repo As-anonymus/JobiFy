@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlencode
 
-from jobapp.matching import ProfileSpec
+from jobapp.matching import ProfileSpec, is_stray_location
 
 # wfhType ids verified against the live "clusters" (0 office, 3 hybrid, 2 remote).
 WORK_MODE_PARAM = "wfhType"
@@ -26,14 +26,13 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def build_search_url(profile: ProfileSpec, page: int = 1) -> str:
-    locations = [loc for loc in profile.locations if loc.strip().lower() != "remote"]
-    keyword = profile.keywords[0] if profile.keywords else ""
+def build_search_url(profile: ProfileSpec, keyword: str, page: int = 1) -> str:
+    locations = [loc for loc in profile.locations if loc.strip().lower() != "remote" and not is_stray_location(loc)]
     city = slug(locations[0]) if locations else "india"
     path = f"https://www.naukri.com/{slug(keyword)}-jobs-in-{city}"
     if page > 1:
         path += f"-{page}"
-    params: list[tuple[str, str]] = [("k", ", ".join(profile.keywords))]
+    params: list[tuple[str, str]] = [("k", keyword)]
     if locations:
         params.append(("l", ", ".join(locations)))
     params.append(("jobAge", str(profile.posted_within_days)))

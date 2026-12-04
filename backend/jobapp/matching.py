@@ -44,6 +44,14 @@ def _allowed(value: str | None, allowed: tuple[str, ...]) -> bool:
     return value.lower() in {a.lower() for a in allowed}
 
 
+COMPANY_TYPE_LABELS = frozenset({"foreign mnc", "indian mnc", "corporate", "startup", "others"})
+
+
+def is_stray_location(loc: str) -> bool:
+    """A location entry that is really a company type or a "city - mode" fragment."""
+    return " - " in loc or loc.strip().lower() in COMPANY_TYPE_LABELS
+
+
 def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     if not locations:
         return True
@@ -53,7 +61,7 @@ def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     text = posting.location_text.lower()
     if not text.strip():
         return True
-    return any(loc != "remote" and loc in text for loc in lowered)
+    return any(loc != "remote" and not is_stray_location(loc) and loc in text for loc in lowered)
 
 
 def _experience_ok(posting: JobPosting, profile: ProfileSpec) -> bool:
@@ -93,7 +101,7 @@ def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime) -> MatchR
 
     haystack = "\n".join([posting.title, *posting.skills, posting.description])
     matched = tuple(k for k in profile.keywords if k.strip() and _has_word(haystack, k))
-    score = round(100 * len(matched) / len(profile.keywords)) if profile.keywords else 100
+    score = min(100, round(100 * len(matched) / min(len(profile.keywords), 5))) if profile.keywords else 100
     if score < profile.min_score:
         return None
     return MatchResult(score=score, matched_keywords=matched)

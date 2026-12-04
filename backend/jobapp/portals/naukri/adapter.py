@@ -27,9 +27,10 @@ def _is_login_wall(status: int, final_url: str) -> bool:
 class NaukriAdapter:
     name = "naukri"
 
-    def __init__(self, browser: BrowserManager, max_pages: int = 3) -> None:
+    def __init__(self, browser: BrowserManager, max_pages: int = 2, rng: random.Random | None = None) -> None:
         self._browser = browser
         self._max_pages = max_pages
+        self._rng = rng or random.Random()
 
     async def _capture_json(self, page: Page, url: str, marker: str) -> tuple[int, dict | None, str]:
         try:
@@ -47,27 +48,42 @@ class NaukriAdapter:
         except PlaywrightError as exc:
             raise PortalError(f"navigation failed: {exc}") from exc
 
+    def _pick_keywords(self, profile: ProfileSpec) -> list[str]:
+        keywords = list(profile.keywords)
+        if len(keywords) <= 2:
+            return keywords
+        return [keywords[0], self._rng.choice(keywords[1:])]
+
+    async def _search_keyword(self, page: Page, profile: ProfileSpec, keyword: str) -> list[JobPosting]:
+        found: list[JobPosting] = []
+        for n in range(1, self._max_pages + 1):
+            status, data, final_url = await self._capture_json(page, build_search_url(profile, keyword, n), SEARCH_MARKER)
+            if _is_login_wall(status, final_url):
+                raise PortalNeedsLogin("Naukri login required")
+            if status != 200:
+                raise PortalError(f"search returned HTTP {status}")
+            if data is None:
+                raise PortalError("no search response received")
+            postings, skipped = parse_search_response(data)
+            found.extend(postings)
+            if len(postings) + skipped < PAGE_SIZE or n == self._max_pages:
+                break
+            await asyncio.sleep(random.uniform(4, 9))
+        return found
+
     async def discover(self, profile: ProfileSpec) -> list[JobPosting]:
         ctx = await self._browser.context(self.name)
         page = await ctx.new_page()
-        found: list[JobPosting] = []
+        found: dict[str, JobPosting] = {}
         try:
-            for n in range(1, self._max_pages + 1):
-                status, data, final_url = await self._capture_json(page, build_search_url(profile, n), SEARCH_MARKER)
-                if _is_login_wall(status, final_url):
-                    raise PortalNeedsLogin("Naukri login required")
-                if status != 200:
-                    raise PortalError(f"search returned HTTP {status}")
-                if data is None:
-                    raise PortalError("no search response received")
-                postings, skipped = parse_search_response(data)
-                found.extend(postings)
-                if len(postings) + skipped < PAGE_SIZE or n == self._max_pages:
-                    break
-                await asyncio.sleep(random.uniform(4, 9))
+            for i, keyword in enumerate(self._pick_keywords(profile)):
+                if i > 0:
+                    await asyncio.sleep(random.uniform(20, 60))
+                for posting in await self._search_keyword(page, profile, keyword):
+                    found.setdefault(posting.portal_job_id, posting)
         finally:
             await self._close(page)
-        return found
+        return list(found.values())
 
     async def fetch_details(self, posting: JobPosting) -> JobDetail:
         ctx = await self._browser.context(self.name)
