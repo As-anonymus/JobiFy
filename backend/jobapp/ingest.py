@@ -76,7 +76,8 @@ def _exists(session: Session, p: JobPosting, key: str, cutoff: datetime) -> bool
     return session.scalars(by_key.limit(1)).first() is not None
 
 
-def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime) -> Application:
+def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime,
+                auto_apply: bool = False) -> Application:
     p = c.posting
     job = Job(
         portal=p.portal,
@@ -100,16 +101,19 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
         dedupe_key=dedupe_key(p.company, p.title),
         first_seen_at=now,
     )
+    queued = auto_apply and job.external_kind is None
     app = Application(
         job=job,
         profile_id=c.profile_id,
         score=c.match.score,
         matched_keywords=list(c.match.matched_keywords),
-        status="matched",
+        status="queued" if queued else "matched",
         created_at=now,
         updated_at=now,
     )
     app.events.append(ApplicationEvent(kind="matched", source=p.portal, at=now))
+    if queued:
+        app.events.append(ApplicationEvent(kind="queued", source="auto", at=now))
     session.add(app)
     session.commit()
     return app

@@ -150,6 +150,12 @@ class JobCard(BaseModel):
     external_kind: str | None
 
 
+class PendingQuestionOut(BaseModel):
+    text: str
+    kind: str = "text"
+    options: list[str] = Field(default_factory=list)
+
+
 class ApplicationCard(BaseModel):
     id: int
     status: str
@@ -159,6 +165,9 @@ class ApplicationCard(BaseModel):
     chips: list[str]
     updated_at: datetime
     job: JobCard
+    pending_questions: list[PendingQuestionOut] = Field(default_factory=list)
+    last_error: str = ""
+    has_screenshot: bool = False
 
 
 class EventOut(BaseModel):
@@ -172,6 +181,15 @@ class EventOut(BaseModel):
 
 class ApplicationDetail(ApplicationCard):
     events: list[EventOut]
+
+
+class QuestionAnswerIn(BaseModel):
+    question: str
+    answer: str | list[str]
+
+
+class AnswersIn(BaseModel):
+    answers: list[QuestionAnswerIn]
 
 
 class ReviewOut(BaseModel):

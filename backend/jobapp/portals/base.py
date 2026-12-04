@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 from urllib.parse import urlparse
 
 if TYPE_CHECKING:
+    from jobapp.answers import AnswerBank, Question
+    from jobapp.models import Job
     from jobapp.matching import ProfileSpec
 
 
@@ -49,6 +51,23 @@ class PortalAdapter(Protocol):
     async def discover(self, profile: "ProfileSpec") -> list[JobPosting]: ...
 
     async def fetch_details(self, posting: JobPosting) -> JobDetail: ...
+
+
+@dataclass(frozen=True)
+class ApplyResult:
+    outcome: Literal["applied", "needs_answer", "failed"]
+    questions: tuple[Question, ...] = ()
+    reason: str = ""
+    screenshot: bytes | None = None
+    used_entry_ids: tuple[int, ...] = ()
+
+
+class ApplyingAdapter(PortalAdapter, Protocol):
+    async def apply(self, job: Job, bank: AnswerBank) -> ApplyResult: ...
+
+
+def supports_apply(adapter: object) -> bool:
+    return hasattr(adapter, "apply")
 
 
 def external_kind(url: str | None) -> str | None:

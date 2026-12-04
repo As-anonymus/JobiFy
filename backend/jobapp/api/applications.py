@@ -1,10 +1,15 @@
+from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, selectinload
 
-from jobapp.api.schemas import ApplicationCard, ApplicationDetail, ReviewOut, StatusIn, TrackerOut
+from jobapp.api.schemas import (
+    AnswersIn, ApplicationCard, ApplicationDetail, ReviewOut, StatusIn, TrackerOut,
+)
+from jobapp.answers import Question, record_answer
 from jobapp.auth import require_owner
 from jobapp.chips import chips_for
 from jobapp.db import get_session
@@ -33,6 +38,9 @@ def card(app: Application) -> ApplicationCard:
         "chips": chips_for(app.status, [e.kind for e in app.events]),
         "updated_at": app.updated_at,
         "job": app.job,
+        "pending_questions": app.pending_questions or [],
+        "last_error": app.last_error or "",
+        "has_screenshot": bool(app.screenshot_path),
     }, from_attributes=True)
 
 
@@ -59,6 +67,12 @@ def _change(session: Session, app: Application, allowed: tuple[str, ...], new_st
     session.commit()
     session.refresh(app)
     return card(_get(session, app.id))
+
+
+def _kick(request: Request, portal: str) -> None:
+    queue = getattr(request.app.state, "apply_queue", None)
+    if queue is not None:
+        queue.kick(portal)
 
 
 @router.get("/review", response_model=ReviewOut)
@@ -88,6 +102,47 @@ def mark_applied(app_id: int, session: Session = Depends(get_session)):
 def set_status(app_id: int, body: StatusIn, session: Session = Depends(get_session)):
     return _change(session, _get(session, app_id), ("applied", *OUTCOME_STATUSES), body.status,
                    "status_set", "owner", body.status)
+
+
+@router.post("/applications/{app_id}/apply", response_model=ApplicationCard)
+def apply(app_id: int, request: Request, session: Session = Depends(get_session)):
+    app = _get(session, app_id)
+    if app.job.external_kind is not None:
+        raise HTTPException(status_code=409, detail="Apply on company site")
+    app.priority = True
+    result = _change(session, app, ("matched", "failed"), "queued", "queued", "owner")
+    _kick(request, app.job.portal)
+    return result
+
+
+@router.post("/applications/{app_id}/answers", response_model=ApplicationCard)
+def answer(app_id: int, body: AnswersIn, request: Request, session: Session = Depends(get_session)):
+    app = _get(session, app_id)
+    if app.status != "needs_answer":
+        raise HTTPException(status_code=409, detail=f"Cannot change from {app.status}")
+    pending = {q["text"]: q for q in app.pending_questions or []}
+    items = []
+    for item in body.answers:
+        q = pending.get(item.question)
+        if q is None:
+            raise HTTPException(status_code=422, detail=f"Unknown question: {item.question}")
+        value = ", ".join(item.answer) if isinstance(item.answer, list) else item.answer
+        items.append((Question(q["text"], q.get("kind", "text"), tuple(q.get("options") or ())), value))
+    for q, value in items:
+        record_answer(session, q, value)
+    app.pending_questions = []
+    app.priority = True
+    result = _change(session, app, ("needs_answer",), "queued", "answered", "owner")
+    _kick(request, app.job.portal)
+    return result
+
+
+@router.get("/applications/{app_id}/screenshot")
+def screenshot(app_id: int, session: Session = Depends(get_session)):
+    app = _get(session, app_id)
+    if not app.screenshot_path or not Path(app.screenshot_path).is_file():
+        raise HTTPException(status_code=404, detail="No screenshot")
+    return FileResponse(app.screenshot_path, media_type="image/png")
 
 
 def _has_event(*kinds: str):

@@ -93,3 +93,85 @@ def test_detail_events_newest_first_and_404(owner_client, make_application):
 def test_owner_only(client):
     for path in ("/api/review", "/api/applications", "/api/applications/1", "/api/home"):
         assert client.get(path).status_code in (401, 403)
+
+
+class FakeQueue:
+    def __init__(self):
+        self.kicked = []
+
+    def kick(self, portal):
+        self.kicked.append(portal)
+
+
+def test_one_tap_apply_queues_with_priority_and_kicks(owner_client, make_application, session):
+    q = owner_client.app.state.apply_queue = FakeQueue()
+    a = make_application(status="matched")
+    card = owner_client.post(f"/api/applications/{a.id}/apply").json()
+    assert card["status"] == "queued" and "queued" in card["chips"]
+    session.refresh(a)
+    assert a.priority is True and q.kicked == ["naukri"]
+    ev = owner_client.get(f"/api/applications/{a.id}").json()["events"][0]
+    assert ev["kind"] == "queued" and ev["source"] == "owner"
+
+
+def test_apply_external_is_409(owner_client, make_application, session):
+    a = make_application(status="matched")
+    a.job.external_kind = "other"
+    session.commit()
+    r = owner_client.post(f"/api/applications/{a.id}/apply")
+    assert r.status_code == 409 and r.json()["detail"] == "Apply on company site"
+    session.refresh(a)
+    assert a.status == "matched" and a.priority is False
+
+
+def test_apply_from_failed_allowed(owner_client, make_application):
+    a = make_application(status="failed")
+    assert owner_client.post(f"/api/applications/{a.id}/apply").json()["status"] == "queued"
+    assert owner_client.post(f"/api/applications/{a.id}/apply").status_code == 409
+
+
+def _needs_answer(make_application, session, questions):
+    a = make_application(status="needs_answer")
+    a.pending_questions = questions
+    session.commit()
+    return a
+
+
+def test_answers_requeue_with_priority(owner_client, make_application, session):
+    from jobapp.models import AnswerEntry
+
+    q = owner_client.app.state.apply_queue = FakeQueue()
+    a = _needs_answer(make_application, session,
+                      [{"text": "Favourite colour?", "kind": "text", "options": []},
+                       {"text": "Which tools?", "kind": "multi", "options": ["SQL", "Spark"]}])
+    assert owner_client.get(f"/api/applications/{a.id}").json()["pending_questions"][1]["options"] == ["SQL", "Spark"]
+    r = owner_client.post(f"/api/applications/{a.id}/answers", json={"answers": [
+        {"question": "Favourite colour?", "answer": "Blue"},
+        {"question": "Which tools?", "answer": ["SQL", "Spark"]}]})
+    assert r.status_code == 200 and r.json()["status"] == "queued" and r.json()["pending_questions"] == []
+    session.expire_all()
+    assert a.priority is True and q.kicked == ["naukri"]
+    answers = {e.answer for e in session.query(AnswerEntry)}
+    assert "Blue" in answers and "SQL, Spark" in answers
+    assert owner_client.get(f"/api/applications/{a.id}").json()["events"][0]["kind"] == "answered"
+
+
+def test_answers_unknown_question_422(owner_client, make_application, session):
+    a = _needs_answer(make_application, session, [{"text": "Favourite colour?", "kind": "text", "options": []}])
+    r = owner_client.post(f"/api/applications/{a.id}/answers",
+                          json={"answers": [{"question": "Other?", "answer": "x"}]})
+    assert r.status_code == 422
+    session.refresh(a)
+    assert a.status == "needs_answer" and a.pending_questions
+
+
+def test_screenshot_404_when_missing_and_served_when_present(owner_client, make_application, session, tmp_path):
+    a = make_application(status="failed")
+    assert owner_client.get(f"/api/applications/{a.id}/screenshot").status_code == 404
+    assert owner_client.get(f"/api/applications/{a.id}").json()["has_screenshot"] is False
+    png = tmp_path / "s.png"
+    png.write_bytes(b"\x89PNG")
+    a.screenshot_path = str(png)
+    session.commit()
+    r = owner_client.get(f"/api/applications/{a.id}/screenshot")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content == b"\x89PNG"

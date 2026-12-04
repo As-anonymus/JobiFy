@@ -61,3 +61,33 @@ def test_external_kind_stored(session):
     c = select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0]
     app = store_match(session, c, JobDetail(description="x", external_url="https://careers.acme.com/a"), NOW)
     assert app.job.external_kind == "other"
+
+
+def _stored(session, auto_apply, detail=DETAIL):
+    cands, _ = select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)
+    return store_match(session, cands[0], detail, NOW, auto_apply=auto_apply)
+
+
+def test_auto_apply_profile_queues_internal_job(session):
+    app = _stored(session, True)
+    assert app.status == "queued"
+    assert [(e.kind, e.source) for e in app.events] == [("matched", "naukri"), ("queued", "auto")]
+
+
+def test_auto_apply_never_queues_external_job(session):
+    app = _stored(session, True, JobDetail(description="x", external_url="https://acme.com/careers/1"))
+    assert app.status == "matched" and [e.kind for e in app.events] == ["matched"]
+
+
+def test_review_profile_stays_matched(session):
+    assert _stored(session, False).status == "matched"
+
+
+def test_portal_override_false_beats_profile_auto(session):
+    from jobapp.models import Profile
+
+    p = Profile(name="DS", auto_apply=True, portal_auto_apply={"naukri": False})
+    assert p.auto_apply_for("naukri") is False
+    assert p.auto_apply_for("linkedin") is True
+    assert Profile(name="x", auto_apply=True, portal_auto_apply={"naukri": None}).auto_apply_for("naukri") is True
+    assert _stored(session, p.auto_apply_for("naukri")).status == "matched"

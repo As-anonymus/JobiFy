@@ -123,10 +123,10 @@ async def test_past_due_job_still_fires(engine, monkeypatch):
 async def test_store_error_recorded_and_earlier_match_kept(session, profile_row, monkeypatch):
     real = scanner.store_match
 
-    def boom(session, c, detail, now):
+    def boom(session, c, detail, now, **kw):
         if c.posting.portal_job_id == "N2":
             raise IntegrityError("stmt", {}, Exception("dup"))
-        return real(session, c, detail, now)
+        return real(session, c, detail, now, **kw)
 
     monkeypatch.setattr(scanner, "store_match", boom)
     await run_scan(session, FakeAdapter(postings=[posting("N1"), posting("N2", title="Senior Data Scientist")]),
@@ -342,3 +342,19 @@ async def test_hung_browser_drop_does_not_block_rescheduling(engine, monkeypatch
                           browser=StuckBrowser(), scan_timeout=0.05)
     await asyncio.wait_for(sched._run("naukri"), timeout=5)
     assert _next_at(engine) is not None and "naukri" not in sched._running
+
+
+async def test_auto_apply_profile_queues_only_for_applying_adapter(session, profile_row):
+    profile_row.auto_apply = True
+    session.commit()
+
+    class Applying(FakeAdapter):
+        async def apply(self, job, bank): ...
+
+    await run_scan(session, Applying(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
+    assert session.scalar(select(Application.status)) == "queued"
+    session.query(Application).delete()
+    session.query(Job).delete()
+    session.commit()
+    await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
+    assert session.scalar(select(Application.status)) == "matched"

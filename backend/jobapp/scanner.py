@@ -14,7 +14,7 @@ from .browser import BrowserManager
 from .ingest import select_new_matches, store_match
 from .models import AppSettings, PortalSettings, PortalState, Profile
 from .pacing import is_active, next_scan_delay, seconds_until_active
-from .portals.base import JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin
+from .portals.base import JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin, supports_apply
 from .portals.text import extract_emails
 from .timeutil import now_utc
 
@@ -70,6 +70,8 @@ async def run_scan(
     if not profiles:
         return {"seen": 0, "duplicate": 0, "filtered": 0, "new": 0}
     specs = [p.to_spec() for p in profiles]
+    by_id = {p.id: p for p in profiles}
+    can_apply = supports_apply(adapter)
 
     try:
         postings = []
@@ -84,7 +86,8 @@ async def run_scan(
         for c in candidates:
             await detail_delay()
             detail = await _details(adapter, c.posting)
-            store_match(session, c, detail, now)
+            store_match(session, c, detail, now,
+                        auto_apply=can_apply and by_id[c.profile_id].auto_apply_for(adapter.name))
     except PortalNeedsLogin:
         session.rollback()
         state.health, state.last_error = "needs_login", NEEDS_LOGIN_MESSAGE

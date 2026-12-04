@@ -44,6 +44,10 @@ class Profile(Base):
     archived: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
 
+    def auto_apply_for(self, portal: str) -> bool:
+        override = (self.portal_auto_apply or {}).get(portal)
+        return bool(self.auto_apply if override is None else override)
+
     def to_spec(self) -> "ProfileSpec":
         from .matching import ProfileSpec
 
