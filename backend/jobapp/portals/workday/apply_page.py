@@ -80,6 +80,7 @@ class PageState:
     field_errors: str = ""  # error text outside the sign-in form
     page_error: str = ""  # a tenant limit message (R21)
     success: bool = False
+    control_count: int = 0  # shown form controls in the step container (a read_step sanity check)
 
 
 class ApplyPage(Protocol):
@@ -95,10 +96,12 @@ class ApplyPage(Protocol):
     async def sign_in(self, email: str, password: str) -> None: ...
     async def upload_resume(self, path: str) -> None: ...
     async def read_step(self, company: str) -> StepView: ...
-    async def fill_step(self, step: StepView, bank: AnswerBank, delay: Delay, company: str) -> FillOutcome: ...
+    async def fill_step(self, step: StepView, bank: AnswerBank, delay: Delay, company: str,
+                        tenant: str = "") -> FillOutcome: ...
     async def click_next(self) -> None: ...
     async def click_submit(self) -> None: ...
     async def screenshot(self) -> bytes | None: ...
+    async def page_html(self) -> str | None: ...
     async def close(self) -> None: ...
 
 
@@ -168,6 +171,7 @@ _STATE_JS = r"""
   const containers = all(s.containers).filter(e => !s.notContainers.includes(e.getAttribute('data-automation-id')));
   const c = containers.find(shown) || containers[0];
   out.container = c ? c.getAttribute('data-automation-id') : '';
+  out.control_count = c ? all(s.controls, c).filter(e => shown(e) && !e.closest(s.honeypot)).length : 0;
   out.title = text(document.querySelector(s.title));
   out.loading = !!document.querySelector(s.loading);
   const next = first(s.next);
@@ -196,6 +200,7 @@ _STATE_ARGS = {
     "verifyPassword": S.AUTH_VERIFY_PASSWORD, "emailChoice": S.EMAIL_SIGN_IN, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
     "passwordRules": S.PASSWORD_RULES, "signedIn": S.SIGNED_IN_MENU, "containers": S.STEP_CONTAINER_ANY,
     "notContainers": list(S.NOT_STEP_CONTAINERS), "title": S.STEP_TITLE, "loading": S.LOADING_PAGE,
+    "controls": S.STEP_CONTROLS, "honeypot": S.HONEYPOT,
     "next": S.NEXT_BUTTON, "uploadDone": S.UPLOAD_DONE, "errors": S.ERROR_TEXT, "invalid": S.INVALID_FIELD,
     "messages": S.MESSAGE_CONTAINERS, "successHeading": S.SUCCESS_MODAL_HEADING,
 }
@@ -204,6 +209,26 @@ _STATE_FIELDS = {f.name for f in fields(PageState)}
 
 def _first_line(e: Exception) -> str:
     return (str(e).splitlines() or [type(e).__name__])[0]
+
+
+# Round 3: the DOM saved with a failure. Values are copied from the live inputs into the clone so the
+# file shows what was filled; a password is never copied and its attribute is blanked.
+_PAGE_HTML_JS = r"""() => {
+  const live = [...document.querySelectorAll('input, textarea')];
+  const root = document.documentElement.cloneNode(true);
+  const copies = [...root.querySelectorAll('input, textarea')];
+  copies.forEach((c, i) => {
+    const l = live[i];
+    const type = (c.getAttribute('type') || '').toLowerCase();
+    if (type === 'password') { c.setAttribute('value', ''); return; }
+    if (!l) return;
+    if (type === 'checkbox' || type === 'radio') { if (l.checked) c.setAttribute('checked', ''); else c.removeAttribute('checked'); }
+    else if (c.tagName === 'TEXTAREA') c.textContent = l.value;
+    else if (type !== 'file') c.setAttribute('value', l.value);
+  });
+  root.querySelectorAll('script, noscript').forEach(e => e.remove());
+  return '<!DOCTYPE html>\n' + root.outerHTML;
+}"""
 
 
 class PlaywrightApplyPage:
@@ -305,8 +330,9 @@ class PlaywrightApplyPage:
     async def read_step(self, company: str) -> StepView:
         return await form.read_step(self._page, company=company)
 
-    async def fill_step(self, step: StepView, bank: AnswerBank, delay: Delay, company: str) -> FillOutcome:
-        return await form.fill_step(self._page, step, bank, delay, company=company)
+    async def fill_step(self, step: StepView, bank: AnswerBank, delay: Delay, company: str,
+                        tenant: str = "") -> FillOutcome:
+        return await form.fill_step(self._page, step, bank, delay, company=company, tenant=tenant)
 
     async def _next_button(self):
         button = self._page.locator(S.NEXT_BUTTON).filter(visible=True).first
@@ -338,6 +364,14 @@ class PlaywrightApplyPage:
         try:
             return await self._page.screenshot(timeout=SCREENSHOT_TIMEOUT_MS)
         except PlaywrightError:
+            return None
+
+    async def page_html(self) -> str | None:
+        """The page's HTML for local debugging: scripts removed, every password value blanked, the
+        current values of other inputs written into their value attributes. Bounded like the screenshot."""
+        try:
+            return await asyncio.wait_for(self._page.evaluate(_PAGE_HTML_JS), timeout=SCREENSHOT_TIMEOUT_MS / 1000)
+        except (PlaywrightError, TimeoutError):
             return None
 
     async def close(self) -> None:

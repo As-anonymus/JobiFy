@@ -157,7 +157,7 @@ class ApplyQueue:
             return 0
         cutoff = (now_utc() - timedelta(days=keep_days)).timestamp()
         pruned: list[str] = []
-        for path in self._screenshots_dir.glob("*.png"):
+        for path in [*self._screenshots_dir.glob("*.png"), *self._screenshots_dir.glob("*.html")]:
             try:
                 if path.is_file() and path.stat().st_mtime < cutoff:
                     path.unlink()
@@ -369,9 +369,11 @@ class ApplyQueue:
             app.pending_questions = [{"text": q.text, "kind": q.kind, "options": list(q.options)}
                                      for q in result.questions]
             kind, detail = "needs_answer", result.questions[0].text if result.questions else ""
+            self._save_html(app.id, result.page_html, now)
         else:
             app.status, app.last_error = "failed", result.reason
             app.screenshot_path = self._save_screenshot(app.id, result.screenshot, now)
+            self._save_html(app.id, result.page_html, now)
             kind, detail = "failed", result.reason
         session.add(ApplicationEvent(application_id=app.id, kind=kind, source=portal, detail=detail, at=now))
 
@@ -386,6 +388,17 @@ class ApplyQueue:
             log.exception("saving the screenshot for application %s failed", app_id)
             return None
         return str(path)
+
+    def _save_html(self, app_id: int, html: str | None, now: datetime) -> None:
+        """The page's DOM next to the screenshot (same base name, .html): local debugging, pruned with it."""
+        if not html:
+            return
+        path = self._screenshots_dir / f"{app_id}-{int(now.timestamp())}.html"
+        try:
+            self._screenshots_dir.mkdir(parents=True, exist_ok=True)
+            path.write_text(html, encoding="utf-8")
+        except OSError:
+            log.exception("saving the page HTML for application %s failed", app_id)
 
     async def _drop_browser(self, portal: str) -> None:
         if self._browser is None:

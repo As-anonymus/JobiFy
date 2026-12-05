@@ -81,7 +81,8 @@ class FakeSite:
                  steps=STEPS, sign_in_ok=True, after_create="flow", after_apply="popup", stuck_at=None,
                  field_error="", no_confirmation=False, read_error_at=None, unsupported_at=None,
                  next_text=None, loaded=True, applied_button=False, verify_on_form=False, create_error="",
-                 upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False):
+                 upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False, unread_controls_at=None):
+        self.unread_controls_at = unread_controls_at
         self.chooser = chooser
         self.auth, self.requisition, self.captcha, self.applied = auth, requisition, captcha, applied
         self.steps, self.sign_in_ok, self.after_create, self.after_apply = list(steps), sign_in_ok, after_create, after_apply
@@ -136,6 +137,7 @@ class FakeSite:
             return PageState(url=JOB_URL + "/apply", container=container, title=step.title, next_text=text,
                              next_enabled=True, upload_done=self.uploaded, signed_in=True,
                              upload_name=self.upload_name if self.uploaded else "",
+                             control_count=5 if self.unread_controls_at == step.title else 0,
                              field_errors=self.field_error if self.stuck_at == step.title else "")
         if s == "success":
             return PageState(url="https://expedia.wd108.myworkdayjobs.com/search/userHome",
@@ -199,12 +201,13 @@ class FakeSite:
             raise FillError("Reading options changed 'How Did You Hear About Us?'")
         return replace(step, company=company)
 
-    async def fill_step(self, step, bank, delay, company):
+    async def fill_step(self, step, bank, delay, company, tenant=""):
         self.actions.append(("fill", step.title))
+        self.fill_tenant = tenant
         if self.unsupported_at == step.title:
             from jobapp.portals.workday.form import FillOutcome
             return FillOutcome((), (), "'Languages' cannot be filled (unsupported field)")
-        return await fill_step(FieldDriver(self), step, bank, delay, company=company)
+        return await fill_step(FieldDriver(self), step, bank, delay, company=company, tenant=tenant)
 
     async def click_next(self):
         _, step = self._step()
@@ -219,6 +222,10 @@ class FakeSite:
 
     async def screenshot(self):
         return b"png"
+
+    async def page_html(self):
+        typed = self.typed_passwords[-1] if self.typed_passwords else ""
+        return f'<html><body><input type="password" value="{typed}"><p>{self.screen}</p></body></html>'
 
     async def close(self):
         self.closed = True
@@ -315,8 +322,8 @@ async def test_unknown_on_step_three_returns_needs_answer_without_next(make):
     site = FakeSite()
     r = await make(site).apply(job(), AnswerBank([HEAR]))
     assert r.outcome == "needs_answer"
-    assert [q.text for q in r.questions] == [WORKED]
-    assert r.used_entry_ids == (1,)
+    assert [q.text for q in r.questions] == [WORKED]  # no "Previously worked…" seed in this bank
+    assert r.used_entry_ids == ()  # the source is chosen by owner decision B, not the bank (round 3)
     nexts = [a[1] for a in site.actions if a[0] == "next"]
     assert nexts == ["Autofill with Resume", "My Information", "My Experience"]
     assert "submit" not in names(site)
@@ -333,7 +340,7 @@ async def test_submit_only_on_review_step(make, resume):
     # every step read before acting; Submit is the last action
     assert names(site)[-1] == "submit"
     assert ("upload", resume.read_bytes()) in site.actions
-    assert set(r.used_entry_ids) == {1, 2, 3}
+    assert set(r.used_entry_ids) == {2, 3}  # source by owner decision B (round 3)
     # account was created with the owner's email, consent ticked from the saved exact answer
     assert ("create", "owner@example.com") in site.actions and ("tick_consent",) in site.actions
     assert site.typed_passwords == [accounts.get_or_create_password(TENANT)[0]]
@@ -655,7 +662,8 @@ def test_timing_fits_the_queue_budget():
     from jobapp.apply_queue import APPLY_TIMEOUT_SECONDS
     assert adapter_mod.APPLY_DEADLINE_SECONDS == 270
     assert adapter_mod.SCREENSHOT_BUDGET_S == 5 and adapter_mod.CLOSE_BUDGET_S == 5
-    assert (adapter_mod.APPLY_DEADLINE_SECONDS + adapter_mod.SCREENSHOT_BUDGET_S
+    assert adapter_mod.HTML_BUDGET_S == 5
+    assert (adapter_mod.APPLY_DEADLINE_SECONDS + adapter_mod.SCREENSHOT_BUDGET_S + adapter_mod.HTML_BUDGET_S
             + adapter_mod.CLOSE_BUDGET_S) < APPLY_TIMEOUT_SECONDS
 
 
@@ -738,3 +746,49 @@ async def test_chooser_sign_in_error_never_creates(make):
     r = await make(site).apply(job(), full_bank())
     assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}"
     assert "create" not in names(site) and "show_create_account" not in names(site)
+
+
+# --- Round 3: DOM on failure, field names, unread steps ---
+
+async def test_failure_keeps_page_html_without_the_password(make):
+    store_password()
+    site = FakeSite(auth="sign_in", sign_in_ok=False)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.page_html and "sign_in_error" in r.page_html
+    assert PASSWORD not in r.page_html
+
+
+async def test_needs_answer_keeps_page_html_applied_does_not(make):
+    store_password()
+    site = FakeSite()
+    r = await make(site).apply(job(), AnswerBank([HEAR]))
+    assert r.outcome == "needs_answer" and r.page_html and PASSWORD not in r.page_html
+    site = FakeSite()
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied" and r.page_html is None
+
+
+async def test_required_errors_are_listed_by_field_name(make):
+    store_password()
+    errors = ("Error: The field How Did You Hear About Us? is required and must have a value. "
+              "Error: The field Postal Code is required and must have a value. "
+              "Error: The field Postal Code is required and must have a value.")
+    site = FakeSite(stuck_at="My Information", field_error=errors)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == f"{COMPANY} needs: How Did You Hear About Us?, Postal Code"
+
+
+async def test_step_with_controls_but_no_fields_read_is_not_continued(make):
+    store_password()
+    site = FakeSite(steps=[("applyFlowMyInfoPage", StepView("My Information", (), False)), REVIEW],
+                    unread_controls_at="My Information")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == "Could not read the fields on 'My Information'; not continued"
+    assert ("next", "My Information") not in site.actions and r.page_html
+
+
+async def test_tenant_reaches_the_step_engine(make):
+    store_password()
+    site = FakeSite()
+    await make(site).apply(job(), full_bank())
+    assert site.fill_tenant == TENANT

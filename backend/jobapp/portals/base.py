@@ -74,6 +74,8 @@ class ApplyResult:
     reason: str = ""
     screenshot: bytes | None = None
     used_entry_ids: tuple[int, ...] = ()
+    # Page HTML on failed / needs_answer (scripts stripped, password values blanked): local debugging only.
+    page_html: str | None = None
 
 
 class ApplyingAdapter(PortalAdapter, Protocol):

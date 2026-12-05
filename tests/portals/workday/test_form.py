@@ -123,15 +123,17 @@ async def test_prefilled_fields_not_overwritten():
 
 
 async def test_choice_maps_to_existing_option_or_unknown():
-    hear = E("How did you hear about us", "Company Career Site", ["how did you hear about us"], "choice", id=7)
-    out, driver = await run([SOURCE], [hear])
-    assert driver.calls == [("choose", "source--source", "Company Career Site")]
+    # (Round 3: "How did you hear about us" now follows owner decision B, so a Degree stands in.)
+    degree = F("education-1--degree", "Degree", "choice", DEGREES, True)
+    entry = E("Degree", "Bachelors", ["degree"], "choice", id=7)
+    out, driver = await run([degree], [entry])
+    assert driver.calls == [("choose", degree.automation_id, "Bachelors")]
     assert out == FillOutcome((7,), (), None)
 
-    hear.answer = "A friend on LinkedIn"  # matches no option: ask the owner, with the real options
-    out, driver = await run([SOURCE], [hear])
+    entry.answer = "B.Tech in Mechanics"  # matches no option: ask the owner, with the real options
+    out, driver = await run([degree], [entry])
     assert driver.calls == []
-    assert out.unknown == (Question("How did you hear about us", "choice", SOURCES),)
+    assert out.unknown == (Question("Degree", "choice", DEGREES),)
 
 
 async def test_optional_fields_left_alone():
@@ -324,9 +326,9 @@ async def test_whitelisted_optional_fields_filled_from_bank_only():
         ("type", linkedin.automation_id, "https://www.linkedin.com/in/jane"),
         ("pick", study.automation_id, "Computer Science"),
         ("choose", degree.automation_id, "Bachelors"),
-        ("choose", source.automation_id, "Job Advert/Job Board"),
+        ("choose", source.automation_id, "Company Career Site"),  # owner decision B beats the bank (round 3)
     ]
-    assert out == FillOutcome((1, 2, 3, 4), (), None)
+    assert out == FillOutcome((1, 2, 3), (), None)
 
 
 async def test_prompt_with_no_matching_search_result_is_asked_with_the_results():
@@ -553,3 +555,129 @@ async def test_several_repeating_entries_needing_the_same_answer_are_left_to_the
     j2 = F("workExperience-2--jobTitle", "Job Title", required=True)
     out, _ = await run([j1, j2], [E("Job title", "Analyst", ["job title"])], title="My Experience")
     assert out.unsupported == "Several Work Experience entries need answers — fill them by hand"
+
+
+# --- Round 3 (Haleon): owner decisions A/B, name labels ---
+
+PREV = E("Previously worked for this company", "No", ["previously worked for this company"], "choice", id=70)
+
+
+@pytest.mark.parametrize("label,company,tenant", [
+    ("Have you worked for Haleon in the past?", "Haleon", "gsknch"),
+    ("Have you ever worked at HALEON before?", "Haleon", ""),
+    (WORKED_HERE, "Expedia Group", "expedia"),  # tenant name used
+    ("Have you ever worked at Expedia or any of its affiliates?", "Expedia Group", ""),  # suffix dropped
+    ("Did you previously work for Haleon?", "Haleon", ""),
+])
+async def test_previously_worked_answered_no(label, company, tenant):
+    f = F("q--worked", label, "choice", ("Yes", "No"), True)
+    step = StepView("My Information", (f,), False)
+    driver = FakeDriver()
+    out = await fill_step(driver, step, AnswerBank([PREV]), no_sleep, company=company, tenant=tenant)
+    assert driver.calls == [("choose", "q--worked", "No")] and out.filled == (70,) and out.unknown == ()
+
+
+@pytest.mark.parametrize("label", [
+    "Are you currently working for Haleon?",
+    "Have you worked with Python before?",
+    "Do you have relatives working at Haleon?",
+    "Have you worked for Haleon? If yes, when?",
+    "Have you worked for another consumer health company?",
+])
+async def test_previously_worked_rule_not_applied_elsewhere(label):
+    f = F("q--other", label, "choice", ("Yes", "No"), True)
+    out, driver = await run([f], [PREV], company="Haleon")
+    assert driver.calls == [] and out.unknown == (Question(label, "choice", ("Yes", "No")),)
+
+
+EXPEDIA_SOURCES = ("Campus Team Referral", "Company Career Site", "Current Contingent Worker", "Former Employee",
+                   "I am an employee", "I know someone in the company", "Job Advert/Job Board")
+
+
+@pytest.mark.parametrize("options,expected", [
+    (EXPEDIA_SOURCES, "Company Career Site"),
+    (("Referral", "Job Advert/Job Board", "Careers Page"), "Careers Page"),  # group order, not list order
+    (("Referral", "Company Website"), "Company Website"),
+    (("Referral", "Newspaper Advertisement", "Job Board"), "Newspaper Advertisement"),
+    (("Referral", "Naukri"), "Naukri"),
+    (("Referral", "LinkedIn Jobs"), "LinkedIn Jobs"),
+])
+async def test_how_did_you_hear_picks_by_owner_order(options, expected):
+    f = F("source--source", "How Did You Hear About Us?", "choice", options, True)
+    out, driver = await run([f], [])  # no bank answer needed
+    assert driver.calls == [("choose", "source--source", expected)] and out.unknown == ()
+
+
+async def test_how_did_you_hear_without_a_match_is_asked_or_bank():
+    f = F("source--source", "How Did You Hear About Us?", "choice", ("Referral", "Former Employee"), True)
+    out, driver = await run([f], [])
+    assert driver.calls == [] and out.unknown == (Question("How did you hear about us", "choice",
+                                                          ("Referral", "Former Employee")),)
+    out, driver = await run([f], [E("How did you hear about us", "Referral", ["how did you hear about us"],
+                                    "choice", id=9)])
+    assert driver.calls == [("choose", "source--source", "Referral")] and out.filled == (9,)
+
+
+class TreeDriver(FakeDriver):
+    """A hierarchical "How did you hear" prompt: a search lists the matching leaves of every category."""
+
+    TREE = {"Social Media": ("Facebook", "Instagram"), "Online": ("Job Board - Naukri", "Company Website"),
+            "Events": ("Career Fair",), "Agency": ()}
+
+    async def prompt_options(self, field, search):
+        self.calls.append(("search", field.automation_id, search))
+        leaves = [leaf for kids in self.TREE.values() for leaf in kids] + [k for k, v in self.TREE.items() if not v]
+        return tuple(x for x in leaves if search.lower() in x.lower())
+
+
+async def test_how_did_you_hear_prompt_searches_hierarchical_list_in_order():
+    f = F("source--source", "How Did You Hear About Us?", "choice", (), True)  # prompt widget: no options
+    driver = TreeDriver()
+    out, _ = await run([f], [], driver=driver)
+    picks = [c for c in driver.calls if c[0] == "pick"]
+    assert picks == [("pick", "source--source", "Company Website")] and out.unknown == ()
+    searches = [c[2] for c in driver.calls if c[0] == "search"]
+    assert searches.index("Company Website") < len(searches)  # found within the first group's searches
+    assert not any(s in ("Advert", "Job Board", "Naukri") for s in searches)  # never reached later groups
+
+
+async def test_how_did_you_hear_prompt_falls_back_to_job_board_group():
+    class NoCareer(TreeDriver):
+        TREE = {"Online": ("Job Board - Naukri",), "Other": ("Friend",)}
+    driver = NoCareer()
+    out, _ = await run([F("source--source", "How Did You Hear About Us?", "choice", (), True)], [], driver=driver)
+    assert [c for c in driver.calls if c[0] == "pick"] == [("pick", "source--source", "Job Board - Naukri")]
+
+
+@pytest.mark.parametrize("aid,label,bank_label", [
+    ("legalName--firstName", "Given Name(s)", "First name"),
+    ("name--givenName", "Given Name(s)", "First name"),  # unknown key, recognised by label (Haleon)
+    ("name--familyName", "Family Name", "Last name"),
+    ("nameSection--first", "First Name", "First name"),
+])
+async def test_name_override_by_key_or_label(aid, label, bank_label):
+    f = F(aid, label, required=True, value="JANE" if "First" in bank_label else "DOE")
+    entries = [E("First name", "Jane", ["first name"], id=1), E("Last name", "Doe", ["last name"], id=2)]
+    out, driver = await run([f], entries)
+    assert driver.calls == [("type", aid, "Jane" if bank_label == "First name" else "Doe")]
+
+
+async def test_local_name_labels_are_not_names():
+    f = F("name--localGivenName", "Local Given Name(s)", value="")
+    out, driver = await run([f], [E("First name", "Jane", ["first name"], id=1)])
+    assert driver.calls == []
+
+
+async def test_how_did_you_hear_prompt_without_a_group_match_uses_the_bank_then_asks():
+    class Plain(TreeDriver):
+        TREE = {"Other": ("Friend", "Referral")}
+    f = F("source--source", "How Did You Hear About Us?", "choice", (), True)
+    entry = E("How did you hear about us", "Referral", ["how did you hear about us"], "choice", id=9)
+    driver = Plain()
+    out, _ = await run([f], [entry], driver=driver)
+    assert [c for c in driver.calls if c[0] == "pick"] == [("pick", "source--source", "Referral")]
+    assert out.filled == (9,)
+    driver = Plain()
+    out, _ = await run([f], [], driver=driver)
+    assert [c for c in driver.calls if c[0] == "pick"] == [] and [q.text for q in out.unknown] == \
+        ["How did you hear about us"]

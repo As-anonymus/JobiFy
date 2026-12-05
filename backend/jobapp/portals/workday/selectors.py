@@ -73,6 +73,11 @@ MULTI_PROMPT_KEYS = frozenset({"skills"})
 TEXTAREA = "textarea"  # Role Description, questionnaire Text questions (§4, 07, 09)
 TEXT_CONTROL = ('textarea, input[type="text"], input[type="number"], input[type="email"], '
                 'input[type="tel"], input[type="url"]')
+# Radio groups: UNOBSERVED DOM. Haleon's My Information showed "Have you worked for Haleon in the past?"
+# with Yes / No radios (round 3, screenshot only). Read as one choice; the group label is its legend,
+# its aria-labelledby, or the field's label that belongs to no radio.
+RADIO = 'input[type="radio"], [role="radio"]'
+RADIO_GROUP = '[role="radiogroup"], fieldset'
 CHECKBOX = 'input[type="checkbox"]'  # §4 table "checkbox"; state in .checked / aria-checked
 SELECT_FILES_BUTTON = '[data-automation-id="select-files"]'  # carries the file field's id (07)
 
@@ -88,6 +93,10 @@ FILE_ITEM_NAME = '[data-automation-id="file-upload-item-name"]'
 
 # Honeypot on Create Account, §2 / 02_create_account.html: never filled.
 HONEYPOT = '[data-automation-id="beecatcher"]'
+# Controls a step container shows: when read_step finds no fields but these exist, the reader missed them
+# (round 3, Haleon). Footer buttons are plain buttons and do not count.
+STEP_CONTROLS = ('input:not([type="hidden"]):not([type="file"]), textarea, select, '
+                 'button[aria-haspopup="listbox"], [role="radio"], [role="checkbox"], [role="combobox"]')
 # Create Account password fields (§2, 02): never read as step fields; the caller signs in.
 PASSWORD_INPUT = 'input[type="password"]'
 HONEYPOT_ID = "beecatcher"

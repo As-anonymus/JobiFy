@@ -599,3 +599,40 @@ def test_apply_portal_and_label():
     assert apply_portal(J(portal="naukri", external_kind="other")) == "naukri"
     assert apply_portal(J(portal="naukri", external_kind=None)) == "naukri"
     assert apply_portal(J(portal="workday", external_kind=None)) == "workday"
+
+
+async def test_failed_saves_page_html_next_to_the_screenshot(session, make_application, make_queue, tmp_path):
+    app = make_application(status="queued")
+    result = ApplyResult("failed", reason="x", screenshot=b"\x89PNG", page_html="<html>dom</html>")
+    await make_queue(FakeApplyAdapter([result]))._run("naukri")
+    base = tmp_path / "shots" / f"{app.id}-{int(NOW.timestamp())}"
+    assert base.with_suffix(".png").read_bytes() == b"\x89PNG"
+    assert base.with_suffix(".html").read_text() == "<html>dom</html>"
+
+
+async def test_needs_answer_saves_page_html_without_a_screenshot(session, make_application, make_queue, tmp_path):
+    from jobapp.answers import Question
+
+    app2 = make_application(status="queued")
+    result = ApplyResult("needs_answer", questions=(Question("Shift?"),), page_html="<html>q</html>")
+    await make_queue(FakeApplyAdapter([result]))._run("naukri")
+    html = tmp_path / "shots" / f"{app2.id}-{int(NOW.timestamp())}.html"
+    assert html.read_text() == "<html>q</html>"
+    assert not html.with_suffix(".png").exists()
+
+
+async def test_start_prunes_old_page_html(make_queue, tmp_path):
+    import os
+
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    old, new = shots / "1-old.html", shots / "2-new.html"
+    old.write_text("x")
+    new.write_text("y")
+    os.utime(old, (NOW.timestamp() - 31 * 86400,) * 2)
+    q = make_queue()
+    q.start()
+    try:
+        assert not old.exists() and new.exists()
+    finally:
+        await q.stop()

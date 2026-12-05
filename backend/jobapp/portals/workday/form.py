@@ -109,6 +109,31 @@ ADDRESS_KEYS = frozenset({"addressLine1", "addressLine2", "city", "postalCode"})
 ADDRESS_CLEAR_KEYS = frozenset({"addressLine1", "addressLine2"})  # R18: where autofill put the resume heading
 STATE_LABELS = frozenset({"state", "state province", "province"})
 OPTIONAL_FILL_KEYS = frozenset({"linkedInAccount", "degree", "fieldOfStudy", "source"})  # R15 (d)
+# R15 (a) by label too: Haleon's name fields may not use the legalName keys (round 3, no DOM yet).
+NAME_LABEL_QUESTION = {"given name s": "First name", "given names": "First name", "given name": "First name",
+                       "first name": "First name", "family name": "Last name", "last name": "Last name",
+                       "surname": "Last name"}
+SOURCE_KEY = "source"
+SOURCE_LABEL = "how did you hear about us"
+# Owner decision B (round 3): "How did you hear about us?" takes the first option of the first group
+# that has one; each group lists the prompt searches to try and the patterns an option must match.
+SOURCE_GROUPS = (
+    (("Career Site", "Careers", "Company Website"),
+     re.compile(r"\bcompany career site\b|\bcareers? (?:site|page|website)\b|\bcompany web ?site\b", re.I)),
+    (("Advert",), re.compile(r"\badverti[sz]ement\b|\bjob advert\b|\badvert\b", re.I)),
+    (("Job Board", "Job Portal", "Job Site", "Naukri", "LinkedIn"),
+     re.compile(r"\bjob (?:portal|board|site)s?\b|\bnaukri\b|\blinkedin\b", re.I)),
+)
+# Owner decision A (round 3): "Have you (ever) worked for/at <company> …?" is answered from this seed.
+PREVIOUS_WORK_QUESTION = "Previously worked for this company"
+_PREVIOUS_WORK = re.compile(
+    r"^(?:have|did) you (?:ever )?(?:previously |formerly )?(?:been )?(?:work(?:ed)?|employed) (?:for|at|by|with) "
+    r"this company\b(?P<rest>.*)$", re.I)
+_PREVIOUS_WORK_NOT = re.compile(
+    r"\b(relatives?|family|friends?|spouse|currently|now|terminat\w*|dismiss\w*|fired|disciplin\w*|reason|why|when"
+    r"|which|what|where|how|another|other)\b", re.I)
+_COMPANY_SUFFIX = re.compile(
+    r"\s+(group|inc|ltd|limited|plc|llc|corp|corporation|holdings?|technologies|pvt|private|india|co)\.?$", re.I)
 # R17: consent-like items are answered only from an exact saved answer for the same company and text.
 _CONSENT_WORDS = re.compile(
     r"\b(agree\w*|consent\w*|acknowledg\w*|privacy|certify|declar\w*|attest\w*|confirm\w*|understand\w*"
@@ -155,7 +180,44 @@ def consent_text(f: FieldView, step: StepView | None, company: str = "") -> str:
 def question_text(f: FieldView, step: StepView | None = None, company: str = "") -> str:
     if is_consent(f):
         return consent_text(f, step, company or (step.company if step is not None else ""))
-    return BANK_QUESTION.get(field_key(f)) or f.label
+    return BANK_QUESTION.get(field_key(f)) or (NAME_LABEL_QUESTION.get(norm(f.label)) if f.kind == "text" else None) \
+        or f.label
+
+
+def _is_name(f: FieldView) -> bool:
+    return f.kind == "text" and (field_key(f) in NAME_KEYS or norm(f.label) in NAME_LABEL_QUESTION)
+
+
+def _is_source(f: FieldView) -> bool:
+    return field_key(f) == SOURCE_KEY or norm(f.label) == SOURCE_LABEL
+
+
+def pick_source(options) -> str | None:
+    """Owner decision B: the first option of the first group (career site, advert, job board) that has one."""
+    for _, pattern in SOURCE_GROUPS:
+        for o in options:
+            if pattern.search(o):
+                return o
+    return None
+
+
+def company_names(company: str, tenant: str = "") -> list[str]:
+    names = {company.strip(), _COMPANY_SUFFIX.sub("", company.strip()), tenant.strip()}
+    return sorted((n for n in names if len(n) >= 3), key=len, reverse=True)
+
+
+def previous_work_question(f: FieldView, company: str, tenant: str = "") -> str | None:
+    """Owner decision A: PREVIOUS_WORK_QUESTION when the field asks whether the owner worked for this
+    company before (the company or tenant name replaced by "this company"), else None."""
+    if f.kind != "choice":
+        return None
+    text = " ".join(f.label.split())
+    for name in company_names(company, tenant):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "this company", text, flags=re.I)
+    m = _PREVIOUS_WORK.match(text)
+    if m is None or _PREVIOUS_WORK_NOT.search(m.group("rest")):
+        return None
+    return PREVIOUS_WORK_QUESTION
 
 
 def _is_address(f: FieldView) -> bool:
@@ -274,7 +336,7 @@ def parse_date(raw: str) -> tuple[int, int, int] | None:
 @dataclass(frozen=True)
 class _Action:
     field: FieldView
-    op: Literal["type", "clear", "choose", "prompt", "check", "date"]
+    op: Literal["type", "clear", "choose", "prompt", "check", "date", "source"]
     value: str = ""  # text to type, option to choose, or the prompt's search text
     entry_id: int | None = None
     label: str = ""  # prompt: the option to pick, known after the search
@@ -334,11 +396,17 @@ def _decide(f: FieldView, text: str, bank: AnswerBank, codes: set[str]) -> _Deci
     empty = not f.value.strip()
     need = _Unknown(_ask(f, text)) if f.required and empty else None
 
-    if key in NAME_KEYS and f.kind == "text":  # R15 (a)
+    if _is_name(f):  # R15 (a), by key or label
         e = _saved(bank, text, exact)
         if e is None:
             return need
         return None if f.value == e.answer.strip() else _Action(f, "type", e.answer.strip(), e.id)
+
+    if _is_source(f) and f.kind == "choice" and empty:  # owner decision B
+        if not f.options:
+            return _Action(f, "source", text)  # a prompt: the searches happen in fill_step
+        if (pick := pick_source(f.options)) is not None:
+            return _Action(f, "choose", pick)
 
     if key == PHONE_KEY and f.kind in ("text", "number"):  # R15 (c)
         e = _saved(bank, text, exact)
@@ -390,13 +458,16 @@ def _decide(f: FieldView, text: str, bank: AnswerBank, codes: set[str]) -> _Deci
     return _fill_empty(f, text, bank, exact)
 
 
-def _plan(step: StepView, bank: AnswerBank, company: str):
+def _plan(step: StepView, bank: AnswerBank, company: str, tenant: str = ""):
     codes = {_code_digits(f.value) for f in step.fields if field_key(f) == COUNTRY_CODE_KEY and f.value}
     if e := _saved(bank, BANK_QUESTION[COUNTRY_CODE_KEY], False):
         codes.add(_code_digits(e.answer))
     actions, unknown, unsupported = [], [], []
     for i, f in enumerate(step.fields):
         d = _decide(f, question_text(f, step, company), bank, codes)
+        if isinstance(d, _Unknown) and (alt := previous_work_question(f, company, tenant)):
+            d2 = _decide(f, alt, bank, codes)  # owner decision A: the seeded answer
+            d = d2 if isinstance(d2, _Action) else d
         if isinstance(d, _Action):
             actions.append((i, d))
         elif isinstance(d, _Unknown):
@@ -460,7 +531,8 @@ async def _apply(driver: StepDriver, a: _Action) -> None:
         await driver.set_date(a.field, *a.day_month_year)
 
 
-async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, company: str = "") -> FillOutcome:
+async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, company: str = "",
+                    tenant: str = "") -> FillOutcome:
     """Fill one step from the bank (see the module docstring). `page` is a Playwright page (or a
     StepDriver in tests). `delay` is awaited before every DOM action, for pacing. `company` names
     whose form this is (default: the one read_step was given); consent questions carry it."""
@@ -468,12 +540,23 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
         return FillOutcome((), (), None)
     company = company or step.company
     driver = page if isinstance(page, StepDriver) else PlaywrightStepDriver(page)
-    planned, unknown, unsupported = _plan(step, bank, company)
+    planned, unknown, unsupported = _plan(step, bank, company, tenant)
     if unsupported:
         return FillOutcome((), _unique(unknown), unsupported[0])
     ready: list[_Action] = []
     try:
         for i, a in planned:
+            if a.op == "source":  # owner decision B on a searchable prompt, then the bank
+                found = await _source_by_search(driver, a.field, delay)
+                if found is None and (e := _saved(bank, a.value, False)) is not None:
+                    a = replace(a, op="prompt", value=e.answer.strip(), entry_id=e.id)
+                elif found is None:
+                    if a.field.required:
+                        unknown.append((i, Question(a.value, "text")))
+                    continue
+                else:
+                    ready.append(replace(a, op="prompt", value=found[0], label=found[1]))
+                    continue
             if a.op != "prompt":
                 ready.append(a)
                 continue
@@ -503,6 +586,18 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
     except (FillError, PlaywrightError) as e:
         return FillOutcome(tuple(filled), (), _reason(e))
     return FillOutcome(tuple(filled), (), None)
+
+
+async def _source_by_search(driver, f: FieldView, delay: Delay) -> tuple[str, str] | None:
+    """(search, option) for owner decision B on a prompt. A search lists matching leaves at every level of
+    a hierarchical picker, so one level of sub-lists is covered. Groups are tried in order."""
+    for searches, pattern in SOURCE_GROUPS:
+        for search in searches:
+            await delay()
+            for option in await driver.prompt_options(f, search):
+                if pattern.search(option):
+                    return search, option
+    return None
 
 
 def _reason(e: Exception) -> str:
@@ -629,7 +724,37 @@ class PlaywrightStepDriver:
             raise FillError(f"Reading options changed '{label}'")
         return tuple(t for t in texts if t)
 
+    async def _choose_radio(self, f: FieldView, label: str) -> bool:
+        """Click the radio whose label is `label` and check it took. False when the field has no radios."""
+        wrapper = self._wrapper(f.automation_id)
+        radios = wrapper.locator(S.RADIO)
+        try:
+            labels = await radios.evaluate_all(_RADIO_LABELS_JS, _JS_ARGS)
+        except PlaywrightError as e:
+            raise FillError(f"'{f.label}' is no longer on the page") from e
+        if not labels:
+            return False
+        if label not in labels:
+            raise FillError(f"'{f.label}' has no option '{label}'")
+        radio = radios.nth(labels.index(label))
+        try:
+            try:
+                await radio.click(timeout=ACTION_TIMEOUT_MS)
+            except PlaywrightError:  # a styled radio: the input hides behind its label
+                rid = await radio.get_attribute("id")
+                if not rid:
+                    raise
+                await self._page.locator(f"label[for={_q(rid)}]").first.click(timeout=ACTION_TIMEOUT_MS)
+            on = await radio.evaluate("r => r.checked || r.getAttribute('aria-checked') === 'true'")
+        except PlaywrightError as e:
+            raise FillError(f"Could not choose '{label}' in '{f.label}'") from e
+        if not on:
+            raise FillError(f"'{label}' did not stay chosen in '{f.label}'")
+        return True
+
     async def choose_option(self, f: FieldView, label: str) -> None:
+        if await self._choose_radio(f, label):
+            return
         button = self._wrapper(f.automation_id).locator(S.LISTBOX_BUTTON).first
         try:
             lb = await self._open_listbox(button)
@@ -781,11 +906,22 @@ _JS_HELPERS = r"""
   };
   const isHoneypot = e => e.matches(s.honeypot)
     || (e.getAttribute('name') === s.honeypotName && labelText(e).toLowerCase().includes(s.honeypotLabel));
+  // A required marker in a label / legend: <abbr>*</abbr>, a span or abbr holding only "*", or text ending "*".
+  const starred = el => !!el && (!!el.querySelector(s.mark)
+    || [...el.querySelectorAll('span, abbr')].some(e => clean(e.textContent) === '*')
+    || /\*$/.test(clean(el.textContent)));
+  const radioLabel = r => {
+    const l = (r.id && document.querySelector(s.labelFor.replace('{id}', CSS.escape(r.id)))) || r.closest('label');
+    return clean(l ? l.textContent : (r.getAttribute('aria-label') || r.value || ''));
+  };
   const pickText = w => {
     const all = [...w.querySelectorAll(s.textControl)].filter(e => visible(e) && !isHoneypot(e));
     return all.find(e => e.matches(s.textarea)) || all.find(e => e.tagName === 'INPUT') || null;
   };
 """
+_RADIO_LABELS_JS = "(radios, s) => {" + _JS_HELPERS + """
+  return radios.map(radioLabel);
+}"""
 _PICK_TEXT_JS = "(w, s) => {" + _JS_HELPERS + """
   const c = pickText(w);
   return c ? [...w.querySelectorAll(s.textControl)].indexOf(c) : -1;
@@ -811,8 +947,12 @@ _READ_JS = "(s) => {" + _JS_HELPERS + r"""
     if ([...w.querySelectorAll(s.anyInput)].some(isHoneypot)) continue;
     if (w.querySelector(s.password)) continue;  // account fields: signing in is the caller's job
     const key = w.getAttribute('data-automation-id').slice(s.prefix.length);
-    let kind = null, control = null, value = '', listbox = false;
+    let kind = null, control = null, value = '', listbox = false, options = [], radioGroup = null;
     const btn = w.querySelector(s.listbox), prompt = w.querySelector(s.prompt);
+    const radioEls = [...w.querySelectorAll(s.radio)].filter(r => {
+      const l = r.id && document.querySelector(s.labelFor.replace('{id}', CSS.escape(r.id)));
+      return shown(r) || (l && shown(l));  // styled radios hide the input behind their label
+    });
     const dateEl = w.querySelector(s.date), file = w.querySelector(s.file);
     if (btn) {
       kind = 'choice'; control = btn; listbox = true;
@@ -828,6 +968,14 @@ _READ_JS = "(s) => {" + _JS_HELPERS + r"""
     } else if (file) {
       kind = 'file'; control = w.querySelector(s.selectFiles) || file;
       value = [...w.querySelectorAll(s.fileName)].map(e => clean(e.textContent)).join(', ');
+    } else if (radioEls.length) {
+      // A radio group (round 3, Haleon "Have you worked for Haleon in the past?"): one choice.
+      kind = 'choice';
+      radioGroup = w.querySelector(s.radioGroup) || radioEls[0].closest('fieldset') || w;
+      control = radioGroup;
+      options = radioEls.map(radioLabel);
+      const on = radioEls.find(r => r.checked || r.getAttribute('aria-checked') === 'true');
+      value = on ? radioLabel(on) : '';
     } else {
       const text = pickText(w);
       const box = [...w.querySelectorAll(s.checkbox)].find(shown);
@@ -836,8 +984,14 @@ _READ_JS = "(s) => {" + _JS_HELPERS + r"""
       else if (text) { kind = text.type === 'number' ? 'number' : 'text'; control = text; value = text.value; }
     }
     const cid = control ? (control.id || '') : '';
-    const labelEl = (cid && w.querySelector(s.labelFor.replace('{id}', CSS.escape(cid))))
+    let labelEl = (cid && w.querySelector(s.labelFor.replace('{id}', CSS.escape(cid))))
       || w.querySelector(s.legend) || w.querySelector(s.label);
+    if (radioGroup) {  // the question, never one radio's own label
+      const by = radioGroup.getAttribute('aria-labelledby');
+      const isRadioLabel = l => !!l.querySelector(s.radio) || radioEls.some(r => r.id && l.getAttribute('for') === r.id);
+      labelEl = w.querySelector(s.legend) || (by && document.getElementById(by))
+        || [...w.querySelectorAll(s.label)].find(l => !isRadioLabel(l)) || null;
+    }
     const aria = control ? (control.getAttribute('aria-label') || '') : '';
     const label = unmarked(labelEl) || clean(aria.replace(/ Required$/, '')) || key;
     const group = w.closest(s.section);
@@ -848,15 +1002,19 @@ _READ_JS = "(s) => {" + _JS_HELPERS + r"""
     if (!kind || !shown(kind === 'file' ? w : control)) {
       // A field read_step cannot use (a radio group, a hidden checkbox behind a styled box): report it
       // when it is required, so the step is not taken as complete.
-      const marked = !!w.querySelector(s.label + ' ' + s.mark + ', ' + s.legend + ' ' + s.mark)
+      const marked = [...w.querySelectorAll(s.label + ', ' + s.legend)].some(starred)
         || !!w.querySelector(s.requiredDescendant)
         || [...w.querySelectorAll(s.ariaLabelled)].some(e => e.getAttribute('aria-label').endsWith(s.requiredSuffix));
       if (shown(w) && marked) fields.push({aid, label, kind: 'unsupported', required: true, value: '', listbox: false, section});
       continue;
     }
-    const required = !!(labelEl && labelEl.querySelector(s.mark)) || control.getAttribute('aria-required') === 'true'
-      || aria.endsWith(s.requiredSuffix);
-    fields.push({aid, label, kind, required, value: (value || '').trim(), listbox, section});
+    // Required (round 3, hardened): any marker shape in the label/legend, aria-required or `required` on
+    // the control, the group, or any of its radios, or " Required" at the end of an aria-label.
+    const required = starred(labelEl) || control.getAttribute('aria-required') === 'true' || control.required === true
+      || control.hasAttribute('required') || aria.endsWith(s.requiredSuffix)
+      || radioEls.some(r => r.required || r.getAttribute('aria-required') === 'true')
+      || (!!radioGroup && !!radioGroup.closest('[aria-required="true"]'));
+    fields.push({aid, label, kind, required, value: (value || '').trim(), listbox, section, options});
   }
   return {title, review, intro, fields};
 }"""
@@ -873,6 +1031,7 @@ _JS_ARGS = {
     "password": S.PASSWORD_INPUT, "honeypot": S.HONEYPOT, "anyInput": S.ANY_INPUT,
     "hiddenAncestor": S.HIDDEN_ANCESTOR, "ariaLabelled": S.ARIA_LABELLED, "honeypotName": S.HONEYPOT_NAME, "honeypotLabel": S.HONEYPOT_LABEL_TEXT,
     "section": S.SECTION_GROUP, "instructions": S.INSTRUCTIONAL_TEXT,
+    "radio": S.RADIO, "radioGroup": S.RADIO_GROUP,
 }
 _PENDING_JS = """
 (s) => {
@@ -909,7 +1068,7 @@ async def read_step(page, *, company: str = "", delay: Delay | None = None) -> S
     driver = PlaywrightStepDriver(page)
     fields = []
     for r in data["fields"]:
-        options = ()
+        options = tuple(r.get("options") or ())  # radio groups list theirs
         if r["listbox"]:
             await delay()
             options = await driver.listbox_options(r["aid"], r["label"])

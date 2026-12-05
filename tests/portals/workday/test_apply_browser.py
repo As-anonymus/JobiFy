@@ -240,9 +240,10 @@ async def test_resume_uploaded_byte_for_byte(adapter, context, resume):
     assert created["email"] == "owner@example.com"
     assert created["password"] == created["verify"] == accounts.get_or_create_password("expedia")[0]
     assert created["honeypot"] == "" and created["consent"] is True and created["hiddenSubmitClicks"] == 0
-    # My Information needs "How did you hear about us?": asked, and Save and Continue never clicked.
+    # My Information: "How did you hear about us?" is chosen by owner decision B (round 3); the phone
+    # number is asked, and Save and Continue never clicked.
     assert r.outcome == "needs_answer", r.reason
-    assert any("hear about us" in q.text.lower() for q in r.questions)
+    assert [q.text for q in r.questions] == ["Phone number"]
     assert r.used_entry_ids == (50,)
     assert site.served == ["/en-US/search/job/India---Bangalore/Data-Scientist-III---Loyalty-Analytics_R-111579-1",
                            "/en-US/search/job/India---Bangalore/Data-Scientist-III---Loyalty-Analytics_R-111579-1"
@@ -351,3 +352,34 @@ async def test_chooser_state_and_social_buttons(context):
     assert st.auth == "chooser" and not st.verify and not st.container
     st = await state_of(context, fixture("15_sign_in_email.html"))
     assert st.auth == "sign_in" and not st.auth_error
+
+
+# --- Round 3: the DOM saved on failure ---
+
+async def test_page_html_strips_scripts_and_blanks_passwords(context):
+    p = await context.new_page()
+    await context.route("**/*", lambda route: route.abort())
+    try:
+        await p.set_content(
+            '<html><head><script>window.secret = "in-a-script";</script></head><body>'
+            '<div data-automation-id="signInContent"><input data-automation-id="email" value="owner@example.com">'
+            f'<input type="password" data-automation-id="password" value="{PASSWORD}">'
+            '<input type="text" id="typed"><div data-automation-id="errorMessage">Wrong password.</div></div>'
+            '<script>document.title = "x";</script></body></html>')
+        await p.fill('[data-automation-id="password"]', PASSWORD + "-typed")
+        await p.fill("#typed", "Pune")
+        html = await PlaywrightApplyPage(p).page_html()
+    finally:
+        await p.close()
+    assert html and "Wrong password." in html and 'value="Pune"' in html  # current values kept for debugging
+    assert "<script" not in html and "in-a-script" not in html
+    assert PASSWORD not in html  # neither the attribute nor the typed value
+
+
+async def test_sign_in_failure_saves_html_without_the_password(adapter, context):
+    accounts.set_secret("workday_password:expedia", PASSWORD)
+    site = FakeWorkday(sign_in_error=True)
+    await context.route("**/*", site.handle)
+    r = await adapter.apply(job(), AnswerBank([]))
+    assert r.outcome == "failed" and r.page_html and "Wrong email address or password." in r.page_html
+    assert PASSWORD not in r.page_html and "<script" not in r.page_html

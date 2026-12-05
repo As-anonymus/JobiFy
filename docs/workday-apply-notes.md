@@ -69,6 +69,18 @@ Container: `[data-automation-id="signInContent"]`, `h3#authViewTitle` = `Create 
 - Haleon's Create Account matched §2 except that it had **no privacy checkbox**. No email verification was needed: the next page was `applyFlowAutoFillPage`.
 - The sign-in error and the verify-email page are still unobserved.
 
+### 2b. Haleon My Information (screenshot only, 2026-12-05; NO DOM yet)
+
+- Save and Continue stayed on My Information with an Errors panel: "How Did You Hear About Us?" (a prompt, ☰ icon),
+  "Have you worked for Haleon in the past?" (Yes / No **radio group**) and "Postal Code", each "is required and must
+  have a value". Name labels are "Given Name(s)" / "Family Name".
+- Round-3 handling, all on unobserved DOM: radio groups read as a choice (label from legend / aria-labelledby / the
+  non-radio label); required from any marker shape (`*` in abbr/span or at the end of the label, `aria-required` on
+  control / group / radio, `required`); names recognised by label; owner decisions A ("worked for <company> before?" →
+  seeded "No") and B (source: career site, then advert, then job board); a step with controls but no fields read
+  fails instead of continuing; the page HTML (scripts stripped, passwords blanked) is saved next to the failure
+  screenshot so the next failure brings the DOM.
+
 ## 3. Autofill with Resume (step 1 of 6 once signed in)
 
 Container `applyFlowAutoFillPage` (#129):

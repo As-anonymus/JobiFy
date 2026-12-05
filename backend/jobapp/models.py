@@ -218,8 +218,10 @@ ANSWER_SEED = (
     ("Field of study", ["field of study", "major", "specialization", "specialisation"], "choice", False),
     ("LinkedIn URL", ["linkedin", "linkedin url", "linkedin profile", "linkedin profile url", "social network url"],
      "text", False),
+    # Owner decision A (Workday round 3): "Have you worked for <company> before?" is answered "No".
+    ("Previously worked for this company", ["previously worked for this company"], "choice", False),
 )
-SEED_ANSWERS = {"Phone device type": "Mobile"}
+SEED_ANSWERS = {"Phone device type": "Mobile", "Previously worked for this company": "No"}
 
 
 # One-time fixes to seeded aliases that matched questions they do not answer: (label, the aliases as

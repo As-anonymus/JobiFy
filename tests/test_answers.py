@@ -85,9 +85,9 @@ def test_record_answer_does_not_fill_seed_for_a_question_with_more_in_it(session
 
 def test_seed_once(session):
     count = len(session.scalars(select(AnswerEntry)).all())
-    assert count == 21
+    assert count == 22
     ensure_defaults(session)
-    assert len(session.scalars(select(AnswerEntry)).all()) == 21
+    assert len(session.scalars(select(AnswerEntry)).all()) == 22
     cur = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Current CTC"))
     assert cur.sensitive and cur.kind == "number" and cur.answer == ""
 
@@ -447,3 +447,14 @@ def test_resolve_exact_only_needs_the_whole_question_as_label_or_alias():
     assert bank.resolve(q, exact_only=True) == Resolved(2, "No")
     assert AnswerBank([E("Privacy notice", "Yes", ["accept the privacy notice"], "choice")]).resolve(
         q, exact_only=True) is None
+
+
+def test_previously_worked_seed_answers_no(session):
+    """Owner decision A (round 3): the seed answers "No" from the start, and top-up adds it to old installs."""
+    e = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Previously worked for this company"))
+    assert e.answer == "No" and e.kind == "choice"
+    session.delete(e)
+    session.commit()
+    ensure_defaults(session)
+    e = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Previously worked for this company"))
+    assert e.answer == "No"

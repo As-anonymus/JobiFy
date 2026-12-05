@@ -49,9 +49,10 @@ LOAD_BUDGET = timedelta(minutes=10)  # per discover() call; the scan timeout is 
 DETAIL_GAP_SECONDS = (20, 40)
 
 # Apply (Task 7). The queue gives a job 300 s: the flow (page opening included) gets 270 s, then a
-# failure screenshot and closing the page get 5 s each, so everything ends inside the queue's budget.
+# failure screenshot, the page HTML and closing the page get 5 s each, so everything ends inside the queue's budget.
 APPLY_DEADLINE_SECONDS = 270
 SCREENSHOT_BUDGET_S = 5
+HTML_BUDGET_S = 5  # round 3: the page's DOM is saved with failed / needs_answer results
 CLOSE_BUDGET_S = 5
 POLL_SECONDS = 0.25
 STATE_TIMEOUT_S = 25.0  # a page or form to show up after a navigation or click
@@ -299,6 +300,12 @@ class WorkdayAdapter:
                 except Exception:
                     shot = None
                 result = replace(result, screenshot=shot)
+            if result.outcome != "applied" and run.page is not None:
+                try:
+                    html = await asyncio.wait_for(run.page.page_html(), HTML_BUDGET_S)
+                except Exception:
+                    html = None
+                result = replace(result, page_html=run.scrub(html) if html else None)
             log.info("Workday apply for %s: %s %s", job.company, result.outcome, result.reason)
             return result
         finally:
@@ -328,6 +335,14 @@ class WorkdayAdapter:
         async with httpx.AsyncClient(timeout=30) as http:
             client = gmail.build_gmail_client(self._settings or get_settings(), http)
             return await gmail.find_verification_link(client, host, since, timeout_s=timeout_s)
+
+
+_REQUIRED_ERROR = re.compile(r"The field (.+?) is required and must have a value", re.I)
+
+
+def _required_names(errors: str) -> list[str]:
+    """Field names from Workday's "The field X is required and must have a value" errors, deduplicated."""
+    return list(dict.fromkeys(n.strip() for n in _REQUIRED_ERROR.findall(errors or "") if n.strip()))
 
 
 class _ConsentDriver:
@@ -605,7 +620,10 @@ class _ApplyRun:
                 return self._fail(str(e))
             if step.is_review or st.container == S.REVIEW_PAGE_ID:
                 return await self._submit(st, step)
-            outcome = await self.page.fill_step(step, self.bank, self.ad._apply_delay, self.company)
+            if not step.fields and st.control_count:  # read_step missed what the page shows (round 3)
+                return self._fail(f"Could not read the fields on '{step.title or st.title}'; not continued")
+            outcome = await self.page.fill_step(step, self.bank, self.ad._apply_delay, self.company,
+                                                self.site.tenant)
             self._use(outcome.filled)
             if outcome.unsupported:
                 return self._fail(outcome.unsupported)
@@ -626,6 +644,8 @@ class _ApplyRun:
             timeout_s)
         if _ready(after) and after.container != before:
             return None
+        if names := _required_names(after.field_errors):  # round 3: "<company> needs: X, Y"
+            return self._fail(f"{self.company} needs: {', '.join(names)}")
         return self._fail(after.field_errors or after.page_error or f"Workday did not move past '{st.title}'")
 
     async def _submit(self, st: PageState, step: StepView) -> ApplyResult:

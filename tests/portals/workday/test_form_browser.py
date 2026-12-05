@@ -333,7 +333,7 @@ async def test_required_field_read_step_cannot_use_stops_fill(page):
     extra = """
     const root = document.querySelector('[data-automation-id="applyFlowMyInfoPage"]');
     root.insertAdjacentHTML('beforeend',
-      // a radio group (never observed on Workday)
+      // a radio group: supported since round 3 (Haleon), read as a choice
       '<div data-automation-id="formField-shift" data-fkit-id="x--shift"><fieldset><legend>Preferred shift' +
       '<abbr>*</abbr></legend><input type="radio" name="shift" id="r1"><label for="r1">Day</label>' +
       '<input type="radio" name="shift" id="r2"><label for="r2">Night</label></fieldset></div>' +
@@ -341,18 +341,19 @@ async def test_required_field_read_step_cannot_use_stops_fill(page):
       '<div data-automation-id="formField-styled" data-fkit-id="x--styled"><label for="c1">I agree' +
       '<abbr>*</abbr></label><input type="checkbox" id="c1" aria-required="true" style="display:none">' +
       '<span role="presentation"></span></div>' +
-      // a field without a required mark: ignored
+      // a radio without a required mark: an optional choice, left alone
       '<div data-automation-id="formField-misc" data-fkit-id="x--misc"><label>Misc</label>' +
       '<input type="radio" name="misc"></div>');
     """
     await load(page, "05_my_information.html", extra)
     step = await read(page)
     f = by_key(step)
-    assert (f["shift"].kind, f["shift"].label, f["shift"].required) == ("unsupported", "Preferred shift", True)
+    assert (f["shift"].kind, f["shift"].label, f["shift"].required, f["shift"].options) == \
+        ("choice", "Preferred shift", True, ("Day", "Night"))
     assert (f["styled"].kind, f["styled"].required) == ("unsupported", True)
-    assert "misc" not in f
+    assert (f["misc"].kind, f["misc"].required) == ("choice", False)
     out = await fill_step(page, step, AnswerBank([*NAMES, HEAR]), no_sleep)
-    assert out.unsupported == "'Preferred shift' is a required field of an unsupported type" and out.filled == ()
+    assert out.unsupported == "'I agree' is a required field of an unsupported type" and out.filled == ()
     assert await value(page, "#name--legalName--firstName") == "<firstName>"  # nothing written
     assert await text(page, "#source--source") == "Select One"
 
@@ -397,7 +398,7 @@ async def test_fills_text_and_dropdown_in_fixture(page):
     out = await fill_step(page, step, AnswerBank([*NAMES, HEAR, E(4, "Phone number", "98765 43210", ["phone number"])]),
                           no_sleep)
     assert out.unknown == () and out.unsupported is None
-    assert set(out.filled) == {1, 2, 3, 4}
+    assert set(out.filled) == {1, 2, 4}  # source by owner decision B (round 3), not the bank entry 3
     assert await text(page, "#source--source") == "Company Career Site"
     assert await value(page, "#name--legalName--firstName") == "Jane"
     assert await value(page, "#name--legalName--lastName") == "Doe"
@@ -518,3 +519,79 @@ async def test_disclosures_consent_ticked_only_from_saved_answer(page):
     assert out.filled == (3,) and await page.is_checked(box)
     assert await text(page, "#personalInfoPerson--gender") == "Select One"  # optional disclosure untouched
     assert await page.evaluate("window.__nextClicks") == 0
+
+
+# --- Round 3 (Haleon, no DOM yet): radio groups and every required-marker shape ---
+
+def my_info(fields_html: str) -> str:
+    return ('<html><body><main><div data-automation-id="applyFlowPage"><h3 tabindex="-1">My Information</h3>'
+            f'<div data-automation-id="applyFlowMyInfoPage">{fields_html}</div>'
+            '<div data-automation-id="pageFooter"><button data-automation-id="pageFooterNextButton">Save and Continue'
+            '</button></div></div></main></body></html>')
+
+
+def radios(name: str, *labels: str, required_attr: bool = False) -> str:
+    req = " required" if required_attr else ""
+    return "".join(f'<div><input type="radio" id="{name}-{i}" name="{name}" value="{i}"{req}>'
+                   f'<label for="{name}-{i}">{lab}</label></div>' for i, lab in enumerate(labels))
+
+
+ROUND3_FIELDS = (
+    # a: label with a span "*"
+    '<div data-automation-id="formField-postalCode"><label for="p1"><span>Postal Code</span><span>*</span></label>'
+    '<input type="text" id="p1" value=""></div>'
+    # b: label text ending in "*"
+    '<div data-automation-id="formField-city"><label for="c1">City *</label><input type="text" id="c1" value=""></div>'
+    # c: `required` attribute only
+    '<div data-automation-id="formField-addressLine1"><label for="a1">Address Line 1</label>'
+    '<input type="text" id="a1" value="" required></div>'
+    # d: aria-required only
+    '<div data-automation-id="formField-extension"><label for="e1">Phone Extension</label>'
+    '<input type="text" id="e1" value="" aria-required="true"></div>'
+    # e: radio group in a fieldset, legend with abbr "*"
+    '<div data-automation-id="formField-candidateIsPreviousWorker"><fieldset><legend>'
+    'Have you worked for Haleon in the past?<abbr title="required">*</abbr></legend>'
+    + radios("prev", "Yes", "No") + '</fieldset></div>'
+    # f: role=radiogroup with aria-required and aria-labelledby, no legend
+    '<div data-automation-id="formField-relocate"><span id="rl">Open to relocation?</span>'
+    '<div role="radiogroup" aria-labelledby="rl" aria-required="true">' + radios("rel", "Yes", "No") + '</div></div>'
+    # g: radios with the `required` attribute, label element (not for a radio) as the question
+    '<div data-automation-id="formField-shift"><label>Night shifts OK?</label>' + radios("sh", "Yes", "No", required_attr=True)
+    + '</div>'
+    # h: optional radio group (no marker): left alone by R15 (d)
+    '<div data-automation-id="formField-newsletter"><fieldset><legend>Newsletter?</legend>'
+    + radios("nl", "Yes", "No") + '</fieldset></div>'
+)
+
+
+async def test_round3_required_markers_and_radio_groups(page):
+    await page.set_content(my_info(ROUND3_FIELDS))
+    step = await read(page)
+    f = {v.automation_id: v for v in step.fields}
+    assert (f["postalCode"].label, f["postalCode"].required) == ("Postal Code", True)
+    assert (f["city"].label, f["city"].required) == ("City", True)
+    assert f["addressLine1"].required and f["extension"].required
+    prev = f["candidateIsPreviousWorker"]
+    assert (prev.kind, prev.options, prev.required, prev.value, prev.label) == \
+        ("choice", ("Yes", "No"), True, "", "Have you worked for Haleon in the past?")
+    assert (f["relocate"].label, f["relocate"].kind, f["relocate"].required, f["relocate"].options) == \
+        ("Open to relocation?", "choice", True, ("Yes", "No"))
+    assert (f["shift"].label, f["shift"].required) == ("Night shifts OK?", True)
+    assert (f["newsletter"].kind, f["newsletter"].required, f["newsletter"].options) == ("choice", False, ("Yes", "No"))
+
+
+async def test_round3_radio_filled_by_clicking_the_option(page):
+    await page.set_content(my_info(ROUND3_FIELDS))
+    step = await read(page, company="Haleon")
+    prev_entry = E(70, "Previously worked for this company", "No", ["previously worked for this company"], "choice")
+    bank = AnswerBank([prev_entry, E(71, "Postal code", "411001", ["postal code"]), E(72, "City", "Pune", ["city"]),
+                       E(73, "Address line 1", "1 Main St", ["address line 1"]),
+                       E(74, "Phone extension", "12", ["phone extension"]),
+                       E(75, "Open to relocation", "Yes", ["open to relocation"], "choice"),
+                       E(76, "Night shifts OK", "No", ["night shifts ok"], "choice")])
+    out = await fill_step(page, step, bank, no_sleep, company="Haleon")
+    assert out.unknown == () and out.unsupported is None, out
+    assert await page.is_checked("#prev-1") and not await page.is_checked("#prev-0")
+    assert await page.is_checked("#rel-0") and await page.is_checked("#sh-1")
+    assert not await page.is_checked("#nl-0") and not await page.is_checked("#nl-1")  # optional: untouched
+    assert 70 in out.filled
