@@ -568,6 +568,18 @@ PREV = E("Previously worked for this company", "No", ["previously worked for thi
     (WORKED_HERE, "Expedia Group", "expedia"),  # tenant name used
     ("Have you ever worked at Expedia or any of its affiliates?", "Expedia Group", ""),  # suffix dropped
     ("Did you previously work for Haleon?", "Haleon", ""),
+    # Owner decision A is broad (owner, 2026-12-06): the reviewer's cases are answered "No" too.
+    ("Have you ever worked at Expedia or any of its affiliates in any capacity, e.g., full time or part time "
+     "employee, independent contractor, vendor, agency or temporary worker?", "Expedia Group", ""),
+    ("Have you worked for Haleon under a non-compete agreement?", "Haleon", ""),
+    ("Have you worked for Haleon and signed a non-compete?", "Haleon", ""),
+    ("Have you ever worked for Haleon's competitor?", "Haleon", ""),
+    ("Have you ever worked for Haleon’s competitor?", "Haleon", ""),
+    ("Have you worked for Haleon as a contractor?", "Haleon", ""),
+    ("Have you worked for Haleon as an intern?", "Haleon", ""),
+    ("Have you worked for Haleon Inc?", "Haleon", ""),
+    ("Have you worked for Haleon plc before?", "Haleon plc", ""),
+    ("Have you worked for Haleon before?", "Haleon plc", ""),
 ])
 async def test_previously_worked_answered_no(label, company, tenant):
     f = F("q--worked", label, "choice", ("Yes", "No"), True)
