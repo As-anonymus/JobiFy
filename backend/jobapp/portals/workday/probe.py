@@ -67,6 +67,17 @@ async def _wait(page, seconds: float) -> None:
         await asyncio.sleep(0.5)
 
 
+async def _navigate(page, probe: "Probe", site, q: str) -> None:
+    await page.goto(f"{site.base_url}/en-US/{site.site}?q={quote(q)}")
+    await _wait(page, SETTLE_SECONDS)
+    await probe.drain()
+    if probe.first_path and not page.is_closed():
+        await page.goto(f"{site.base_url}/en-US/{site.site}{probe.first_path}")
+        await _wait(page, SETTLE_SECONDS)
+    elif not probe.first_path:
+        print("No jobPostings[0].externalPath captured; skipping the detail step")
+
+
 async def main(argv: list[str] | None = None) -> int:
     use_system_trust()
     ap = argparse.ArgumentParser()
@@ -81,23 +92,19 @@ async def main(argv: list[str] | None = None) -> int:
     try:
         try:
             ctx = await browser.context("workday")
-        except Exception:
+        except Exception as exc:
             print(PROFILE_BUSY)
+            print(f"{type(exc).__name__}: {exc}".splitlines()[0], file=sys.stderr)
             return 2
         print(f"Probing to {out}")
         probe = Probe(out)
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         ctx.on("response", probe.on_response)
-        started = time.monotonic()
-        await page.goto(f"{site.base_url}/en-US/{site.site}?q={quote(args.q)}")
-        await _wait(page, SETTLE_SECONDS)
-        await probe.drain()
-        if probe.first_path and not page.is_closed():
-            await page.goto(f"{site.base_url}/en-US/{site.site}{probe.first_path}")
-            remaining = max(SETTLE_SECONDS, MAX_SECONDS - (time.monotonic() - started))
-            await _wait(page, min(SETTLE_SECONDS, remaining))
-        elif not probe.first_path:
-            print("No jobPostings[0].externalPath captured; skipping the detail step")
+        try:
+            async with asyncio.timeout(MAX_SECONDS):
+                await _navigate(page, probe, site, args.q)
+        except TimeoutError:
+            print(f"{MAX_SECONDS} s deadline reached; stopping")
         await probe.drain()
         print(f"Saved {probe.saved} JSON responses to {out}")
         return 0
