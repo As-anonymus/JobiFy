@@ -73,7 +73,7 @@ function CompanyRow({ c }: { c: WorkdayCompany }) {
           {c.source === "naukri" && <> · <span>added via Naukri</span></>}
         </div>
         <div className="xs muted">{c.last_scan_at ? `Last scan ${relativeTime(c.last_scan_at)} ago` : "Not scanned yet"}</div>
-        {c.last_error && <div className="xs bad">{c.last_error}</div>}
+        {c.last_error && <div className="xs err-text">{c.last_error}</div>}
         {confirming ? (
           <div className="btns">
             <button type="button" className="btn" onClick={() => setConfirming(false)}>Cancel</button>
@@ -97,7 +97,7 @@ function CompanyRow({ c }: { c: WorkdayCompany }) {
 
 export default function WorkdayCompanies() {
   const [adding, setAdding] = useState(false);
-  const { data, isError, error } = useQuery({
+  const { data, isError, error, isPending, refetch } = useQuery({
     queryKey: ["workday-companies"],
     queryFn: () => apiGet<WorkdayCompany[]>("/api/workday/companies"),
   });
@@ -109,7 +109,13 @@ export default function WorkdayCompanies() {
         <button type="button" className="pill acc" onClick={() => setAdding(true)}>+ Add company</button>
       </div>
       {adding && <AddForm onClose={() => setAdding(false)} />}
-      {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
+      {isPending && <p className="muted">Loading…</p>}
+      {isError && (
+        <div>
+          <p className="err-text" role="alert">{error instanceof Error ? error.message : "Failed to load"}</p>
+          <button type="button" className="btn" onClick={() => refetch()}>Retry</button>
+        </div>
+      )}
       {data && data.length === 0 && <p className="muted">No companies yet.</p>}
       {data && data.length > 0 && <div className="card list">{data.map((c) => <CompanyRow key={c.id} c={c} />)}</div>}
     </div>

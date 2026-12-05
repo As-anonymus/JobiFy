@@ -50,6 +50,21 @@ export default function More() {
             <div className="xs muted">{me.data?.email ?? "…"}</div>
           </div>
         </div>
+        {conns.isError && (
+          <>
+            <div className="set">
+              <div className="main">
+                <div className="t">Gmail</div>
+                <div className="xs muted">Couldn't check Gmail</div>
+              </div>
+            </div>
+            <div className="btns">
+              <button type="button" className="btn pri" onClick={() => window.location.assign("/auth/gmail/connect")}>
+                Connect Gmail
+              </button>
+            </div>
+          </>
+        )}
         {conns.data && (
           <>
             <div className="set">

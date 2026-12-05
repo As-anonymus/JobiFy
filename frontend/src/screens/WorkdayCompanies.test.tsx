@@ -16,7 +16,7 @@ test("lists companies and toggles enabled", async () => {
   renderAt("/more/workday");
   expect(await screen.findByText("Deutsche Bank")).toBeInTheDocument();
   expect(screen.getByText("added via Naukri")).toBeInTheDocument();
-  expect(screen.getByText("HTTP 500")).toBeInTheDocument();
+  expect(screen.getByText("HTTP 500")).toHaveClass("err-text");
   await userEvent.click(screen.getByRole("switch", { name: "Deutsche Bank enabled" }));
   await waitFor(() => expect(calls).toContainEqual(["PATCH", "/api/workday/companies/1", { enabled: false }]));
 });
@@ -55,4 +55,12 @@ test("delete confirms first", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Delete Deutsche Bank" }));
   await userEvent.click(screen.getByRole("button", { name: "Delete?" }));
   await waitFor(() => expect(calls).toContainEqual(["DELETE", "/api/workday/companies/1"]));
+});
+
+test("shows loading then a retryable error when the fetch fails", async () => {
+  mockFetch({ ...ME, "/api/workday/companies": [500, { detail: "boom" }] });
+  renderAt("/more/workday");
+  expect(screen.getByText("Loading…")).toBeInTheDocument();
+  expect(await screen.findByText("boom")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });

@@ -63,3 +63,10 @@ test("workday companies row navigates", async () => {
   await userEvent.click(await screen.findByText("Workday companies"));
   expect(await screen.findByRole("heading", { name: "Workday companies" })).toBeInTheDocument();
 });
+
+test("gmail row still offers connect when /api/connections fails", async () => {
+  mockFetch({ ...CONN_BASE, "/api/connections": [500, { detail: "x" }] });
+  renderAt("/more");
+  expect(await screen.findByText("Couldn't check Gmail")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Connect Gmail" })).toBeInTheDocument();
+});
