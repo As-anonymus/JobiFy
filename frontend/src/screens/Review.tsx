@@ -155,7 +155,12 @@ export default function Review() {
             ) : (
               <div className="btns">
                 <button type="button" className="btn" onClick={() => act.mutate({ id: c.id, action: "skip" })}>Skip</button>
-                {c.job.external_kind ? (
+                {c.job.external_kind === "workday" ? (
+                  <>
+                    <a className="btn" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">Company site</a>
+                    <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "apply" })}>Apply</button>
+                  </>
+                ) : c.job.external_kind ? (
                   <>
                     <a className="btn" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">Company site</a>
                     <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "mark-applied" })}>Mark applied</button>

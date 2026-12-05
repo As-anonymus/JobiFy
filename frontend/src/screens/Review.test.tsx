@@ -116,6 +116,16 @@ describe("Review", () => {
     expect(a).toHaveAttribute("rel", "noopener noreferrer");
   });
 
+  test("Naukri to Workday job offers Apply, which the app does itself", async () => {
+    const card = { ...CARD_60, job: { ...CARD_60.job, external_kind: "workday", external_url: "https://x.wd3.myworkdayjobs.com/S/job/A_1" } };
+    const calls = mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] }, [`POST /api/applications/${card.id}/apply`]: { ...card, status: "queued" } });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/${card.id}/apply`]));
+    expect(screen.getByText("Company site").closest("a")).toHaveAttribute("href", "https://x.wd3.myworkdayjobs.com/S/job/A_1");
+    expect(screen.queryByText("Mark applied")).toBeNull();
+  });
+
   test("segmented control switches lists; empty state shows next scan", async () => {
     mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [CARD_60] } });
     renderAt("/review");
