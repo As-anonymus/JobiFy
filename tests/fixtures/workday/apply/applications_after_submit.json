@@ -1,0 +1,31 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/cxs/expedia/search/applications?type=active&limit=4",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": {
+  "total": 1,
+  "data": [
+   {
+    "applicationId": "<application-id>",
+    "applicationType": "EXTERNAL",
+    "canWithdraw": false,
+    "candidateCanUploadAdditionalAttachments": false,
+    "dateApplied": "5 December 2026",
+    "dateCreated": "Created on 5 December 2026",
+    "draft": false,
+    "hasAwaitingTasks": false,
+    "hasCompletedTasks": false,
+    "hasTasks": false,
+    "jobPostingAnchorId": "Data-Scientist-III---Loyalty-Analytics_R-111579-1",
+    "jobRequisitionId": "R-111579",
+    "posting": {
+     "isPosted": true,
+     "anchorHasActivePosting": true
+    },
+    "postingTitle": "Data Scientist III – Loyalty Analytics",
+    "status": "Application Received"
+   }
+  ]
+ }
+}

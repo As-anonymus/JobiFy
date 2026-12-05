@@ -1,0 +1,178 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/common/expedia/questionnaire/be9d22a83c52100160d159b2ae260000",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": {
+  "id": "be9d22a83c52100160d159b2ae260000",
+  "questions": [
+   {
+    "id": "be9d22a83c52100160d15b7fcce20005",
+    "body": "<p><span>We value the authenticity and originality of responses during our assessment and interview process. Therefore, we ask that you not use Artificial Intelligence (AI) to answer questions. We believe that genuine, personal insights are crucial for a meaningful evaluation. By proceeding, you acknowledge and agree not to utilize any AI tools during the assessment and/or interview process. Note that If selected to interview, you may request a disability accommodation and usage of tools may be considered.<span> </span></span><b>Please enter “Yes” if you acknowledge</b><span>. If you enter “No” we may not consider your application.</span></p>",
+    "order": "i",
+    "possibleAnswers": [
+     {
+      "id": "470c3afdb17810007f634e3ee36f0001",
+      "answerText": "Yes",
+      "order": "a"
+     },
+     {
+      "id": "470c3afdb17810007f634ee1ef5d0000",
+      "answerText": "No",
+      "order": "b"
+     }
+    ],
+    "required": true,
+    "type": {
+     "id": "c4d9bd57996c10002583f04b9fc30042",
+     "descriptor": "Multiple Choice - Single Select"
+    }
+   },
+   {
+    "id": "be9d22a83c52100160d15ae631df000c",
+    "body": "Are you eligible to work in the location you are applying to?",
+    "order": "h",
+    "possibleAnswers": [
+     {
+      "id": "d7f2ce1b8395106d4bf9bc83d347ca8f",
+      "answerText": "Yes",
+      "order": "a"
+     },
+     {
+      "id": "d7f2ce1b8395106d4bf9bc8b1c08ca90",
+      "answerText": "No",
+      "order": "b"
+     }
+    ],
+    "required": true,
+    "type": {
+     "id": "c4d9bd57996c10002583f04b9fc30042",
+     "descriptor": "Multiple Choice - Single Select"
+    }
+   },
+   {
+    "id": "be9d22a83c52100160d15ae631df000b",
+    "body": "If you are currently employed, what is your notice period?",
+    "order": "g",
+    "required": false,
+    "type": {
+     "id": "c4d9bd57996c100025ab7d7f5aed0046",
+     "descriptor": "Text"
+    }
+   },
+   {
+    "id": "be9d22a83c52100160d15ae631df000a",
+    "body": "What is your minimum base salary or range you are expecting in your next role?",
+    "order": "f",
+    "required": false,
+    "type": {
+     "id": "c4d9bd57996c100025ab7d7f5aed0046",
+     "descriptor": "Text"
+    }
+   },
+   {
+    "id": "be9d22a83c52100160d15ae631df0007",
+    "body": "This position will require the successful completion of a background check as allowed by applicable law. Such a check may involve us processing information about any past education, employment, credit and/or criminal history. This processing is always conducted in accordance with our privacy notice (please find a hyperlink at the bottom of this page). Any information that you disclose or that is discovered will not necessarily disqualify you from employment. Should you receive an offer of employment requiring us to complete a criminal background check, would you be willing to authorise such processing?",
+    "order": "e",
+    "possibleAnswers": [
+     {
+      "id": "7a528db54abb0108f445bcd8f2018f93",
+      "answerText": "Yes",
+      "order": "a"
+     },
+     {
+      "id": "7a528db54abb01bb6dc2bcd8f2019093",
+      "answerText": "No",
+      "order": "b"
+     }
+    ],
+    "required": true,
+    "type": {
+     "id": "c4d9bd57996c10002583f04b9fc30042",
+     "descriptor": "Multiple Choice - Single Select"
+    }
+   },
+   {
+    "id": "be9d22a83c52100160d15ae631df0003",
+    "body": "Would you be open to relocation? (National / International)",
+    "order": "d",
+    "possibleAnswers": [
+     {
+      "id": "d7f2ce1b8395106d4bf9c6a0e478ca9d",
+      "answerText": "Nationally",
+      "order": "a"
+     },
+     {
+      "id": "d7f2ce1b8395106d4bf9c6bd7fb9ca9e",
+      "answerText": "Internationally",
+      "order": "b"
+     },
+     {
+      "id": "d7f2ce1b8395106d4bf9c6c5da45ca9f",
+      "answerText": "No",
+      "order": "c"
+     }
+    ],
+    "required": false,
+    "type": {
+     "id": "c4d9bd57996c10002583f04b9fc30042",
+     "descriptor": "Multiple Choice - Single Select"
+    }
+   },
+   {
+    "id": "be9d22a83c52100160d15ae631df0002",
+    "body": "If the job description indicates that the position could be located in more than one location, please indicate your location preference.",
+    "order": "c",
+    "required": false,
+    "type": {
+     "id": "c4d9bd57996c100025ab7d7f5aed0046",
+     "descriptor": "Text"
+    }
+   },
+   {
+    "id": "be9d22a83c52100160d15a4c5a8c0003",
+    "body": "Are you subject to any non-competition, non-disclosure or other agreement that would preclude or restrict your employment at Expedia?",
+    "order": "b",
+    "possibleAnswers": [
+     {
+      "id": "d7f2ce1b8395106d4bf9c90fc573caa2",
+      "answerText": "Yes",
+      "order": "a"
+     },
+     {
+      "id": "d7f2ce1b8395106d4bf9c9183ef8caa3",
+      "answerText": "No",
+      "order": "b"
+     }
+    ],
+    "required": false,
+    "type": {
+     "id": "c4d9bd57996c10002583f04b9fc30042",
+     "descriptor": "Multiple Choice - Single Select"
+    }
+   },
+   {
+    "id": "be9d22a83c52100160d15a4c5a8c0000",
+    "body": "Have you ever worked at Expedia or any of its affiliates in any capacity, e.g., full time or part time employee, independent contractor, vendor, agency or temporary worker?",
+    "order": "a",
+    "possibleAnswers": [
+     {
+      "id": "2b79c95966c9010ae92aed37f301a88f",
+      "answerText": "Yes",
+      "order": "a"
+     },
+     {
+      "id": "2b79c95966c90149d453ed37f301a98f",
+      "answerText": "No",
+      "order": "b"
+     }
+    ],
+    "required": true,
+    "type": {
+     "id": "c4d9bd57996c10002583f04b9fc30042",
+     "descriptor": "Multiple Choice - Single Select"
+    }
+   }
+  ]
+ }
+}

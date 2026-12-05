@@ -1,0 +1,58 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/namedefinition?country=c4f78be1a8f14da0ab49ce1162348a5e",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": {
+  "definitions": {
+   "name": {
+    "required": [
+     "firstName",
+     "lastName"
+    ],
+    "properties": {
+     "firstName": {
+      "hidden": false,
+      "label": "Given Name(s)",
+      "order": "b",
+      "type": "string",
+      "showDisplayOnlyOnPreferred": false,
+      "readOnly": false
+     },
+     "lastName": {
+      "hidden": false,
+      "label": "Family Name",
+      "order": "d",
+      "type": "string",
+      "showDisplayOnlyOnPreferred": false,
+      "readOnly": false
+     },
+     "firstNameLocal": {
+      "hidden": false,
+      "label": "Local Given Name(s)",
+      "order": "e",
+      "type": "string",
+      "showDisplayOnlyOnPreferred": false,
+      "readOnly": false
+     },
+     "lastNameLocal": {
+      "hidden": false,
+      "label": "Local Family Name",
+      "order": "g",
+      "type": "string",
+      "showDisplayOnlyOnPreferred": false,
+      "readOnly": false
+     },
+     "id": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "allOf": [
+   {
+    "$ref": "#/definitions/name"
+   }
+  ]
+ }
+}

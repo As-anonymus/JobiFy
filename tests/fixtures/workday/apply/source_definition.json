@@ -1,0 +1,71 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/jobapplication/<application-id>/source",
+ "status": 200,
+ "method": "POST",
+ "request_post_data": "{}",
+ "body": {
+  "allOf": [
+   {
+    "$ref": "#/definitions/source"
+   }
+  ],
+  "definitions": {
+   "source": {
+    "required": [
+     "source"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "shareReferenceID": {
+      "hidden": false,
+      "label": "Share Reference ID",
+      "readOnly": false,
+      "type": "string"
+     },
+     "referredBy": {
+      "hidden": true,
+      "label": "What's their name or email address?",
+      "readOnly": false,
+      "type": "string"
+     },
+     "sourcePopulatedFromUrl": {
+      "hidden": false,
+      "label": "Source Populated From URL",
+      "readOnly": false,
+      "type": "boolean"
+     },
+     "id": {
+      "hidden": false,
+      "readOnly": true,
+      "type": "string"
+     },
+     "source": {
+      "hidden": false,
+      "label": "How Did You Hear About Us?",
+      "promptUrl": "/wday/calypso/cxs/jobapplication/expedia/values/sources/sources",
+      "readOnly": false,
+      "$ref": "#/definitions/applicantSourceSubView"
+     }
+    },
+    "type": "object"
+   },
+   "applicantSourceSubView": {
+    "additionalProperties": false,
+    "properties": {
+     "descriptor": {
+      "hidden": false,
+      "readOnly": true,
+      "type": "string"
+     },
+     "id": {
+      "hidden": false,
+      "readOnly": true,
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "additionalProperties": false
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/values/personalInfo/gender?jobApplication=<application-id>",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": [
+  {
+   "id": "c553432013ba103b02d27e13690c17bd",
+   "descriptor": "Female"
+  },
+  {
+   "id": "c553432013ba103b02d27fcaec2017be",
+   "descriptor": "Male"
+  },
+  {
+   "id": "c553432013ba103b02d2815994d917bf",
+   "descriptor": "Undeclared"
+  }
+ ]
+}

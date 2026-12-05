@@ -1,0 +1,32 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/values/educations/degrees?country=c4f78be1a8f14da0ab49ce1162348a5e",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": [
+  {
+   "id": "e87f304d06be103ec1f4e3a0d76e05a8",
+   "descriptor": "High School"
+  },
+  {
+   "id": "e87f304d06be103ec1f4e1e426e105a7",
+   "descriptor": "Associates"
+  },
+  {
+   "id": "e87f304d06be103ec1f4e063119a05a6",
+   "descriptor": "Bachelors"
+  },
+  {
+   "id": "e87f304d06be103ec1f4de61fff605a5",
+   "descriptor": "Masters"
+  },
+  {
+   "id": "e87f304d06be103ec1f4d42cec0005a4",
+   "descriptor": "Doctorate"
+  },
+  {
+   "id": "74f420bc85d610015891bc37905c0000",
+   "descriptor": "MBA"
+  }
+ ]
+}

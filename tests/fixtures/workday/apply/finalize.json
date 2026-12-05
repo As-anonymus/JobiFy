@@ -1,0 +1,12 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/cxs/expedia/jobapplication/<application-id>/finalize",
+ "status": 200,
+ "method": "POST",
+ "request_post_data": "{}",
+ "body": {
+  "id": "<submitted-application-id>",
+  "person": {
+   "id": "<person-id>"
+  }
+ }
+}

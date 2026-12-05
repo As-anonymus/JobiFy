@@ -1,0 +1,85 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/jobapplication/<application-id>/workexperiences",
+ "status": 200,
+ "method": "POST",
+ "request_post_data": "<scrubbed>",
+ "body": {
+  "allOf": [
+   {
+    "$ref": "#/definitions/workExperience"
+   }
+  ],
+  "definitions": {
+   "workExperience": {
+    "required": [
+     "jobTitle",
+     "companyName",
+     "startDate"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "endDate": {
+      "hidden": true,
+      "label": "To",
+      "order": "f",
+      "readOnly": false,
+      "format": "date",
+      "precision": "YYYY-MM",
+      "type": "string"
+     },
+     "jobTitle": {
+      "hidden": false,
+      "label": "Job Title",
+      "order": "a",
+      "readOnly": false,
+      "type": "string"
+     },
+     "companyName": {
+      "hidden": false,
+      "label": "Company",
+      "order": "b",
+      "readOnly": false,
+      "type": "string"
+     },
+     "location": {
+      "hidden": false,
+      "label": "Location",
+      "order": "c",
+      "readOnly": false,
+      "type": "string"
+     },
+     "id": {
+      "hidden": false,
+      "readOnly": true,
+      "type": "string"
+     },
+     "roleDescription": {
+      "hidden": false,
+      "label": "Role Description",
+      "order": "g",
+      "readOnly": false,
+      "type": "string"
+     },
+     "startDate": {
+      "hidden": false,
+      "label": "From",
+      "order": "e",
+      "readOnly": false,
+      "format": "date",
+      "precision": "YYYY-MM",
+      "type": "string"
+     },
+     "currentlyWorkHere": {
+      "hidden": false,
+      "label": "I currently work here",
+      "order": "d",
+      "readOnly": false,
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "additionalProperties": false
+ }
+}

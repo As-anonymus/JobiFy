@@ -1,0 +1,140 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/jobapplication/<application-id>/educations",
+ "status": 200,
+ "method": "POST",
+ "request_post_data": "{}",
+ "body": {
+  "allOf": [
+   {
+    "$ref": "#/definitions/education"
+   }
+  ],
+  "definitions": {
+   "education": {
+    "required": [
+     "degree",
+     "schoolName"
+    ],
+    "additionalProperties": false,
+    "properties": {
+     "firstYearAttended": {
+      "hidden": true,
+      "label": "From",
+      "order": "e",
+      "readOnly": false,
+      "format": "date",
+      "precision": "YYYY",
+      "type": "string"
+     },
+     "school": {
+      "hidden": true,
+      "label": "School or University",
+      "order": "a",
+      "readOnly": false,
+      "additionalProperties": false,
+      "properties": {
+       "descriptor": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       },
+       "id": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       },
+       "href": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "lastYearAttended": {
+      "hidden": true,
+      "label": "To (Actual or Expected)",
+      "order": "f",
+      "readOnly": false,
+      "format": "date",
+      "precision": "YYYY",
+      "type": "string"
+     },
+     "degree": {
+      "hidden": false,
+      "label": "Degree",
+      "promptUrl": "/wday/calypso/cxs/jobapplication/expedia/values/educations/degrees",
+      "order": "b",
+      "readOnly": false,
+      "additionalProperties": false,
+      "properties": {
+       "descriptor": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       },
+       "id": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       },
+       "href": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "gradeAverage": {
+      "hidden": false,
+      "label": "Overall Result (GPA)",
+      "order": "d",
+      "readOnly": false,
+      "type": "string"
+     },
+     "id": {
+      "hidden": false,
+      "readOnly": true,
+      "type": "string"
+     },
+     "schoolName": {
+      "hidden": false,
+      "label": "School or University",
+      "order": "a",
+      "readOnly": false,
+      "type": "string"
+     },
+     "fieldOfStudy": {
+      "hidden": false,
+      "label": "Field of Study",
+      "promptUrl": "/wday/calypso/cxs/jobapplication/expedia/values/educations/fieldsOfStudy",
+      "order": "c",
+      "readOnly": false,
+      "additionalProperties": false,
+      "properties": {
+       "descriptor": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       },
+       "id": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       },
+       "href": {
+        "hidden": false,
+        "readOnly": true,
+        "type": "string"
+       }
+      },
+      "type": "object"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "additionalProperties": false
+ }
+}

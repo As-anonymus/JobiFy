@@ -1,0 +1,28 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/values/educations/fieldsOfStudy?search=computer",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": [
+  {
+   "id": "e87f304d06be103ec259deb83193075e",
+   "descriptor": "Computer and Information Science"
+  },
+  {
+   "id": "e87f304d06be103ec2540264ac110628",
+   "descriptor": "Computer Engineering"
+  },
+  {
+   "id": "e87f304d06be103ec25414e751970634",
+   "descriptor": "Computer Graphics"
+  },
+  {
+   "id": "e87f304d06be103ec2566b50726c06de",
+   "descriptor": "Computer Science"
+  },
+  {
+   "id": "e87f304d06be103ec254165177970635",
+   "descriptor": "Computer Systems Analysis"
+  }
+ ]
+}

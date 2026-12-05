@@ -1,0 +1,36 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/values/sources/sources?jobApplication=<application-id>",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": [
+  {
+   "id": "29688d52be8e013e6d3738d8500106dc",
+   "descriptor": "Campus Team Referral"
+  },
+  {
+   "id": "d1db8a1e453d1060d07e79f13d306698",
+   "descriptor": "Company Career Site"
+  },
+  {
+   "id": "3c49f3838be010274e7fd515919a8e63",
+   "descriptor": "Current Contingent Worker"
+  },
+  {
+   "id": "3c49f3838be010274ea7eceb408d8eec",
+   "descriptor": "Former Employee"
+  },
+  {
+   "id": "d7f2ce1b8395106cf4c3a20bc35c5c0c",
+   "descriptor": "I am an employee"
+  },
+  {
+   "id": "d7f2ce1b8395106cf4c3bd5ff3d65c3f",
+   "descriptor": "I know someone in the company"
+  },
+  {
+   "id": "d1db8a1e453d1060d07e7a2251ed6699",
+   "descriptor": "Job Advert/Job Board"
+  }
+ ]
+}

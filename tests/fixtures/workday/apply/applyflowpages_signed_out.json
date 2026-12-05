@@ -1,0 +1,187 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/jobapplication/expedia/jobpostings/Data-Scientist-III---Loyalty-Analytics_R-111579-1/applyflowpages?applyDetail=autofillWithResume",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": {
+  "total": 7,
+  "data": [
+   {
+    "id": "cc4b7bafd0f2100018e88790470a0000",
+    "descriptor": "Create Account/Sign In",
+    "sections": null
+   },
+   {
+    "id": "5eff652ad12a10000eb0f6d866890000",
+    "descriptor": "Autofill with Resume",
+    "sections": null
+   },
+   {
+    "id": "5eff652ad12a10000ef9477b27420000",
+    "descriptor": "My Information",
+    "sections": null
+   },
+   {
+    "id": "5eff652ad12a10000f1297b7988e0000",
+    "descriptor": "My Experience",
+    "sections": [
+     {
+      "id": "c344a93d2c9910000cad78f0b8e60163",
+      "hidden": false,
+      "required": false,
+      "label": "Overall Result (GPA)",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000cb3532cf6230167",
+      "hidden": true,
+      "required": false,
+      "label": "From",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000cba65aba76f016b",
+      "hidden": true,
+      "required": false,
+      "label": "To (Actual or Expected)",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000cd287bf5dd6016f",
+      "hidden": false,
+      "required": false,
+      "label": "Resume/CV",
+      "instructionalText": null
+     },
+     {
+      "id": "5e97d31ec9fe1000184010e1b25c0012",
+      "hidden": true,
+      "required": false,
+      "label": "Certifications",
+      "instructionalText": null
+     },
+     {
+      "id": "8d2a7db19be6100015b5adc0f46f0825",
+      "hidden": false,
+      "required": false,
+      "label": "Certification Attachments",
+      "instructionalText": null
+     },
+     {
+      "id": "142c0f8653e110000c34e697e8100023",
+      "hidden": false,
+      "required": false,
+      "label": "Certification Expiration Date",
+      "instructionalText": null
+     },
+     {
+      "id": "142c0f8653e110000c02e90397f10017",
+      "hidden": false,
+      "required": false,
+      "label": "Certification Number",
+      "instructionalText": null
+     },
+     {
+      "id": "142c0f8653e110000c2080d275fe001d",
+      "hidden": false,
+      "required": false,
+      "label": "Certification Issued Date",
+      "instructionalText": null
+     },
+     {
+      "id": "2a11d0ab0e55100013651aa8974e1999",
+      "hidden": false,
+      "required": false,
+      "label": "Specialty Start Date",
+      "instructionalText": null
+     },
+     {
+      "id": "f5b542adfbb410000d7ce096ce1a0000",
+      "hidden": true,
+      "required": false,
+      "label": "Additional Attachments",
+      "instructionalText": null
+     },
+     {
+      "id": "2a11d0ab0e55100013845ca72bc5199c",
+      "hidden": false,
+      "required": false,
+      "label": "Specialty End Date",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000bef1ed511f60144",
+      "hidden": false,
+      "required": false,
+      "label": "Work Experience",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000bf52dea7ce00148",
+      "hidden": false,
+      "required": false,
+      "label": "Education",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000bfed575e809014d",
+      "hidden": false,
+      "required": false,
+      "label": "Languages",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000c0933ef52380151",
+      "hidden": false,
+      "required": false,
+      "label": "Skills",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000c137db8354e0154",
+      "hidden": false,
+      "required": false,
+      "label": "Location",
+      "instructionalText": null
+     },
+     {
+      "id": "ae9ce0099a891000158544a924ae0111",
+      "hidden": false,
+      "required": false,
+      "label": "Websites",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000c5ab9eb3b320159",
+      "hidden": false,
+      "required": false,
+      "label": "Role Description",
+      "instructionalText": null
+     },
+     {
+      "id": "c344a93d2c9910000c7a85ffff640160",
+      "hidden": false,
+      "required": false,
+      "label": "Field of Study",
+      "instructionalText": null
+     }
+    ]
+   },
+   {
+    "id": "5eff652ad12a10000f1c2d323fb00000",
+    "descriptor": "Application Questions",
+    "sections": null
+   },
+   {
+    "id": "5eff652ad12a10000f402dc5a03c0000",
+    "descriptor": "Voluntary Disclosures",
+    "sections": null
+   },
+   {
+    "id": "5eff652ad12a10000f4fb1cc55060000",
+    "descriptor": "Review",
+    "sections": null
+   }
+  ]
+ }
+}

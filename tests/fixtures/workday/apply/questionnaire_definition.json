@@ -1,0 +1,88 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/common/expedia/questionnaire/be9d22a83c52100160d159b2ae260000/definition?type=primary",
+ "status": 200,
+ "method": "POST",
+ "request_post_data": "{}",
+ "body": {
+  "definitions": {
+   "primaryQuestionnaire": {
+    "required": [
+     "be9d22a83c52100160d15b7fcce20005",
+     "be9d22a83c52100160d15ae631df000c",
+     "be9d22a83c52100160d15ae631df0007",
+     "be9d22a83c52100160d15a4c5a8c0000"
+    ],
+    "properties": {
+     "be9d22a83c52100160d15b7fcce20005": {
+      "hidden": false,
+      "label": "<p><span>We value the authenticity and originality of responses during our assessment and interview process. Therefore, we ask that you not use Artificial Intelligence (AI) to answer questions. We believe that genuine, personal insights are crucial for a meaningful evaluation. By proceeding, you acknowledge and agree not to utilize any AI tools during the assessment and/or interview process. Note that If selected to interview, you may request a disability accommodation and usage of tools may be considered.<span> </span></span><b>Please enter “Yes” if you acknowledge</b><span>. If you enter “No” we may not consider your application.</span></p>",
+      "order": "i",
+      "readOnly": false,
+      "type": "object"
+     },
+     "be9d22a83c52100160d15ae631df000c": {
+      "hidden": false,
+      "label": "Are you eligible to work in the location you are applying to?",
+      "order": "h",
+      "readOnly": false,
+      "type": "object"
+     },
+     "be9d22a83c52100160d15ae631df000b": {
+      "hidden": false,
+      "label": "If you are currently employed, what is your notice period?",
+      "order": "g",
+      "readOnly": false,
+      "type": "string"
+     },
+     "be9d22a83c52100160d15ae631df000a": {
+      "hidden": false,
+      "label": "What is your minimum base salary or range you are expecting in your next role?",
+      "order": "f",
+      "readOnly": false,
+      "type": "string"
+     },
+     "be9d22a83c52100160d15ae631df0007": {
+      "hidden": false,
+      "label": "This position will require the successful completion of a background check as allowed by applicable law. Such a check may involve us processing information about any past education, employment, credit and/or criminal history. This processing is always conducted in accordance with our privacy notice (please find a hyperlink at the bottom of this page). Any information that you disclose or that is discovered will not necessarily disqualify you from employment. Should you receive an offer of employment requiring us to complete a criminal background check, would you be willing to authorise such processing?",
+      "order": "e",
+      "readOnly": false,
+      "type": "object"
+     },
+     "be9d22a83c52100160d15ae631df0003": {
+      "hidden": false,
+      "label": "Would you be open to relocation? (National / International)",
+      "order": "d",
+      "readOnly": false,
+      "type": "object"
+     },
+     "be9d22a83c52100160d15ae631df0002": {
+      "hidden": false,
+      "label": "If the job description indicates that the position could be located in more than one location, please indicate your location preference.",
+      "order": "c",
+      "readOnly": false,
+      "type": "string"
+     },
+     "be9d22a83c52100160d15a4c5a8c0003": {
+      "hidden": false,
+      "label": "Are you subject to any non-competition, non-disclosure or other agreement that would preclude or restrict your employment at Expedia?",
+      "order": "b",
+      "readOnly": false,
+      "type": "object"
+     },
+     "be9d22a83c52100160d15a4c5a8c0000": {
+      "hidden": false,
+      "label": "Have you ever worked at Expedia or any of its affiliates in any capacity, e.g., full time or part time employee, independent contractor, vendor, agency or temporary worker?",
+      "order": "a",
+      "readOnly": false,
+      "type": "object"
+     }
+    }
+   }
+  },
+  "allOf": [
+   {
+    "$ref": "#/definitions/primaryQuestionnaire"
+   }
+  ]
+ }
+}

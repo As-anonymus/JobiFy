@@ -1,0 +1,44 @@
+{
+ "url": "https://expedia.wd108.myworkdayjobs.com/wday/calypso/cxs/account/expedia/search/account/configuration",
+ "status": 200,
+ "method": "GET",
+ "request_post_data": null,
+ "body": {
+  "consentInfo": {
+   "message": "<p><span>When you create an Expedia Group Candidate Home account, the personal information you provide to us (&#34;Candidate Information&#34;) may be used across multiple Expedia Group recruiting systems in order to process your application and to provide you with a great experience when using our Career Site.  More information about how Expedia Group processes Candidate Information is provided in the<span> </span></span><a href=\"https://lifeatexpediagroup.com/privacy-policy.pdf\" target=\"_blank\">Expedia Group Global Staff Applicant Privacy Notice</a><span>. The Expedia Group Global Staff Applicant Privacy Notice explains that, in addition to using Candidate Information to process your application, Expedia Group may also use Candidate Information to consider you for different roles at Expedia Group. If you would prefer that we do not do this, please email<span> </span></span><span><a href=\"mailto:privacy&#64;expedia.com?subject&#61;Privacy%20Policy%20Inquiry\" target=\"_blank\">privacy&#64;expedia.com</a>.</span></p>",
+   "label": "I have read the Expedia Group Global Staffing Privacy Policy."
+  },
+  "passwordRules": [
+   {
+    "name": "MIN_LENGTH",
+    "value": 8,
+    "description": "A minimum of 8 characters"
+   },
+   {
+    "name": "MUST_ALPHABET",
+    "value": true,
+    "description": "An alphabetic character"
+   },
+   {
+    "name": "MUST_SPECIAL",
+    "value": true,
+    "description": "A special character"
+   },
+   {
+    "name": "MUST_NUMERIC",
+    "value": true,
+    "description": "A numeric character"
+   },
+   {
+    "name": "MUST_UPPERCASE",
+    "value": true,
+    "description": "An uppercase character"
+   },
+   {
+    "name": "MUST_LOWERCASE",
+    "value": true,
+    "description": "A lowercase character"
+   }
+  ]
+ }
+}
