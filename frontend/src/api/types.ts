@@ -76,6 +76,14 @@ export interface PendingQuestion {
   options: string[];
 }
 
+export interface Invite {
+  kind: "direct" | "form" | "mail";
+  source: string | null;
+  form_url: string | null;
+  message: string;
+  reply_to: string | null;
+}
+
 export interface ApplicationCard {
   id: number;
   status: string;
@@ -89,6 +97,7 @@ export interface ApplicationCard {
   last_error: string;
   has_screenshot: boolean;
   portal_label: string;
+  invite?: Invite | null;
 }
 
 export interface ApplicationEvent {

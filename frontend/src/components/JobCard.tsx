@@ -51,6 +51,7 @@ export function JobCard({ card, actions }: { card: ApplicationCard; actions?: Re
             {c}
           </span>
         ))}
+        {card.invite && <span className="chip c-acc">Invite</span>}
         {job.external_kind === "other" && <span className="chip c-warn">Apply on company site</span>}
       </div>
       {card.matched_keywords.length > 0 && (

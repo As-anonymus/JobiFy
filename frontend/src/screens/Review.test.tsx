@@ -194,4 +194,51 @@ describe("Review needs answer escape hatches", () => {
     await userEvent.click(await screen.findByText("Apply"));
     expect(await screen.findByText("Queued — will apply in active hours")).toBeInTheDocument();
   });
+
+  test("form invite shows Open form and Mark applied, no Apply", async () => {
+    const card = { ...CARD_92, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
+    const calls = mockFetch({
+      ...base,
+      "/api/review": { ready: [card], needs_answer: [] },
+      "POST /api/applications/1/mark-applied": { ...card, status: "applied" },
+    });
+    renderAt("/review");
+    const a = (await screen.findByText("Open form")).closest("a");
+    expect(a).toHaveAttribute("href", "https://forms.example/x");
+    expect(a).toHaveAttribute("target", "_blank");
+    expect(a).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    expect(screen.queryByText("Apply")).toBeNull();
+    await userEvent.click(screen.getByText("Mark applied"));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/1/mark-applied"]));
+  });
+
+  test("form invite with non-https url shows no link", async () => {
+    const card = { ...CARD_92, invite: { kind: "form" as const, source: "pro", form_url: "javascript:alert(1)", message: "", reply_to: null } };
+    mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] } });
+    renderAt("/review");
+    await screen.findByText("Mark applied");
+    expect(screen.queryByText("Open form")).toBeNull();
+  });
+
+  test("mail invite shows message and mailto", async () => {
+    const message = "Line1\nLine2\nLine3\nLine4\nLine5 <b>x</b>";
+    const card = { ...CARD_92, invite: { kind: "mail" as const, source: "nvite", form_url: null, message, reply_to: "hr@acme.com" } };
+    mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] } });
+    renderAt("/review");
+    expect(await screen.findByText("hr@acme.com")).toHaveAttribute("href", "mailto:hr@acme.com");
+    expect(screen.getByText(/Line4/)).toBeInTheDocument();
+    expect(screen.queryByText(/Line5/)).toBeNull();
+    await userEvent.click(screen.getByText("Show more"));
+    expect(screen.getByText(/Line5 <b>x<\/b>/)).toBeInTheDocument();
+    expect(screen.getByText("Mark applied")).toBeInTheDocument();
+    expect(screen.queryByText("Apply")).toBeNull();
+  });
+
+  test("direct invite keeps Apply and Skip", async () => {
+    const card = { ...CARD_92, invite: { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null } };
+    mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] } });
+    renderAt("/review");
+    expect(await screen.findByText("Apply")).toBeInTheDocument();
+    expect(screen.getByText("Skip")).toBeInTheDocument();
+  });
 });
