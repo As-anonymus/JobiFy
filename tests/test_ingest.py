@@ -96,3 +96,72 @@ def test_portal_override_false_beats_profile_auto(session):
     assert p.auto_apply_for("linkedin") is True
     assert Profile(name="x", auto_apply=True, portal_auto_apply={"naukri": None}).auto_apply_for("naukri") is True
     assert _stored(session, p.auto_apply_for("naukri")).status == "matched"
+
+
+WD_URL = "https://acme.wd3.myworkdayjobs.com/en-US/Careers/job/Pune/Data-Scientist_JR123?source=naukri"
+
+
+def _wd_posting(**kw):
+    return posting("acme:JR123", portal="workday", company="Acme Health", title="Sr Data Scientist",
+                   url="https://acme.wd3.myworkdayjobs.com/Careers/job/Pune/Data-Scientist_JR123", **kw)
+
+
+def test_naukri_workday_redirect_adds_company_source_naukri(session):
+    from sqlalchemy import select
+
+    from jobapp.models import WorkdayCompany
+
+    def store(pid, url, **kw):
+        company = "Acme Health" if pid == "N1" else pid
+        c = select_new_matches(session, [posting(pid, company=company)], [spec(id=1)], NOW)[0][0]
+        return store_match(session, c, JobDetail(description="x", external_url=url), NOW, **kw)
+
+    store("N1", WD_URL)
+    [co] = session.scalars(select(WorkdayCompany)).all()
+    assert (co.host, co.site, co.source, co.name, co.enabled) == (
+        "acme.wd3.myworkdayjobs.com", "Careers", "naukri", "Acme Health", True)
+    assert co.careers_url == "https://acme.wd3.myworkdayjobs.com/Careers"
+    co.name, co.enabled, co.source = "Mine", False, "owner"
+    session.commit()
+    store("N2", WD_URL.replace("JR123", "JR124"))  # same (host, site): left alone
+    session.refresh(co)
+    assert len(session.scalars(select(WorkdayCompany)).all()) == 1
+    assert (co.name, co.enabled, co.source) == ("Mine", False, "owner")
+    store("N3", "https://bad.myworkdayjobs.com/")  # not a careers URL: ignored
+    store("N4", "https://example.com/careers")  # other kind: no company
+    assert len(session.scalars(select(WorkdayCompany)).all()) == 1
+
+
+def test_workday_handoff_auto_queues_but_other_external_does_not(session):
+    def store(pid, url, **kw):
+        c = select_new_matches(session, [posting(pid, company=pid)], [spec(id=1)], NOW)[0][0]
+        return store_match(session, c, JobDetail(description="x", external_url=url), NOW, **kw).status
+
+    assert store("N1", WD_URL, auto_apply=True, handoff_auto_apply=True) == "queued"
+    assert store("N2", WD_URL, auto_apply=True, handoff_auto_apply=False) == "matched"
+    assert store("N3", "https://example.com/x", auto_apply=True, handoff_auto_apply=True) == "matched"
+    assert store("N4", None, auto_apply=True, handoff_auto_apply=False) == "queued"
+
+
+def test_naukri_redirect_and_watch_dedupe(session):
+    from jobapp.ingest import workday_duplicate
+
+    # A Workday job from the watch list is already stored: a Naukri redirect to it is a duplicate
+    # (differing locale, query and trailing slash), and so is one matching only by requisition id.
+    c = select_new_matches(session, [_wd_posting()], [spec(id=1, keywords=("Data Scientist",))], NOW)[0][0]
+    store_match(session, c, JobDetail(description="x"), NOW)
+    assert workday_duplicate(session, WD_URL)
+    assert workday_duplicate(session, "HTTPS://ACME.wd3.myworkdayjobs.com/Careers/job/Remote/Other-Slug_JR123/")
+    assert not workday_duplicate(session, WD_URL.replace("JR123", "JR999"))
+    assert not workday_duplicate(session, "https://other.wd3.myworkdayjobs.com/Careers/job/x/DS_JR123")
+    assert not workday_duplicate(session, None) and not workday_duplicate(session, "https://example.com/a")
+
+
+def test_workday_posting_matching_naukri_redirect_is_duplicate(session):
+    c = select_new_matches(session, [posting("N1", company="Zed")], [spec(id=1)], NOW)[0][0]
+    store_match(session, c, JobDetail(description="x", external_url=WD_URL), NOW)
+    cands, stats = select_new_matches(session, [_wd_posting()], [spec(id=1, keywords=("Data Scientist",))], NOW)
+    assert cands == [] and stats["duplicate"] == 1
+    other = posting("acme:JR777", portal="workday", url="https://acme.wd3.myworkdayjobs.com/Careers/job/x/DS_JR777")
+    cands, _ = select_new_matches(session, [other], [spec(id=1)], NOW)
+    assert len(cands) == 1

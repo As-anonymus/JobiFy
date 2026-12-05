@@ -168,6 +168,7 @@ class ApplicationCard(BaseModel):
     pending_questions: list[PendingQuestionOut] = Field(default_factory=list)
     last_error: str = ""
     has_screenshot: bool = False
+    portal_label: str = ""
 
 
 class EventOut(BaseModel):

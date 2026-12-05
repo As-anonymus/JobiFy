@@ -127,6 +127,35 @@ def test_apply_external_is_409(owner_client, make_application, session):
     assert a.status == "matched" and a.priority is False
 
 
+def test_apply_route_allows_workday_external_only(owner_client, make_application, session):
+    q = owner_client.app.state.apply_queue = FakeQueue()
+    w = make_application(status="matched")
+    w.job.external_kind = "workday"
+    o = make_application(status="matched")
+    o.job.external_kind = "other"
+    session.commit()
+    r = owner_client.post(f"/api/applications/{w.id}/apply")
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    assert q.kicked == ["workday"]
+    assert owner_client.post(f"/api/applications/{o.id}/apply").status_code == 409
+    assert q.kicked == ["workday"]
+
+
+def test_portal_label_values(owner_client, make_application, session):
+    cases = [("naukri", None, "Naukri"), ("naukri", "workday", "Naukri \u2192 Workday"),
+             ("naukri", "other", "Naukri \u2192 company site"), ("workday", None, "Workday")]
+    ids = []
+    for portal, kind, _ in cases:
+        a = make_application(status="matched")
+        a.job.portal, a.job.external_kind = portal, kind
+        ids.append(a.id)
+    session.commit()
+    review = {c["id"]: c for c in owner_client.get("/api/review").json()["ready"]}
+    for app_id, (_, _, label) in zip(ids, cases):
+        assert review[app_id]["portal_label"] == label
+        assert owner_client.get(f"/api/applications/{app_id}").json()["portal_label"] == label
+
+
 def test_apply_from_failed_allowed(owner_client, make_application):
     a = make_application(status="failed")
     assert owner_client.post(f"/api/applications/{a.id}/apply").json()["status"] == "queued"

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .browser import BrowserManager
-from .ingest import select_new_matches, store_match
+from .ingest import select_new_matches, store_match, workday_duplicate
 from .locks import PortalLocks
 from .models import AppSettings, PortalSettings, PortalState, Profile
 from .pacing import is_active, next_scan_delay, seconds_until_active
@@ -71,7 +71,9 @@ async def run_scan(
     now: datetime,
     detail_delay: Callable[[], Awaitable[None]],
     profile_delay: Callable[[], Awaitable[None]],
+    handoff_can_apply: bool = False,
 ) -> dict:
+    """`handoff_can_apply`: the Workday adapter can apply, so Naukri jobs redirecting to Workday may auto-queue."""
     state = _state(session, adapter.name)
     app_settings = session.get(AppSettings, 1)
     if app_settings is not None and app_settings.paused:
@@ -101,8 +103,14 @@ async def run_scan(
         for c in candidates:
             await detail_delay()
             detail = await _details(adapter, c.posting)
+            if workday_duplicate(session, detail.external_url):
+                stats["duplicate"] += 1
+                stats["new"] -= 1
+                continue
+            profile = by_id[c.profile_id]
             store_match(session, c, detail, now,
-                        auto_apply=can_apply and by_id[c.profile_id].auto_apply_for(adapter.name))
+                        auto_apply=can_apply and profile.auto_apply_for(adapter.name),
+                        handoff_auto_apply=handoff_can_apply and profile.auto_apply_for("workday"))
     except PortalNeedsLogin:
         session.rollback()
         state.health, state.last_error = "needs_login", NEEDS_LOGIN_MESSAGE
@@ -230,7 +238,8 @@ class ScanScheduler:
                         scanned = True
                         await asyncio.wait_for(
                             run_scan(session, self._adapters[portal], now_utc(),
-                                     self._detail_delay, self._profile_delay),
+                                     self._detail_delay, self._profile_delay,
+                                     handoff_can_apply=supports_apply(self._adapters.get("workday"))),
                             timeout=self._scan_timeout,
                         )
                 except TimeoutError:
@@ -245,6 +254,8 @@ class ScanScheduler:
             if scanned and self._after_scan is not None:
                 try:
                     self._after_scan(portal)
+                    if portal != "workday" and "workday" in self._adapters:
+                        self._after_scan("workday")  # a scan can queue jobs handed off to Workday
                 except Exception:
                     log.exception("after-scan hook for %s failed", portal)
             try:

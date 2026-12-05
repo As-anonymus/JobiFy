@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .answers import AnswerBank
@@ -45,6 +45,14 @@ def is_portal_failure(reason: str) -> bool:
     """A failure that points at the portal or the browser (Chrome launch failures surface as
     "Unexpected error: ..."), not at the job."""
     return reason.startswith(PORTAL_FAILURE_PREFIXES)
+
+
+def routed_to(portal: str):
+    """Jobs the portal's queue applies: a Naukri job redirecting to Workday belongs to Workday's
+    queue (adapter, lock, cap, gap, hours, breaker), not Naukri's."""
+    if portal == "workday":
+        return or_(Job.portal == "workday", Job.external_kind == "workday")
+    return and_(Job.portal == portal, or_(Job.external_kind.is_(None), Job.external_kind != "workday"))
 
 
 def _needs_login(portal: str) -> str:
@@ -204,7 +212,7 @@ class ApplyQueue:
     def queued_count(session: Session, portal: str) -> int:
         return session.scalar(
             select(func.count()).select_from(Application).join(Job, Job.id == Application.job_id)
-            .where(Job.portal == portal, Application.status == "queued"))
+            .where(routed_to(portal), Application.status == "queued"))
 
     @staticmethod
     def wait_reason(session: Session, portal: str) -> str | None:
@@ -256,7 +264,7 @@ class ApplyQueue:
 
         app = session.scalar(
             select(Application).join(Job, Job.id == Application.job_id)
-            .where(Job.portal == portal, Application.status == "queued")
+            .where(routed_to(portal), Application.status == "queued")
             .order_by(Application.priority.desc(), Application.score.desc(), Application.id)
             .limit(1))
         if app is None:

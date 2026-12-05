@@ -78,3 +78,17 @@ def external_kind(url: str | None) -> str | None:
         return None
     host = (urlparse(url).hostname or "").lower()
     return "workday" if (host == "myworkdayjobs.com" or host.endswith(".myworkdayjobs.com")) else "other"
+
+
+def apply_portal(job: Job) -> str:
+    """The portal whose queue, adapter, cap and hours apply this job: a Naukri job that redirects
+    to a Workday careers site is applied by the Workday adapter."""
+    return "workday" if job.external_kind == "workday" else job.portal
+
+
+def portal_label(job: Job) -> str:
+    if job.portal == "naukri" and job.external_kind == "workday":
+        return "Naukri \u2192 Workday"
+    if job.portal == "naukri" and job.external_kind is not None:
+        return "Naukri \u2192 company site"
+    return job.portal.capitalize()

@@ -14,6 +14,7 @@ from jobapp.auth import require_owner
 from jobapp.chips import chips_for
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, Job
+from jobapp.portals.base import apply_portal, portal_label
 from jobapp.timeutil import now_utc
 
 router = APIRouter(prefix="/api", tags=["applications"], dependencies=[Depends(require_owner)])
@@ -41,6 +42,7 @@ def card(app: Application) -> ApplicationCard:
         "pending_questions": app.pending_questions or [],
         "last_error": app.last_error or "",
         "has_screenshot": bool(app.screenshot_path),
+        "portal_label": portal_label(app.job),
     }, from_attributes=True)
 
 
@@ -109,11 +111,11 @@ def set_status(app_id: int, body: StatusIn, session: Session = Depends(get_sessi
 @router.post("/applications/{app_id}/apply", response_model=ApplicationCard)
 def apply(app_id: int, request: Request, session: Session = Depends(get_session)):
     app = _get(session, app_id)
-    if app.job.external_kind is not None:
+    if app.job.external_kind not in (None, "workday"):
         raise HTTPException(status_code=409, detail="Apply on company site")
     result = _change(session, app, ("matched", "failed"), "queued", "queued", "owner",
                      mutate=lambda a: setattr(a, "priority", True))
-    _kick(request, app.job.portal)
+    _kick(request, apply_portal(app.job))
     return result
 
 
@@ -140,7 +142,7 @@ def answer(app_id: int, body: AnswersIn, request: Request, session: Session = De
         a.priority = True
 
     result = _change(session, app, ("needs_answer",), "queued", "answered", "owner", mutate=requeue)
-    _kick(request, app.job.portal)
+    _kick(request, apply_portal(app.job))
     return result
 
 

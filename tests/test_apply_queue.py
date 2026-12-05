@@ -561,3 +561,41 @@ async def test_failed_commit_counts_the_job_once(session, make_application, make
     await _run_n(session, q, 1)
     session.expire_all()
     assert session.get(PortalState, "naukri").health == "error"
+
+
+async def test_queue_routes_naukri_workday_job_to_workday_adapter_and_cap(session, make_application, tmp_path, at):
+    plain = make_application(status="queued", score=10)
+    h1 = make_application(status="queued", score=90)
+    h2 = make_application(status="queued", score=80)
+    for h in (h1, h2):
+        h.job.external_kind = "workday"
+        h.job.external_url = "https://acme.wd3.myworkdayjobs.com/en-US/Careers/job/Pune/DS_JR1"
+    session.get(PortalSettings, "workday").daily_apply_cap = 1
+    session.commit()
+    naukri, workday = FakeApplyAdapter(), FakeApplyAdapter(name="workday")
+    q = ApplyQueue(lambda: Session(session.get_bind()), {"naukri": naukri, "workday": workday},
+                   PortalLocks(), random.Random(1), screenshots_dir=tmp_path / "shots")
+    q._schedule = lambda portal, run_at: None
+    assert q.queued_count(session, "workday") == 2 and q.queued_count(session, "naukri") == 1
+    await q._run("naukri")
+    assert naukri.applied == [plain.job_id]  # the handoff jobs never go to the Naukri adapter
+    await q._run("workday")
+    assert workday.applied == [h1.job_id]
+    [ev] = _events(session, h1.id, "applied")
+    assert ev.source == "workday"
+    # Workday's own cap (1) is spent, so the second handoff job waits; Naukri's cap is untouched.
+    session.get(PortalState, "workday").next_apply_at = None
+    session.commit()
+    await q._run("workday")
+    assert workday.applied == [h1.job_id] and _status(session, h2) == "queued"
+    assert ApplyQueue.wait_reason(session, "workday") == apply_queue.CAP_REACHED
+
+
+def test_apply_portal_and_label():
+    from types import SimpleNamespace as J
+
+    from jobapp.portals.base import apply_portal
+    assert apply_portal(J(portal="naukri", external_kind="workday")) == "workday"
+    assert apply_portal(J(portal="naukri", external_kind="other")) == "naukri"
+    assert apply_portal(J(portal="naukri", external_kind=None)) == "naukri"
+    assert apply_portal(J(portal="workday", external_kind=None)) == "workday"

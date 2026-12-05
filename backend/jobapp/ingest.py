@@ -8,8 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .matching import MatchResult, ProfileSpec, evaluate
-from .models import Application, ApplicationEvent, Job
+from urllib.parse import urlparse
+
+from .models import Application, ApplicationEvent, Job, WorkdayCompany
 from .portals.base import JobDetail, JobPosting, external_kind
+from .portals.workday.urls import parse_careers_url
 
 DEDUPE_WINDOW = timedelta(days=30)
 _NOISE = {"pvt", "private", "ltd", "limited", "inc", "llp", "co"}
@@ -22,6 +25,75 @@ def _norm(s: str) -> str:
 
 def dedupe_key(company: str, title: str) -> str:
     return f"{_norm(company)}|{_norm(title)}"
+
+
+_LOCALE = re.compile(r"^[a-z]{2}([-_][A-Za-z]{2})?$")
+
+
+def normalise_workday_url(url: str | None) -> str | None:
+    """scheme+host lowercased, no query/fragment, no leading /<locale>, no trailing slash."""
+    parts = urlparse((url or "").strip())
+    if not parts.hostname:
+        return None
+    segments = [s for s in parts.path.split("/") if s]
+    if segments and _LOCALE.match(segments[0]):
+        segments = segments[1:]
+    return f"{parts.scheme.lower()}://{parts.hostname.lower()}/{'/'.join(segments)}".rstrip("/")
+
+
+def workday_ref(url: str | None) -> tuple[str, str] | None:
+    """(tenant, requisition id) of a Workday job URL: .../Title_<reqid>."""
+    parts = urlparse((url or "").strip())
+    host = (parts.hostname or "").lower()
+    last = parts.path.rstrip("/").rsplit("/", 1)[-1]
+    if not host.endswith(".myworkdayjobs.com") or "_" not in last:
+        return None
+    return host.split(".")[0], last.rsplit("_", 1)[1].lower()
+
+
+def _same_workday_job(url_a: str | None, url_b: str | None) -> bool:
+    na, nb = normalise_workday_url(url_a), normalise_workday_url(url_b)
+    if na and na == nb:
+        return True
+    ra, rb = workday_ref(url_a), workday_ref(url_b)
+    return ra is not None and ra == rb
+
+
+def workday_duplicate(session: Session, external_url: str | None) -> bool:
+    """A Naukri redirect to a Workday posting that is already stored (watch list or earlier Naukri)."""
+    if external_kind(external_url) != "workday":
+        return False
+    rows = session.execute(select(Job.portal, Job.url, Job.portal_job_id, Job.external_url)
+                           .where((Job.portal == "workday") | (Job.external_kind == "workday")))
+    ref = workday_ref(external_url)
+    for portal, url, portal_job_id, ext in rows:
+        if portal == "workday":
+            tenant, _, req = portal_job_id.partition(":")
+            if _same_workday_job(external_url, url) or (ref is not None and ref == (tenant.lower(), req.lower())):
+                return True
+        elif _same_workday_job(external_url, ext):
+            return True
+    return False
+
+
+def _workday_posting_stored_via_naukri(session: Session, p: JobPosting) -> bool:
+    tenant, _, req = p.portal_job_id.partition(":")
+    for (ext,) in session.execute(select(Job.external_url).where(Job.external_kind == "workday")):
+        if _same_workday_job(p.url, ext) or workday_ref(ext) == (tenant.lower(), req.lower()):
+            return True
+    return False
+
+
+def _upsert_workday_company(session: Session, external_url: str, name: str) -> None:
+    try:
+        site = parse_careers_url(external_url)
+    except ValueError:
+        return
+    exists = session.scalar(select(WorkdayCompany.id).where(WorkdayCompany.host == site.host,
+                                                            WorkdayCompany.site == site.site))
+    if exists is None:
+        session.add(WorkdayCompany(name=name, careers_url=f"https://{site.host}/{site.site}", host=site.host,
+                                   tenant=site.tenant, site=site.site, source="naukri", enabled=True))
 
 
 @dataclass
@@ -65,6 +137,8 @@ def select_new_matches(
 
 
 def _exists(session: Session, p: JobPosting, key: str, cutoff: datetime) -> bool:
+    if p.portal == "workday" and _workday_posting_stored_via_naukri(session, p):
+        return True
     by_id = select(Job.id).where(Job.portal == p.portal, Job.portal_job_id == p.portal_job_id)
     if session.scalars(by_id.limit(1)).first() is not None:
         return True
@@ -77,7 +151,7 @@ def _exists(session: Session, p: JobPosting, key: str, cutoff: datetime) -> bool
 
 
 def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime,
-                auto_apply: bool = False) -> Application:
+                auto_apply: bool = False, handoff_auto_apply: bool = False) -> Application:
     p = c.posting
     job = Job(
         portal=p.portal,
@@ -102,7 +176,12 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
         first_seen_at=now,
     )
     # A fallback detail (complete=False) has no external_url, so it may be a company-site job: Review.
-    queued = auto_apply and detail.complete and job.external_kind is None
+    # A Workday redirect queues for the Workday adapter (its own auto-apply decision); any other
+    # external kind is Review.
+    wanted = {None: auto_apply, "workday": handoff_auto_apply}.get(job.external_kind, False)
+    queued = wanted and detail.complete
+    if p.portal == "naukri" and job.external_kind == "workday":
+        _upsert_workday_company(session, detail.external_url, p.company)
     app = Application(
         job=job,
         profile_id=c.profile_id,
