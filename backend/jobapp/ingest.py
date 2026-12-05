@@ -141,6 +141,9 @@ def absorb_invite(session: Session, p: JobPosting, now: datetime, detail: JobDet
     if job is None:
         return False
     _apply_invite(job, p)
+    if job.portal_job_id != p.portal_job_id:
+        # Invite ids are another id space than search ids: this job keeps its job-page apply path.
+        job.invite_mail_id = None
     # Marking never changes the status: a form/mail invite on an already-queued job stays queued.
     job.application.events.append(ApplicationEvent(kind="invited", source=p.invite.source, at=now))
     session.commit()

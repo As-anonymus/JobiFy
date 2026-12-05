@@ -311,3 +311,15 @@ def test_absorb_invite_copies_mail_id(session):
     inv = InviteInfo("direct", "pro", None, "Please apply", None, mail_id="0a" * 16)
     assert absorb_invite(session, posting("N1", invite=inv), NOW + timedelta(hours=1)) is True
     assert app.job.invite_mail_id == "0a" * 16
+
+
+def test_absorb_invite_by_dedupe_key_keeps_job_page_path(session):
+    from jobapp.ingest import absorb_invite
+    from jobapp.portals.base import InviteInfo
+
+    app = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    inv = InviteInfo("direct", "pro", None, "Please apply", None, mail_id="0a" * 16)
+    # Same company and title, different id space: marked for the label, but the apply stays on the job page.
+    assert absorb_invite(session, posting("INVITE-ID", invite=inv), NOW + timedelta(hours=1)) is True
+    assert app.job.invite_kind == "direct" and app.job.invite_source == "pro" and app.job.invite_message == "Please apply"
+    assert app.job.invite_mail_id is None
