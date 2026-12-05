@@ -85,9 +85,9 @@ def test_record_answer_does_not_fill_seed_for_a_question_with_more_in_it(session
 
 def test_seed_once(session):
     count = len(session.scalars(select(AnswerEntry)).all())
-    assert count == 7
+    assert count == 18
     ensure_defaults(session)
-    assert len(session.scalars(select(AnswerEntry)).all()) == 7
+    assert len(session.scalars(select(AnswerEntry)).all()) == 18
     cur = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Current CTC"))
     assert cur.sensitive and cur.kind == "number" and cur.answer == ""
 
@@ -319,3 +319,49 @@ def test_skill_questions_stay_distinct_after_re_answering(session):
     assert [bank.resolve(q).value for q in qs] == ["4", "2", "1"]
     for q in qs:
         assert _count(session, label=q.text) == 1
+
+
+WORKDAY_LABELS = ["First name", "Last name", "Phone number", "Phone device type", "Country phone code",
+                  "Address line 1", "City", "State", "Postal code", "Country", "How did you hear about us"]
+
+
+def test_seed_topup_adds_missing_only_and_keeps_answers(session):
+    ensure_defaults(session)
+    labels = {e.label for e in session.scalars(select(AnswerEntry))}
+    assert set(WORKDAY_LABELS) <= labels
+    # an existing install: original seeds only, one answered, one with custom aliases, one lowercase dup
+    for e in list(session.scalars(select(AnswerEntry))):
+        if e.label in WORKDAY_LABELS:
+            session.delete(e)
+    notice = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Notice period"))
+    notice.answer = "30 days"
+    session.add(AnswerEntry(label="city", answer="Pune", aliases=["my town"], kind="text"))
+    session.commit()
+    ensure_defaults(session)
+    ensure_defaults(session)  # idempotent
+    entries = list(session.scalars(select(AnswerEntry)))
+    by_label = {}
+    for e in entries:
+        by_label.setdefault(e.label.lower(), []).append(e)
+    assert all(len(v) == 1 for v in by_label.values())
+    assert by_label["city"][0].answer == "Pune" and by_label["city"][0].aliases == ["my town"]
+    assert by_label["notice period"][0].answer == "30 days"
+    for label in WORKDAY_LABELS:
+        assert label.lower() in by_label
+    assert by_label["phone device type"][0].answer == "Mobile"
+    assert by_label["first name"][0].answer == ""
+
+
+def test_workday_seed_aliases_match_their_own_labels(session):
+    ensure_defaults(session)
+    bank = AnswerBank(list(session.scalars(select(AnswerEntry))))
+    for q, label in [
+        ("First Name", "First name"), ("Given Name(s)", "First name"), ("Family Name", "Last name"),
+        ("Phone Number", "Phone number"), ("Phone Device Type", "Phone device type"),
+        ("Country Phone Code", "Country phone code"), ("Address Line 1", "Address line 1"),
+        ("City", "City"), ("State / Province", "State"), ("Postal Code", "Postal code"), ("Country", "Country"),
+        ("How Did You Hear About Us?", "How did you hear about us"),
+        ("Current location", "Current location"), ("Where are you located?", "Current location"),
+    ]:
+        hit = bank.match(Question(q), include_blank=True)
+        assert hit is not None and hit.label == label, (q, hit and hit.label)

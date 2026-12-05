@@ -195,7 +195,20 @@ ANSWER_SEED = (
      ["authorized to work in india", "authorised to work in india", "work authorization in india",
       "work authorisation in india"], "yes_no", False),
     ("Current location", ["current location", "current city", "where are you located"], "text", False),
+    # Workday application-form fields (the device type is the only one with a seeded answer)
+    ("First name", ["first name", "given name", "given names", "given name s"], "text", False),
+    ("Last name", ["last name", "family name", "surname"], "text", False),
+    ("Phone number", ["phone number", "mobile number"], "text", False),
+    ("Phone device type", ["phone device type", "device type"], "choice", False),
+    ("Country phone code", ["country phone code", "phone country code", "country code"], "text", False),
+    ("Address line 1", ["address line 1", "address"], "text", False),
+    ("City", ["city"], "text", False),
+    ("State", ["state", "state province", "province"], "choice", False),
+    ("Postal code", ["postal code", "pin code", "zip code", "postcode"], "text", False),
+    ("Country", ["country", "country territory"], "choice", False),
+    ("How did you hear about us", ["how did you hear about us", "source", "referral source"], "choice", False),
 )
+SEED_ANSWERS = {"Phone device type": "Mobile"}
 
 
 # One-time fixes to seeded aliases that matched questions they do not answer: (label, the aliases as
@@ -228,7 +241,14 @@ def ensure_defaults(session: Session) -> None:
         session.add(AppSettings(id=1))
     if session.scalar(select(AnswerEntry.id).limit(1)) is None:
         for label, aliases, kind, sensitive in ANSWER_SEED:
-            session.add(AnswerEntry(label=label, aliases=list(aliases), kind=kind, sensitive=sensitive))
+            session.add(AnswerEntry(label=label, aliases=list(aliases), kind=kind, sensitive=sensitive,
+                                    answer=SEED_ANSWERS.get(label, "")))
+    session.flush()
+    have = {(lbl or "").strip().lower() for lbl in session.scalars(select(AnswerEntry.label))}
+    for label, aliases, kind, sensitive in ANSWER_SEED:  # top up installs that predate newer seeds
+        if label.lower() not in have:
+            session.add(AnswerEntry(label=label, aliases=list(aliases), kind=kind, sensitive=sensitive,
+                                    answer=SEED_ANSWERS.get(label, "")))
     _fix_seed_aliases(session)
     session.commit()
 

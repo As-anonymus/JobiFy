@@ -14,7 +14,7 @@ def test_crud_round_trip(owner_client):
 
 
 def test_search_label_and_aliases(owner_client):
-    assert len(owner_client.get("/api/answers").json()) == 7
+    assert len(owner_client.get("/api/answers").json()) == 18
     labels = [a["label"] for a in owner_client.get("/api/answers", params={"q": "relocation"}).json()]
     assert labels == ["Willing to relocate"]
     labels = [a["label"] for a in owner_client.get("/api/answers", params={"q": "notice"}).json()]
