@@ -37,7 +37,9 @@ SOURCE = FieldView("source--source", "How Did You Hear About Us?", "choice", SOU
 WORKED_Q = FieldView("primaryQuestionnaire--q1", WORKED, "choice", ("Yes", "No"), True, "")
 
 MY_INFO = ("applyFlowMyInfoPage", StepView("My Information", (SOURCE,), False))
-MY_EXP = ("applyFlowMyExpPage", StepView("My Experience", (), False))
+# Round 4: a form step always shows fields; this one is optional and prefilled, so nothing is filled.
+JOB_TITLE = FieldView("workExperience-1--jobTitle", "Job Title", "text", (), False, "Data Scientist")
+MY_EXP = ("applyFlowMyExpPage", StepView("My Experience", (JOB_TITLE,), False))
 QUESTIONS = ("applyFlowPrimaryQuestionsPage", StepView("Application Questions", (WORKED_Q,), False))
 REVIEW = ("applyFlowReviewPage", StepView("Review", (), True))
 STEPS = [MY_INFO, MY_EXP, QUESTIONS, REVIEW]
@@ -81,8 +83,14 @@ class FakeSite:
                  steps=STEPS, sign_in_ok=True, after_create="flow", after_apply="popup", stuck_at=None,
                  field_error="", no_confirmation=False, read_error_at=None, unsupported_at=None,
                  next_text=None, loaded=True, applied_button=False, verify_on_form=False, create_error="",
-                 upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False, unread_controls_at=None):
+                 upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False, unread_controls_at=None,
+                 fields_after=None, fields_never_at=None):
         self.unread_controls_at = unread_controls_at
+        # Round 4: step title -> how many state() reads show its container before its fields render
+        self.fields_after = dict(fields_after or {})
+        self.fields_never_at = fields_never_at
+        self.reads_before_fields: dict[str, int] = {}
+        self.read_at_field_count: list[tuple[str, int]] = []
         self.chooser = chooser
         self.auth, self.requisition, self.captcha, self.applied = auth, requisition, captcha, applied
         self.steps, self.sign_in_ok, self.after_create, self.after_apply = list(steps), sign_in_ok, after_create, after_apply
@@ -104,6 +112,17 @@ class FakeSite:
         if self.step_i < 0:
             return "applyFlowAutoFillPage", StepView("Autofill with Resume", (), False)
         return self.steps[self.step_i]
+
+    def _field_count(self, step) -> int:
+        if step.is_review or self.step_i < 0 or step.title == self.fields_never_at:
+            return 0
+        if self.unread_controls_at == step.title:
+            return 3  # rendered, but read_step cannot read them (see read_step)
+        seen = self.reads_before_fields.get(step.title, 0)
+        if seen < self.fields_after.get(step.title, 0):
+            self.reads_before_fields[step.title] = seen + 1
+            return 0
+        return len(step.fields)
 
     async def state(self) -> PageState:
         s = self.screen
@@ -138,6 +157,7 @@ class FakeSite:
                              next_enabled=True, upload_done=self.uploaded, signed_in=True,
                              upload_name=self.upload_name if self.uploaded else "",
                              control_count=5 if self.unread_controls_at == step.title else 0,
+                             field_count=self._field_count(step),
                              field_errors=self.field_error if self.stuck_at == step.title else "")
         if s == "success":
             return PageState(url="https://expedia.wd108.myworkdayjobs.com/search/userHome",
@@ -199,6 +219,10 @@ class FakeSite:
         self.actions.append(("read", step.title, company))
         if self.read_error_at == step.title:
             raise FillError("Reading options changed 'How Did You Hear About Us?'")
+        rendered = (step.title not in (self.fields_never_at, self.unread_controls_at)
+                    and self.reads_before_fields.get(step.title, 0) >= self.fields_after.get(step.title, 0))
+        if not rendered:  # the live Haleon bug: the container is up, its fields are not
+            step = replace(step, fields=())
         return replace(step, company=company)
 
     async def fill_step(self, step, bank, delay, company, tenant=""):
@@ -249,6 +273,8 @@ def make(settings_factory, resume, fake_keyring, monkeypatch):
     monkeypatch.setattr(adapter_mod, "NEXT_TIMEOUT_S", 0.05)
     monkeypatch.setattr(adapter_mod, "SUCCESS_TIMEOUT_S", 0.05)
     monkeypatch.setattr(adapter_mod, "VERIFY_SETTLE_S", 0.02)
+    monkeypatch.setattr(adapter_mod, "FIELDS_TIMEOUT_S", 0.3, raising=False)
+    monkeypatch.setattr(adapter_mod, "FIELDS_STABLE_S", 0.01, raising=False)
 
     def build(site, *, link=None, link_error=None, resume_path=None, links=None):
         calls = []
@@ -504,7 +530,7 @@ async def test_submitted_without_confirmation(make):
 
 async def test_too_many_steps(make):
     store_password()
-    many = [(f"applyFlowExtra{i}Page", StepView(f"Extra {i}", (), False)) for i in range(13)] + [REVIEW]
+    many = [(f"applyFlowExtra{i}Page", StepView(f"Extra {i}", (JOB_TITLE,), False)) for i in range(13)] + [REVIEW]
     site = FakeSite(steps=many)
     r = await make(site).apply(job(), full_bank())
     assert r.outcome == "failed" and "12" in r.reason
@@ -780,8 +806,7 @@ async def test_required_errors_are_listed_by_field_name(make):
 
 async def test_step_with_controls_but_no_fields_read_is_not_continued(make):
     store_password()
-    site = FakeSite(steps=[("applyFlowMyInfoPage", StepView("My Information", (), False)), REVIEW],
-                    unread_controls_at="My Information")
+    site = FakeSite(steps=[MY_INFO, REVIEW], unread_controls_at="My Information")
     r = await make(site).apply(job(), full_bank())
     assert r.outcome == "failed" and r.reason == "Could not read the fields on 'My Information'; not continued"
     assert ("next", "My Information") not in site.actions and r.page_html
@@ -792,3 +817,25 @@ async def test_tenant_reaches_the_step_engine(make):
     site = FakeSite()
     await make(site).apply(job(), full_bank())
     assert site.fill_tenant == TENANT
+
+
+# --- Round 4 (live Haleon): wait for a step's fields to render before reading it ---
+
+async def test_waits_for_fields_to_render_before_reading_and_filling(make):
+    store_password()
+    site = FakeSite(fields_after={"My Information": 5})
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason
+    i_read = site.actions.index(("read", "My Information", COMPANY))
+    assert site.reads_before_fields["My Information"] == 5  # all five empty reads happened first
+    assert ("choose", "source--source", "Company Career Site") in site.actions[i_read:]
+    assert site.actions.index(("next", "My Information")) > i_read
+
+
+async def test_step_whose_fields_never_render_fails_without_next(make):
+    store_password()
+    site = FakeSite(fields_never_at="My Information")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == f"{COMPANY}: the My Information step showed no fields"
+    assert ("next", "My Information") not in site.actions and ("read", "My Information", COMPANY) not in site.actions
+    assert r.screenshot and r.page_html

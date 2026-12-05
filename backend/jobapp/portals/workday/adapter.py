@@ -52,7 +52,11 @@ DETAIL_GAP_SECONDS = (20, 40)
 # failure screenshot, the page HTML and closing the page get 5 s each, so everything ends inside the queue's budget.
 APPLY_DEADLINE_SECONDS = 270
 SCREENSHOT_BUDGET_S = 5
-HTML_BUDGET_S = 5  # round 3: the page's DOM is saved with failed / needs_answer results
+HTML_BUDGET_S = 5
+# Round 4 (live Haleon): a step's container shows before its fields render. Before reading a form step,
+# wait until it has formField wrappers, their count unchanged for FIELDS_STABLE_S, and no loading overlay.
+FIELDS_TIMEOUT_S = 15.0
+FIELDS_STABLE_S = 1.0  # round 3: the page's DOM is saved with failed / needs_answer results
 CLOSE_BUDGET_S = 5
 POLL_SECONDS = 0.25
 STATE_TIMEOUT_S = 25.0  # a page or form to show up after a navigation or click
@@ -614,13 +618,18 @@ class _ApplyRun:
                 return self._fail(st.page_error)
             if not st.container:
                 return self._fail(f"Unrecognised Workday page in the {self.company} application")
+            form_step = st.container != S.REVIEW_PAGE_ID and st.title != S.REVIEW_TITLE
+            if form_step:
+                st = await self._fields_rendered(st)
+                if not st.field_count:  # never Next on a form step that showed nothing
+                    return self._fail(f"{self.company}: the {st.title or 'current'} step showed no fields")
             try:
                 step = await self.page.read_step(self.company)
             except FillError as e:
                 return self._fail(str(e))
             if step.is_review or st.container == S.REVIEW_PAGE_ID:
                 return await self._submit(st, step)
-            if not step.fields and st.control_count:  # read_step missed what the page shows (round 3)
+            if form_step and not step.fields:  # rendered, but read_step missed them (round 3)
                 return self._fail(f"Could not read the fields on '{step.title or st.title}'; not continued")
             outcome = await self.page.fill_step(step, self.bank, self.ad._apply_delay, self.company,
                                                 self.site.tenant)
@@ -632,6 +641,23 @@ class _ApplyRun:
             if stop := await self._next(st, NEXT_TIMEOUT_S):
                 return stop
         return self._fail(f"More than {MAX_STEPS} application steps on {self.company}")
+
+    async def _fields_rendered(self, st: PageState) -> PageState:
+        """The state once the step's fields have rendered and settled; the last state seen on timeout."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + FIELDS_TIMEOUT_S
+        seen, since = None, loop.time()
+        while True:
+            now = loop.time()
+            key = (st.container, st.field_count)
+            if key != seen or st.loading:
+                seen, since = key, now
+            elif st.field_count and now - since >= FIELDS_STABLE_S:
+                return st
+            if now >= deadline:
+                return st
+            await asyncio.sleep(POLL_SECONDS)
+            st = await self.page.state()
 
     async def _next(self, st: PageState, timeout_s: float) -> ApplyResult | None:
         """Save and Continue, then wait for the next step's container (the heading changes first)."""

@@ -81,6 +81,7 @@ class PageState:
     page_error: str = ""  # a tenant limit message (R21)
     success: bool = False
     control_count: int = 0  # shown form controls in the step container (a read_step sanity check)
+    field_count: int = 0  # formField-* wrappers in the step container (round 4: render wait)
 
 
 class ApplyPage(Protocol):
@@ -171,6 +172,7 @@ _STATE_JS = r"""
   const containers = all(s.containers).filter(e => !s.notContainers.includes(e.getAttribute('data-automation-id')));
   const c = containers.find(shown) || containers[0];
   out.container = c ? c.getAttribute('data-automation-id') : '';
+  out.field_count = c ? all(s.formField, c).length : 0;
   out.control_count = c ? all(s.controls, c).filter(e => shown(e) && !e.closest(s.honeypot)).length : 0;
   out.title = text(document.querySelector(s.title));
   out.loading = !!document.querySelector(s.loading);
@@ -200,7 +202,7 @@ _STATE_ARGS = {
     "verifyPassword": S.AUTH_VERIFY_PASSWORD, "emailChoice": S.EMAIL_SIGN_IN, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
     "passwordRules": S.PASSWORD_RULES, "signedIn": S.SIGNED_IN_MENU, "containers": S.STEP_CONTAINER_ANY,
     "notContainers": list(S.NOT_STEP_CONTAINERS), "title": S.STEP_TITLE, "loading": S.LOADING_PAGE,
-    "controls": S.STEP_CONTROLS, "honeypot": S.HONEYPOT,
+    "controls": S.STEP_CONTROLS, "honeypot": S.HONEYPOT, "formField": S.FORM_FIELD,
     "next": S.NEXT_BUTTON, "uploadDone": S.UPLOAD_DONE, "errors": S.ERROR_TEXT, "invalid": S.INVALID_FIELD,
     "messages": S.MESSAGE_CONTAINERS, "successHeading": S.SUCCESS_MODAL_HEADING,
 }

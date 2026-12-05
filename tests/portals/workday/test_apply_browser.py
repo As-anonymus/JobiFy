@@ -26,7 +26,8 @@ from jobapp.portals.workday.adapter import WorkdayAdapter
 from jobapp.portals.workday.apply_page import PlaywrightApplyPage
 from jobapp.portals.workday.form import FieldView, StepView, consent_text
 from helpers import FIXTURES, no_sleep
-from workday.test_form_browser import OPTIONS, PROMPTS, SHIM_JS
+from workday.test_form_browser import HEAR, NAMES, OPTIONS, PROMPTS, SHIM_JS
+from jobapp.portals.workday import adapter as adapter_mod
 
 pytestmark = pytest.mark.browser
 
@@ -43,6 +44,24 @@ PAGES = {
     "/flow/review": "12_review.html",
     "/flow/home": "13_success_candidate_home.html",
 }
+
+# Round 4 (live Haleon): the step container renders first and its formField wrappers later (or never).
+DEFER_JS = """
+(() => {
+  const ms = window.__DEFER_FIELDS;
+  if (ms === null) return;
+  const root = document.querySelector('[data-automation-id="applyFlowMyInfoPage"]');
+  const parked = [...root.querySelectorAll('[data-automation-id^="formField-"]')]
+    .filter(w => !w.parentElement.closest('[data-automation-id^="formField-"]'));
+  const spots = parked.map(w => [w.parentElement, w.nextSibling]);
+  parked.forEach(w => w.remove());
+  if (ms < 0) return;
+  setTimeout(() => {
+    for (let i = parked.length - 1; i >= 0; i--) spots[i][0].insertBefore(parked[i], spots[i][1]);
+    document.getElementById('name--legalName--firstName').value = 'JANE';  // autofill's capitals
+  }, ms);
+})();
+"""
 
 FLOW_JS = """
 (() => {
@@ -96,6 +115,12 @@ document.addEventListener('click', async (e) => {
       go('/flow/home');
     } else if (text === 'Continue') {
       go(window.__AFTER_AUTOFILL);
+    } else if (text === 'Save and Continue' && window.__AFTER_MYINFO) {
+      const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+      await post('/test/myinfo', JSON.stringify({first: v('name--legalName--firstName'),
+        last: v('name--legalName--lastName'), phone: v('phoneNumber--phoneNumber'),
+        source: document.getElementById('source--source').textContent.trim()}));
+      go(window.__AFTER_MYINFO);
     }
   }
 });
@@ -114,9 +139,12 @@ def fixture(name: str) -> str:
 
 
 class FakeWorkday:
-    def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False, job_html=None, chooser=False):
+    def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False, job_html=None, chooser=False,
+                 defer_fields_ms=None, after_myinfo=None):
         self.job_html, self.chooser = job_html, chooser
         self.setup = (f"window.__AFTER_AUTOFILL = {json.dumps(after_autofill)};"
+                      f"window.__DEFER_FIELDS = {json.dumps(defer_fields_ms)};"
+                      f"window.__AFTER_MYINFO = {json.dumps(after_myinfo)};"
                       f"window.__SIGN_IN_ERROR = {json.dumps(sign_in_error)};"
                       f"window.__OPTIONS = {json.dumps(OPTIONS)}; window.__PROMPTS = {json.dumps(PROMPTS)};")
         self.posts: dict[str, list] = {}
@@ -125,7 +153,7 @@ class FakeWorkday:
     def page(self, html: str, form_shim: bool = False) -> str:
         scripts = f"<script>{self.setup}</script><script>{FLOW_JS}</script>"
         if form_shim:
-            scripts += f"<script>{SHIM_JS}</script>"
+            scripts += f"<script>{SHIM_JS}</script><script>{DEFER_JS}</script>"
         return html.replace("</body>", scripts + "</body>")
 
     async def handle(self, route):
@@ -383,3 +411,27 @@ async def test_sign_in_failure_saves_html_without_the_password(adapter, context)
     r = await adapter.apply(job(), AnswerBank([]))
     assert r.outcome == "failed" and r.page_html and "Wrong email address or password." in r.page_html
     assert PASSWORD not in r.page_html and "<script" not in r.page_html
+
+
+# --- Round 4 (live Haleon): wait for a step's fields to render ---
+
+async def test_waits_for_late_fields_then_fills_and_continues(adapter, context):
+    site = FakeWorkday(defer_fields_ms=2000, after_myinfo="/flow/review")
+    await context.route("**/*", site.handle)
+    bank = AnswerBank([await consent_entry(context), *NAMES, HEAR,
+                       AnswerEntry(id=8, label="Phone number", answer="9876543210", aliases=["phone number"])])
+    r = await adapter.apply(job(), bank)
+    assert r.outcome == "applied", r.reason
+    [saved] = [json.loads(b) for b in site.posts["/test/myinfo"]]  # what My Information held at Save and Continue
+    assert saved == {"first": "Jane", "last": "Doe", "phone": "9876543210", "source": "Company Career Site"}
+    assert site.served[-3:] == ["/flow/myinfo", "/flow/review", "/flow/home"]
+
+
+async def test_fields_that_never_render_fail_without_next(adapter, context, monkeypatch):
+    monkeypatch.setattr(adapter_mod, "FIELDS_TIMEOUT_S", 3.0)
+    site = FakeWorkday(defer_fields_ms=-1, after_myinfo="/flow/review")
+    await context.route("**/*", site.handle)
+    r = await adapter.apply(job(), AnswerBank([await consent_entry(context), *NAMES, HEAR]))
+    assert r.outcome == "failed" and r.reason == f"{COMPANY}: the My Information step showed no fields"
+    assert "/test/myinfo" not in site.posts and site.served[-1] == "/flow/myinfo"
+    assert r.screenshot and r.page_html
