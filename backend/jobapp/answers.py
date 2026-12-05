@@ -80,7 +80,7 @@ please kindly mention enter provide share specify state tell let know i me my
 in of to for on at as per with by from and or if any can could will would should
 willing open ready able comfortable okay ok
 years year yrs yr
-annum pa annually yearly lac lacs lakh lakhs laks lpa inr rs rupee rupees
+annum p pa annually yearly lac lacs lakh lakhs laks lpa inr rs rupee rupees
 """.split())  # never "us": it is a country in "work in the US"
 TOKEN_MIN = 85  # per-token similarity in fuzzy matches (plurals, -ise/-ize)
 
