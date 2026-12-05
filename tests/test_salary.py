@@ -21,3 +21,10 @@ from jobapp.salary import parse_ctc_lpa
 ])
 def test_parse_ctc_lpa(text, expected):
     assert parse_ctc_lpa(text) == expected
+
+
+def test_parse_ctc_lpa_invite_salary_forms():
+    assert parse_ctc_lpa("21.0 lacs - 30.0 lacs") == (21.0, 30.0)  # miscJobDetails.salary
+    assert parse_ctc_lpa("15-30 Lacs PA") == (15.0, 30.0)  # the f"{min:g}-{max:g} Lacs PA" fallback
+    assert parse_ctc_lpa("16-27.5 Lacs PA") == (16.0, 27.5)
+    assert parse_ctc_lpa("Not disclosed") is None

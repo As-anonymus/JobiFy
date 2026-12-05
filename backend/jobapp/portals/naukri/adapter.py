@@ -5,6 +5,7 @@ import logging
 import random
 import re
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
@@ -18,6 +19,7 @@ from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError,
 from jobapp.portals.naukri import selectors as S
 from jobapp.portals.naukri.chatbot import ApplyTraffic, Delay, PlaywrightChatbotPage, human_delay, run_chatbot
 from jobapp.portals.naukri.filters import build_search_url
+from jobapp.portals.naukri.invites import parse_invites
 from jobapp.portals.naukri.parse import parse_job_detail, parse_search_response
 from jobapp.portals.text import extract_emails
 
@@ -37,7 +39,10 @@ BUTTON_SETTLE_MS = 1_500  # wait for the job-detail response (or this long) befo
 CLICK_TIMEOUT_MS = 5_000
 SCREENSHOT_TIMEOUT_MS = 10_000
 CLOSE_TIMEOUT_SECONDS = 10
+INVITE_NOT_FOUND = "Invite not found in the Naukri inbox"
 NOT_THIS_JOB = "Page is not this job (redirected?)"
+# Inbox mail ids are hex; the card selector is built from one, so anything else is refused.
+_MAIL_ID = re.compile(r"[0-9a-f]{16,64}")
 
 
 def _is_login_wall(status: int, final_url: str) -> bool:
@@ -127,6 +132,22 @@ class NaukriAdapter:
             await self._close(page)
         return list(found.values())
 
+    async def discover_invites(self) -> list[JobPosting]:
+        """Unapplied recruiter invites on page 1 of the Naukri inbox (the page loads its own list)."""
+        ctx = await self._browser.context(self.name)
+        page = await ctx.new_page()
+        try:
+            status, data, final_url = await self._capture_json(page, S.INBOX_URL, S.INVITES_MARKER)
+        finally:
+            await self._close(page)
+        if _is_login_wall(status, final_url):
+            raise PortalNeedsLogin("Naukri login required")
+        if status != 200:
+            raise PortalError(f"invites returned HTTP {status}")
+        if data is None:
+            raise PortalError("no invites response received")
+        return parse_invites(data, datetime.now(timezone.utc))
+
     async def fetch_details(self, posting: JobPosting) -> JobDetail:
         ctx = await self._browser.context(self.name)
         page = await ctx.new_page()
@@ -167,6 +188,8 @@ class NaukriAdapter:
             await self._close(page)
 
     async def _apply_on(self, page: Page, job: Job, bank: AnswerBank, traffic: ApplyTraffic) -> ApplyResult:
+        if getattr(job, "invite_mail_id", None):
+            return await self._apply_invite(page, job, bank, traffic)
         try:
             response = await page.goto(job.url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
         except PlaywrightError as exc:
@@ -197,6 +220,52 @@ class NaukriAdapter:
         if not _is_this_job(str(job.portal_job_id), page.url):  # re-checked on the live URL right before clicking
             return ApplyResult("failed", reason=NOT_THIS_JOB)
         await page.locator(S.APPLY_BUTTON).first.click(timeout=CLICK_TIMEOUT_MS)
+        return await self._after_apply_click(page, job, bank, traffic)
+
+    async def _apply_invite(self, page: Page, job: Job, bank: AnswerBank, traffic: ApplyTraffic) -> ApplyResult:
+        """Apply to a direct invite from its card in the Naukri inbox (never by a direct endpoint call)."""
+        mail_id = str(job.invite_mail_id)
+        if not _MAIL_ID.fullmatch(mail_id):
+            return ApplyResult("failed", reason="Invalid invite mail id")
+        try:
+            response = await page.goto(S.INBOX_URL, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+        except PlaywrightError as exc:
+            return ApplyResult("failed", reason=f"Could not open the Naukri inbox: {exc}")
+        if _is_login_wall(response.status if response else 200, page.url):
+            raise PortalNeedsLogin("Naukri login required")
+        await self._raise_if_challenge(page)
+        card = page.locator(f'div[id="{mail_id}"]')
+        try:
+            await card.first.wait_for(state="attached", timeout=TIMEOUT_MS)
+        except PlaywrightTimeout:
+            if _is_login_wall(200, page.url):
+                raise PortalNeedsLogin("Naukri login required")
+            await self._raise_if_challenge(page)
+            return ApplyResult("failed", reason=INVITE_NOT_FOUND)
+        await card.first.click(timeout=CLICK_TIMEOUT_MS)
+        try:
+            await page.locator(S.INVITE_ACTIONS).first.wait_for(state="attached", timeout=TIMEOUT_MS)
+        except PlaywrightTimeout:
+            await self._raise_if_challenge(page)
+            return ApplyResult("failed", reason="Invite details did not open")
+        tag = card.first.locator(S.INVITE_APPLIED_TAG)
+        if await tag.count() and S.APPLIED_TEXT_RE.match(" ".join((await tag.first.inner_text(timeout=CLICK_TIMEOUT_MS)).split())):
+            return ApplyResult("applied")
+        button = page.locator(S.INVITE_APPLY_BUTTON)
+        if not await button.count():
+            await self._raise_if_challenge(page)
+            return ApplyResult("failed", reason="Apply button not found")
+        text = " ".join((await button.first.inner_text(timeout=CLICK_TIMEOUT_MS)).split())
+        if S.APPLIED_TEXT_RE.match(text):
+            return ApplyResult("applied")
+        if text.lower() != S.APPLY_TEXT:
+            return ApplyResult("failed", reason=f"Apply button says '{text}'")
+        await button.first.click(timeout=CLICK_TIMEOUT_MS)
+        return await self._after_apply_click(page, job, bank, traffic)
+
+    async def _after_apply_click(self, page: Page, job: Job, bank: AnswerBank, traffic: ApplyTraffic) -> ApplyResult:
+        """Everything after the Apply click, shared by job pages and inbox invites: the apply response,
+        instant apply or the chatbot. Nothing is "applied" unless Naukri confirmed it."""
         if not await _wait_for(lambda: traffic.apply_status is not None, TIMEOUT_MS):
             if _is_login_wall(200, page.url):
                 raise PortalNeedsLogin("Naukri login required")

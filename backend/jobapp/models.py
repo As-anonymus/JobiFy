@@ -100,6 +100,7 @@ class Job(Base):
     invite_form_url: Mapped[str | None] = mapped_column(default=None)
     invite_message: Mapped[str] = mapped_column(default="")
     invite_reply_to: Mapped[str | None] = mapped_column(default=None)
+    invite_mail_id: Mapped[str | None] = mapped_column(default=None)
     dedupe_key: Mapped[str]
     first_seen_at: Mapped[datetime] = _tstamp(default=now_utc)
 

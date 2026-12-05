@@ -37,10 +37,12 @@ def test_migrate_adds_invite_columns_keeps_rows():
         conn.execute(text("CREATE TABLE jobs (id INTEGER PRIMARY KEY, title VARCHAR)"))
         conn.execute(text("INSERT INTO jobs (id, title) VALUES (1, 'old job')"))
     added = ensure_columns(engine)
-    for col in ("invite_kind", "invite_source", "invite_form_url", "invite_message", "invite_reply_to"):
+    for col in ("invite_kind", "invite_source", "invite_form_url", "invite_message", "invite_reply_to",
+                "invite_mail_id"):
         assert f"jobs.{col}" in added
     with engine.connect() as conn:
         row = conn.execute(text(
-            "SELECT title, invite_kind, invite_source, invite_form_url, invite_message, invite_reply_to FROM jobs"
+            "SELECT title, invite_kind, invite_source, invite_form_url, invite_message, invite_reply_to, "
+            "invite_mail_id FROM jobs"
         )).one()
-    assert tuple(row) == ("old job", None, None, None, "", None)
+    assert tuple(row) == ("old job", None, None, None, "", None, None)

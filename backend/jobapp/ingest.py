@@ -112,7 +112,7 @@ def _upsert_workday_company(session: Session, external_url: str, name: str) -> N
 def _apply_invite(job: Job, p: JobPosting) -> None:
     job.invite_kind, job.invite_source = p.invite.kind, p.invite.source
     job.invite_form_url, job.invite_message = p.invite.form_url, p.invite.message
-    job.invite_reply_to = p.invite.reply_to
+    job.invite_reply_to, job.invite_mail_id = p.invite.reply_to, p.invite.mail_id
 
 
 # Past the point where an invite is news: the application already went out.

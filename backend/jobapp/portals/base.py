@@ -18,6 +18,7 @@ class InviteInfo:
     form_url: str | None
     message: str  # the recruiter's text with tags stripped
     reply_to: str | None
+    mail_id: str | None = None  # Naukri inbox mail id: how the apply finds the invite card
 
 
 @dataclass(frozen=True)

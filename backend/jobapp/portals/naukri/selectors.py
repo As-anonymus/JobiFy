@@ -88,3 +88,16 @@ CONFIRMATION_PATH = "/myapply/saveApply"
 CONFIRMATION_TITLE = "Apply Confirmation"
 CONFIRMATION_TEXT = ".acp-header-container .applied-job-content .job-title-text"
 CONFIRMATION_MARKER = "Applied to"
+
+# --- Inbox invites (observed live 2026-12-05, docs/naukri-invites-notes.md) ---
+INBOX_URL = "https://www.naukri.com/mnjuser/inbox"
+# The inbox page POSTs this on load; its JSON lists the invites.
+INVITES_MARKER = "ni-inboxusermails-svc-tmpl"
+# Each invite is a card div[id="<mailId>"] (hex id) of this class; clicking it fills the details pane.
+INVITE_CARD_CLASS = "inbox-company-card"
+INVITE_CARDS = "div.inbox-company-card"
+INVITE_APPLIED_TAG = ".apply.tag"
+INVITE_PANE = "section.card-details-container"
+INVITE_ACTIONS = "section.card-details-container .action-panel"
+# The pane's Apply button; posts the same apply endpoint as job pages, then the same chatbot drawer.
+INVITE_APPLY_BUTTON = "section.card-details-container .action-panel button.apply-btn"
