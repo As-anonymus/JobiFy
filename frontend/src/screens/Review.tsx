@@ -37,7 +37,7 @@ function NeedsAnswer({ card, busy, onSubmit, onAction }: {
 }
 
 const isEmail = (v: string | null | undefined): v is string =>
-  !!v && !/\s/.test(v) && v.split("@").length === 2 && v.split("@").every(Boolean);
+  !!v && /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v);
 
 function InviteMessage({ message }: { message: string }) {
   const [open, setOpen] = useState(false);
@@ -58,6 +58,7 @@ function InviteActions({ card, onSkip, onMark }: { card: ApplicationCard; onSkip
   return (
     <>
       <div className="muted xs">{inv.kind === "form" ? "Recruiter invite: fill their form" : "Recruiter invite: reply by email"}</div>
+      {inv.kind === "mail" && inv.reply_to && !isEmail(inv.reply_to) && <div className="sm">{inv.reply_to}</div>}
       {inv.kind === "mail" && inv.message && <InviteMessage message={inv.message} />}
       <div className="btns">
         <button type="button" className="btn" onClick={onSkip}>Skip</button>
@@ -138,18 +139,18 @@ export default function Review() {
           key={c.id}
           card={c}
           actions={
-            tab === "needs_answer" ? (
+            c.invite && c.invite.kind !== "direct" ? (
+              <InviteActions
+                card={c}
+                onSkip={() => act.mutate({ id: c.id, action: "skip" })}
+                onMark={() => act.mutate({ id: c.id, action: "mark-applied" })}
+              />
+            ) : tab === "needs_answer" ? (
               <NeedsAnswer
                 card={c}
                 busy={saveAnswers.isPending && saveAnswers.variables?.id === c.id}
                 onSubmit={(answers) => saveAnswers.mutate({ id: c.id, answers })}
                 onAction={(action) => act.mutate({ id: c.id, action })}
-              />
-            ) : c.invite && c.invite.kind !== "direct" ? (
-              <InviteActions
-                card={c}
-                onSkip={() => act.mutate({ id: c.id, action: "skip" })}
-                onMark={() => act.mutate({ id: c.id, action: "mark-applied" })}
               />
             ) : (
               <div className="btns">

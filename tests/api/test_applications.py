@@ -283,3 +283,27 @@ def test_invite_fields_in_card_and_detail(owner_client, make_application, sessio
     assert ready[plain.id]["invite"] is None
     d = owner_client.get(f"/api/applications/{a.id}").json()
     assert d["invite"]["kind"] == "mail" and "secret-id" not in str(d)
+
+
+import pytest
+
+
+@pytest.mark.parametrize("kind,msg", [("form", "Fill the recruiter's form"), ("mail", "Reply to the recruiter by email")])
+def test_form_mail_invites_cannot_be_queued(owner_client, make_application, session, kind, msg):
+    a = make_application(status="matched")
+    n = make_application(status="needs_answer")
+    n.pending_questions = [{"text": "Q?", "kind": "text", "options": []}]
+    for x in (a, n):
+        x.job.invite_kind = kind
+    session.commit()
+    r = owner_client.post(f"/api/applications/{a.id}/apply")
+    assert r.status_code == 409 and r.json()["detail"] == msg
+    r = owner_client.post(f"/api/applications/{n.id}/answers", json={"answers": [{"question": "Q?", "answer": "x"}]})
+    assert r.status_code == 409 and r.json()["detail"] == msg
+
+
+def test_direct_invite_still_queues(owner_client, make_application, session):
+    a = make_application(status="matched")
+    a.job.invite_kind = "direct"
+    session.commit()
+    assert owner_client.post(f"/api/applications/{a.id}/apply").json()["status"] == "queued"

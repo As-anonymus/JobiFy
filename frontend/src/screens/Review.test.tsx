@@ -241,4 +241,21 @@ describe("Review needs answer escape hatches", () => {
     expect(await screen.findByText("Apply")).toBeInTheDocument();
     expect(screen.getByText("Skip")).toBeInTheDocument();
   });
+
+  test("malformed reply_to gets no mailto link", async () => {
+    const card = { ...CARD_92, invite: { kind: "mail" as const, source: "pro", form_url: null, message: "hi", reply_to: "a@b.com?bcc=x@y.com" } };
+    mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] } });
+    renderAt("/review");
+    const el = await screen.findByText("a@b.com?bcc=x@y.com");
+    expect(el.closest("a")).toBeNull();
+  });
+
+  test("needs_answer form invite shows invite actions, not Save & Apply", async () => {
+    const card = { ...CARD_NEEDS_ANSWER, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
+    mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [card] } });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText(/Needs answer/));
+    expect(await screen.findByText("Open form")).toBeInTheDocument();
+    expect(screen.queryByText(/Save & Apply/)).toBeNull();
+  });
 });

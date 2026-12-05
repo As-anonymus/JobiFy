@@ -81,6 +81,15 @@ def _change(session: Session, app: Application, allowed: tuple[str, ...], new_st
     return card(_get(session, app.id))
 
 
+_INVITE_BLOCK = {"form": "Fill the recruiter's form", "mail": "Reply to the recruiter by email"}
+
+
+def _block_invite(app: Application) -> None:
+    msg = _INVITE_BLOCK.get(app.job.invite_kind or "")
+    if msg:
+        raise HTTPException(status_code=409, detail=msg)
+
+
 def _kick(request: Request, portal: str) -> None:
     queue = getattr(request.app.state, "apply_queue", None)
     if queue is not None:
@@ -119,6 +128,7 @@ def set_status(app_id: int, body: StatusIn, session: Session = Depends(get_sessi
 @router.post("/applications/{app_id}/apply", response_model=ApplicationCard)
 def apply(app_id: int, request: Request, session: Session = Depends(get_session)):
     app = _get(session, app_id)
+    _block_invite(app)
     if app.job.external_kind not in (None, "workday"):
         raise HTTPException(status_code=409, detail="Apply on company site")
     result = _change(session, app, ("matched", "failed"), "queued", "queued", "owner",
@@ -130,6 +140,7 @@ def apply(app_id: int, request: Request, session: Session = Depends(get_session)
 @router.post("/applications/{app_id}/answers", response_model=ApplicationCard)
 def answer(app_id: int, body: AnswersIn, request: Request, session: Session = Depends(get_session)):
     app = _get(session, app_id)
+    _block_invite(app)
     if app.status != "needs_answer":
         raise HTTPException(status_code=409, detail=f"Cannot change from {app.status}")
     pending = {q["text"]: q for q in app.pending_questions or []}
