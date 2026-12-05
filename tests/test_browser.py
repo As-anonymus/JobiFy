@@ -126,3 +126,18 @@ async def test_drop_gives_up_on_hung_close(monkeypatch, tmp_path):
     await m.context("naukri")
     await asyncio.wait_for(m.drop("naukri", close_timeout=0.05), timeout=2)
     assert "naukri" not in m._contexts
+
+
+async def test_headed_window_has_no_fixed_viewport(monkeypatch, tmp_path):
+    pw = FakePw([])
+    _patch(monkeypatch, pw, [])
+    await BrowserManager(tmp_path, headless=False).context("naukri")
+    assert pw.kwargs["no_viewport"] is True and "viewport" not in pw.kwargs and pw.kwargs["headless"] is False
+
+
+async def test_headless_keeps_fixed_viewport(monkeypatch, tmp_path):
+    pw = FakePw([])
+    _patch(monkeypatch, pw, [])
+    await BrowserManager(tmp_path, headless=True).context("naukri")
+    assert pw.kwargs["viewport"] == {"width": 1366, "height": 860}
+    assert "no_viewport" not in pw.kwargs and pw.kwargs["headless"] is True

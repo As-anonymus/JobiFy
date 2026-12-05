@@ -198,12 +198,32 @@ class ApplyTraffic:
         return bool(self._job())
 
     def instant_applied(self) -> bool:
+        if self.rejection() is not None:
+            return False
         body = self.apply_body or {}
         status = (body.get("applyStatus") or {}).get(self.job_id)
         return status == 200 or self._job().get("status") == 200
 
+    def rejection(self) -> str | None:
+        """Why Naukri rejected the LATEST apply response for this job, or None. A rejection is a
+        per-job applyStatus other than 200 (seen live: 406 with a mandatory-field validationError) or a
+        non-empty validationError; it overrides a committed chatbot or a confirmation page."""
+        body = self.apply_body or {}
+        statuses = body.get("applyStatus")
+        status = statuses.get(self.job_id) if isinstance(statuses, dict) else None
+        errors = self._job().get("validationError")
+        messages = [clean_text(str(e.get("message") or "")) for e in errors if isinstance(e, dict)] \
+            if isinstance(errors, list) else []
+        if status in (None, 200) and not errors:
+            return None
+        code = f" ({status})" if status not in (None, 200) else ""
+        detail = "; ".join(m for m in dict.fromkeys(messages) if m)
+        return f"Naukri rejected the application{code}" + (f": {detail}" if detail else "")
+
     def apply_failure(self) -> str | None:
-        """A non-200 per-job status in the apply response (not observed), as a reason."""
+        """A rejection, or a non-200 per-job status in the apply response (not observed), as a reason."""
+        if (rejected := self.rejection()) is not None:
+            return rejected
         job = self._job()
         status = job.get("status")
         if status is None or status == 200:
@@ -433,16 +453,24 @@ class PlaywrightChatbotPage:
         """Applied on the committed JSON or the confirmation page. Even after a JSON success, give
         the page (bounded) time to reach its own confirmation (/myapply/saveApply) before we close it."""
         t = self._traffic
+        if t is not None and t.rejection() is not None:
+            return "error"
         json_ok = t is not None and (t.committed() or t.instant_applied())
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._confirm_timeout
         while not await self.confirmed():
+            if t is not None and t.rejection() is not None:
+                return "error"
             if loop.time() >= deadline:
                 if json_ok:
                     return "applied"
                 return "error" if t is not None and t.http_errors else "pending"
             await asyncio.sleep(POLL_SECONDS)
-        return "applied"
+        # A rejection can arrive while the confirmation page is already up: it still wins.
+        return "error" if t is not None and t.rejection() is not None else "applied"
+
+    def rejection(self) -> str | None:
+        return self._traffic.rejection() if self._traffic is not None else None
 
     async def unanswered_questions(self) -> tuple[Question, ...]:
         return self._traffic.unanswered_questions() if self._traffic is not None else ()
@@ -517,7 +545,9 @@ async def run_chatbot(cb: ChatbotPage, bank: AnswerBank, delay: Delay, max_quest
                 state = await cb.outcome()
                 if state == "applied":
                     return ApplyResult("applied", used_entry_ids=tuple(used))
-                reason = "Chatbot reported an error" if state == "error" else "Chatbot ended without a confirmation"
+                rejected = getattr(cb, "rejection", lambda: None)() if state == "error" else None
+                reason = (rejected or "Chatbot reported an error") if state == "error" \
+                    else "Chatbot ended without a confirmation"
                 return ApplyResult("failed", reason=reason)
             if len(used) >= max_questions:
                 return ApplyResult("failed", reason="Too many questions")

@@ -26,11 +26,14 @@ class BrowserManager:
                 self._pw = await async_playwright().start()
             user_data_dir = self._data_dir / "browser" / portal
             user_data_dir.mkdir(parents=True, exist_ok=True)
+            # Headed windows (login, recorders) are used by hand: let the page fill the real window so
+            # nothing (e.g. the chat's Save button) is cut off. Headless needs a fixed size.
+            screen = {"viewport": {"width": 1366, "height": 860}} if self._headless else {"no_viewport": True}
             ctx = await self._pw.chromium.launch_persistent_context(
                 str(user_data_dir),
                 channel="chrome",
                 headless=self._headless,
-                viewport={"width": 1366, "height": 860},
+                **screen,
                 locale="en-IN",
                 timezone_id="Asia/Kolkata",
                 # Managed Macs force-install a security extension and kill Chrome

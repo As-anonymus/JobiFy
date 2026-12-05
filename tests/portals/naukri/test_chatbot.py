@@ -317,3 +317,87 @@ async def test_blank_entry_for_optionless_pending_choice_is_still_asked():
     cb = FakeChatbot([SQL], pending=[SQL, ctc])
     r = await run_chatbot(cb, bank(), counting_delay()[0])
     assert r.questions == (SQL, ctc)
+
+
+# --- a rejected apply is never "applied" (seen live: applyStatus 406 + validationError) ---
+
+def rejected_body(job_id="021226023317", status=406, message="The field is mandatory."):
+    return {"applyStatus": {job_id: status},
+            "jobs": [{"jobId": job_id, "validationError": [{"field": "q1", "customErrorCode": 288, "message": message}]}]}
+
+
+def test_apply_failure_reports_rejection():
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, rejected_body())
+    assert t.rejection() == "Naukri rejected the application (406): The field is mandatory."
+    assert t.apply_failure() == t.rejection()
+    assert not t.instant_applied()
+
+
+def test_apply_failure_on_status_alone_or_validation_error_alone():
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, {"applyStatus": {"021226023317": 500}, "jobs": [{"jobId": "021226023317"}]})
+    assert t.apply_failure() == "Naukri rejected the application (500)"
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, {"jobs": [{"jobId": "021226023317", "validationError": [{"message": "Bad."}]}]})
+    assert t.apply_failure() == "Naukri rejected the application: Bad."
+
+
+def test_instant_apply_200_is_not_a_rejection():
+    t = ApplyTraffic("041226011455")
+    t.record("apply", 200, body("apply_instant.json"))
+    assert t.rejection() is None and t.apply_failure() is None and t.instant_applied()
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, body("apply_chatbot.json"))
+    assert t.rejection() is None and t.apply_failure() is None
+
+
+def test_latest_apply_response_decides():
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, body("apply_chatbot.json"))
+    t.record("respond", 200, body("respond_done.json"))
+    assert t.committed() and t.rejection() is None
+    t.record("apply", 200, rejected_body())  # the final apply POST bounced
+    assert t.committed() and t.rejection() is not None
+
+
+class _Page:
+    """Confirmation page showing and a committed chatbot: the page alone would say applied."""
+
+    url = "https://www.naukri.com/myapply/saveApply?strJobsarr=[021226023317]"
+
+    def locator(self, selector):
+        return self
+
+    def filter(self, **kw):
+        return self
+
+    async def count(self):
+        return 1
+
+
+async def test_outcome_error_when_latest_apply_was_rejected_even_if_committed_and_confirmed():
+    from jobapp.portals.naukri.chatbot import PlaywrightChatbotPage
+
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, body("apply_chatbot.json"))
+    t.record("respond", 200, body("respond_done.json"))
+    cb = PlaywrightChatbotPage(_Page(), t, confirm_timeout_ms=300)
+    assert await cb.outcome() == "applied"  # control: no rejection yet
+    t.record("apply", 200, rejected_body())
+    assert await cb.outcome() == "error"
+
+
+async def test_run_chatbot_fails_with_the_rejection_reason():
+    from jobapp.portals.naukri.chatbot import PlaywrightChatbotPage
+
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, rejected_body())
+    t.record("respond", 200, body("respond_done.json"))
+    cb = PlaywrightChatbotPage(_Page(), t, confirm_timeout_ms=300)
+
+    async def no_delay():
+        return None
+
+    r = await run_chatbot(cb, AnswerBank([]), no_delay)
+    assert r.outcome == "failed" and r.reason == "Naukri rejected the application (406): The field is mandatory."
