@@ -72,20 +72,49 @@ async def test_search_empty_result():
     assert await make_client(handler).search("x") == []
 
 
-async def test_invalid_grant_deletes_token_and_raises(fake_keyring):
-    from jobapp.config import KEYRING_SERVICE, delete_secret, get_secret, set_secret
+async def test_invalid_grant_deletes_token_by_default(fake_keyring, settings, owner_client):
+    from jobapp.config import KEYRING_SERVICE
+    from jobapp.gmail import build_gmail_client
 
-    set_secret("gmail_refresh_token", "rt")
+    fake_keyring[(KEYRING_SERVICE, "gmail_refresh_token")] = "rt"
 
     def handler(req):
         return httpx.Response(400, json={"error": "invalid_grant"})
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    c = GmailClient("cid", lambda: "s", lambda: get_secret("gmail_refresh_token"), http,
-                    on_invalid_grant=lambda: delete_secret("gmail_refresh_token"))
+    c = build_gmail_client(settings, http)
     with pytest.raises(GmailNotConnected):
         await c.search("x")
     assert (KEYRING_SERVICE, "gmail_refresh_token") not in fake_keyring
+    assert owner_client.get("/api/connections").json()["gmail"] == {"connected": False}
+
+
+async def test_build_gmail_client_without_token_raises(fake_keyring, settings):
+    from jobapp.gmail import build_gmail_client
+
+    with pytest.raises(GmailNotConnected):
+        build_gmail_client(settings, httpx.AsyncClient())
+
+
+async def test_401_refreshes_once_and_retries_then_not_connected():
+    calls = {"token": 0, "api": 0}
+
+    def handler(req):
+        if req.url.host == "oauth2.googleapis.com":
+            calls["token"] += 1
+            return httpx.Response(200, json={"access_token": f"at{calls['token']}", "expires_in": 3600})
+        calls["api"] += 1
+        if req.headers["authorization"] == "Bearer at1":
+            return httpx.Response(401, json={})
+        return httpx.Response(200, json={"messages": [{"id": "m"}]})
+
+    assert await make_client(handler).search("x") == ["m"]
+    assert calls == {"token": 2, "api": 2}
+
+    always = make_client(lambda req: httpx.Response(200, json={"access_token": "a", "expires_in": 3600})
+                         if req.url.host == "oauth2.googleapis.com" else httpx.Response(401, json={}))
+    with pytest.raises(GmailNotConnected):
+        await always.search("x")
 
 
 async def test_no_refresh_token_raises_not_connected(fake_keyring, monkeypatch):
@@ -110,8 +139,9 @@ def test_extract_workday_links_filters_hosts():
 
 
 class FakeGmail:
-    def __init__(self, messages, search_results=None):
+    def __init__(self, messages, sender="Workday <noreply@myworkday.com>"):
         self.messages = messages  # id -> (internal_date_ms, body)
+        self.sender = sender
         self.searches = []
 
     async def search(self, q, max_results=10):
@@ -119,7 +149,7 @@ class FakeGmail:
         return list(self.messages)
 
     async def get_text(self, msg_id):
-        return ("noreply@myworkday.com", "Verify", self.messages[msg_id][1])
+        return (self.sender, "Verify", self.messages[msg_id][1])
 
     async def internal_date(self, msg_id):
         return datetime.fromtimestamp(self.messages[msg_id][0] / 1000, tz=timezone.utc)
@@ -154,24 +184,54 @@ async def test_find_verification_link_times_out_returns_none():
     assert r is None and slept == [10, 10, 10]
 
 
+async def test_find_verification_link_ignores_spoofed_sender():
+    since = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    body = "https://a.myworkday.com/verify?x=1"
+    msgs = {"m": (int((since + timedelta(minutes=1)).timestamp() * 1000), body)}
+
+    async def nosleep(_):
+        pass
+
+    for sender in ("noreply@myworkday.com.evil.io", "Workday <noreply@myworkday.com> <x@evil.io>",
+                   "\"noreply@myworkday.com\" <phish@evil.io>", "phish@evilmyworkday.com"):
+        assert await find_verification_link(FakeGmail(msgs, sender), "a.myworkday.com", since,
+                                            timeout_s=0, sleep=nosleep) is None, sender
+    for sender in ("Workday <no-reply@us.workday.com>", "x@acme.wd5.myworkdayjobs.com"):
+        assert await find_verification_link(FakeGmail(msgs, sender), "a.myworkday.com", since,
+                                            timeout_s=0, sleep=nosleep) == body
+
+
 @pytest.fixture
 def gmail_google(monkeypatch):
     from jobapp import auth
 
-    def set_token(email, verified, refresh="new-rt"):
+    def set_token(email, verified, refresh="new-rt", scope="openid email " + gmail.GMAIL_SCOPE):
         async def fake(request, **kwargs):
-            return {"userinfo": {"email": email, "email_verified": verified}, "refresh_token": refresh}
+            return {"userinfo": {"email": email, "email_verified": verified}, "refresh_token": refresh, "scope": scope}
 
         monkeypatch.setattr(auth.oauth.gmail, "authorize_access_token", fake)
 
     return set_token
 
 
-def test_gmail_callback_wrong_account_403_stores_nothing(client, gmail_google, fake_keyring):
-    gmail_google("someone@else.com", True)
-    r = client.get("/auth/gmail/callback", follow_redirects=False)
-    assert r.status_code in (401, 403)
+def test_gmail_callback_requires_owner_session(client, gmail_google, fake_keyring):
+    gmail_google("owner@example.com", True)
+    assert client.get("/auth/gmail/callback", follow_redirects=False).status_code == 401
     assert fake_keyring == {}
+
+
+def test_gmail_callback_without_gmail_scope_400_stores_nothing(owner_client, gmail_google, fake_keyring):
+    gmail_google("owner@example.com", True, scope="openid email")
+    r = owner_client.get("/auth/gmail/callback", follow_redirects=False)
+    assert r.status_code == 400 and "Gmail read access was not granted" in r.text
+    assert fake_keyring == {}
+
+
+def test_oauth_client_scopes():
+    from jobapp import auth
+
+    assert auth.oauth.gmail.client_kwargs["scope"] == "openid email " + gmail.GMAIL_SCOPE
+    assert auth.oauth.google.client_kwargs["scope"] == "openid email profile"
 
 
 def test_gmail_callback_stores_token_for_owner(owner_client, gmail_google, fake_keyring):
@@ -200,7 +260,7 @@ def test_gmail_connect_requests_offline_readonly(owner_client, monkeypatch):
     monkeypatch.setattr(auth.oauth.gmail, "authorize_redirect", fake_redirect)
     r = owner_client.get("/auth/gmail/connect", follow_redirects=False)
     assert r.status_code in (302, 307)
-    assert seen["uri"] == "http://testserver/auth/gmail/callback" or seen["uri"].endswith("/auth/gmail/callback")
+    assert seen["uri"] == "http://127.0.0.1:8000/auth/gmail/callback"
     assert seen["access_type"] == "offline" and seen["prompt"] == "consent"
     assert seen["include_granted_scopes"] == "true" and seen["login_hint"] == "owner@example.com"
 

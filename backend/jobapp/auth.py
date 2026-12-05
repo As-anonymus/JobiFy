@@ -95,6 +95,9 @@ async def gmail_callback(request: Request, _: str = Depends(require_owner)):
     email = (info.get("email") or "").strip()
     if not info.get("email_verified") or email.lower() != settings.owner_email.strip().lower():
         return PlainTextResponse("Not allowed", status_code=403)
+    if GMAIL_SCOPE not in (token.get("scope") or "").split():
+        return PlainTextResponse("Gmail read access was not granted. Try again and tick the Gmail permission.",
+                                 status_code=400)
     refresh = token.get("refresh_token")
     if not refresh:
         return PlainTextResponse("Google did not return a refresh token. Try connecting again.", status_code=400)

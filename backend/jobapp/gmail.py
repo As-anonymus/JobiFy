@@ -4,15 +4,19 @@ import base64
 import html
 import re
 import time
+from email.utils import getaddresses
 from collections.abc import Callable
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import httpx
 
+from jobapp.config import Settings, delete_secret, get_secret
+
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
+REFRESH_SECRET = "gmail_refresh_token"
 VERIFY_QUERY = "from:(myworkday.com OR myworkdayjobs.com OR workday.com) newer_than:1d"
 VERIFY_WORDS = ("verify", "activate", "confirm", "validate")
 
@@ -23,13 +27,11 @@ class GmailNotConnected(Exception):
 
 class GmailClient:
     def __init__(self, client_id: str, client_secret_getter: Callable[[], str],
-                 refresh_token_getter: Callable[[], str], http: httpx.AsyncClient,
-                 on_invalid_grant: Callable[[], None] | None = None):
+                 refresh_token_getter: Callable[[], str], http: httpx.AsyncClient):
         self._client_id = client_id
         self._secret = client_secret_getter
         self._refresh = refresh_token_getter
         self._http = http
-        self._on_invalid_grant = on_invalid_grant
         self._token: str | None = None
         self._expires_at = 0.0
         self._messages: dict[str, dict] = {}
@@ -46,8 +48,7 @@ class GmailClient:
             "client_id": self._client_id, "client_secret": self._secret()})
         if r.status_code == 400 and _error(r) == "invalid_grant":
             self._token = None
-            if self._on_invalid_grant:
-                self._on_invalid_grant()
+            delete_secret(REFRESH_SECRET)  # revoked or expired: report not connected from now on
             raise GmailNotConnected("Gmail access expired or was revoked; connect Gmail again")
         r.raise_for_status()
         data = r.json()
@@ -56,8 +57,14 @@ class GmailClient:
         return self._token
 
     async def _get(self, path: str, params: dict) -> dict:
-        token = await self._access_token()
-        r = await self._http.get(f"{API}{path}", params=params, headers={"Authorization": f"Bearer {token}"})
+        for attempt in (1, 2):
+            token = await self._access_token()
+            r = await self._http.get(f"{API}{path}", params=params, headers={"Authorization": f"Bearer {token}"})
+            if r.status_code != 401:
+                break
+            self._token = None
+            if attempt == 2:
+                raise GmailNotConnected("Gmail rejected the access token; connect Gmail again")
         r.raise_for_status()
         return r.json()
 
@@ -80,6 +87,27 @@ class GmailClient:
     async def internal_date(self, msg_id: str) -> datetime:
         ms = int((await self._message(msg_id)).get("internalDate", 0))
         return datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
+
+
+def build_gmail_client(settings: Settings, http: httpx.AsyncClient) -> GmailClient:
+    """The production client: secrets come from the Keychain. Raises GmailNotConnected without a token."""
+    try:
+        get_secret(REFRESH_SECRET)
+    except RuntimeError as exc:
+        raise GmailNotConnected("Gmail is not connected") from exc
+    return GmailClient(settings.google_client_id, lambda: get_secret("google_client_secret"),
+                       lambda: get_secret(REFRESH_SECRET), http)
+
+
+WORKDAY_SENDER_DOMAINS = ("myworkday.com", "myworkdayjobs.com", "workday.com")
+
+
+def _sender_ok(from_header: str) -> bool:
+    addrs = getaddresses([from_header])
+    if len(addrs) != 1 or "@" not in addrs[0][1]:
+        return False
+    domain = addrs[0][1].rsplit("@", 1)[1].lower()
+    return any(domain == d or domain.endswith("." + d) for d in WORKDAY_SENDER_DOMAINS)
 
 
 def _error(r: httpx.Response) -> str:
@@ -125,7 +153,9 @@ async def find_verification_link(client, host: str, since: datetime, timeout_s: 
         for msg_id in await client.search(VERIFY_QUERY):
             if await client.internal_date(msg_id) < since:
                 continue
-            _, _, body = await client.get_text(msg_id)
+            sender, _, body = await client.get_text(msg_id)
+            if not _sender_ok(sender):
+                continue
             for link in extract_workday_links(body, host):
                 parts = urlsplit(link)
                 if any(w in f"{parts.path}?{parts.query}".lower() for w in VERIFY_WORDS):

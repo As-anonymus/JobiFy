@@ -1,3 +1,5 @@
+import pytest
+
 from jobapp.models import WorkdayCompany
 
 
@@ -36,3 +38,29 @@ def test_set_and_delete_secret(fake_keyring):
     delete_secret("x")
     delete_secret("x")  # missing is a no-op
     assert ("jobapp", "x") not in fake_keyring
+
+
+def test_secrets_are_keyring_only_no_env_fallback(fake_keyring, monkeypatch):
+    from jobapp.config import has_secret
+
+    monkeypatch.setenv("JOBAPP_GMAIL_REFRESH_TOKEN", "from-env")
+    monkeypatch.setenv("JOBAPP_WORKDAY_PASSWORD:ACME", "from-env")
+    assert not has_secret("gmail_refresh_token") and not has_secret("workday_password:acme")
+
+
+def test_set_and_delete_secret_backend_errors(monkeypatch):
+    import keyring
+    import keyring.errors
+
+    from jobapp.config import delete_secret, set_secret
+
+    def boom(*a):
+        raise keyring.errors.KeyringError("locked: SECRETVALUE")
+
+    monkeypatch.setattr(keyring, "set_password", boom)
+    monkeypatch.setattr(keyring, "delete_password", boom)
+    with pytest.raises(RuntimeError, match="Keychain unavailable") as e:
+        set_secret("x", "SECRETVALUE")
+    assert "SECRETVALUE" not in str(e.value)
+    with pytest.raises(RuntimeError, match="Keychain unavailable"):
+        delete_secret("x")

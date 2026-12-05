@@ -50,6 +50,8 @@ def get_secret(name: str) -> str:
         value = None
     if value:
         return value
+    if name == "gmail_refresh_token" or name.startswith("workday_password:"):
+        raise RuntimeError(f"Secret {name!r} not found in keyring")  # Keychain only, no env fallback
     value = os.environ.get(f"JOBAPP_{name.upper()}")
     if value:
         return value
@@ -65,7 +67,10 @@ def has_secret(name: str) -> bool:
 
 
 def set_secret(name: str, value: str) -> None:
-    keyring.set_password(KEYRING_SERVICE, name, value)
+    try:
+        keyring.set_password(KEYRING_SERVICE, name, value)
+    except keyring.errors.KeyringError as exc:
+        raise RuntimeError("Keychain unavailable") from None
 
 
 def delete_secret(name: str) -> None:
@@ -74,3 +79,5 @@ def delete_secret(name: str) -> None:
         keyring.delete_password(KEYRING_SERVICE, name)
     except keyring.errors.PasswordDeleteError:
         pass
+    except keyring.errors.KeyringError:
+        raise RuntimeError("Keychain unavailable") from None
