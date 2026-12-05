@@ -9,7 +9,7 @@ def test_home_counts_today_in_kolkata(owner_client, make_application, time_machi
     h = owner_client.get("/api/home").json()
     assert h["today"]["applied"] == 1 and h["today"]["needs_review"] == 1
     assert h["worker"]["portals"][0]["portal"] == "naukri" and h["worker"]["portals"][0]["daily_apply_cap"] == 25
-    assert [p["portal"] for p in h["worker"]["portals"]] == ["naukri"]
+    assert [p["portal"] for p in h["worker"]["portals"]] == ["naukri", "workday"]
     assert h["worker"]["paused"] is False and h["worker"]["portals"][0]["applied_today"] == 1
 
 

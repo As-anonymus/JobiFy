@@ -91,9 +91,9 @@ def test_resume_and_login_ok_kick_apply_queue(owner_client):
     owner_client.post("/api/pause")
     assert queue.kicks == []
     assert owner_client.post("/api/resume").status_code == 204
-    assert queue.kicks == ["naukri"]
+    assert queue.kicks == ["naukri", "workday"]
     assert owner_client.post("/api/portals/naukri/login-ok").status_code == 204
-    assert queue.kicks == ["naukri", "naukri"]
+    assert queue.kicks == ["naukri", "workday", "naukri"]
 
 
 def test_settings_require_owner(client):
@@ -110,7 +110,7 @@ def test_resume_and_login_ok_clear_a_stopped_portal_and_kick(owner_client, sessi
         assert owner_client.post(path).status_code == 204
         session.refresh(st)
         assert st.health == "ok" and st.last_error == ""
-    assert queue.kicks == ["naukri", "naukri"]
+    assert queue.kicks == ["naukri", "workday", "naukri"]
 
 
 def test_resume_leaves_needs_login(owner_client, session):

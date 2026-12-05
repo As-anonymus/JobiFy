@@ -11,6 +11,7 @@ from jobapp import auth, db
 from jobapp.api import answers as answers_api, applications, home, profiles, settings as settings_api, workday as workday_api
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
+from jobapp.portals.workday.adapter import WorkdayAdapter
 from jobapp.config import Settings, get_secret, get_settings
 from jobapp.locks import PortalLocks
 from jobapp.portals.naukri.adapter import NaukriAdapter
@@ -28,7 +29,8 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
         db.init_db(engine)
 
     browser = BrowserManager(settings.data_dir)
-    adapters = {"naukri": NaukriAdapter(browser)}
+    adapters = {"naukri": NaukriAdapter(browser),
+                "workday": WorkdayAdapter(browser, lambda: Session(engine))}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
