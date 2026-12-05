@@ -40,31 +40,39 @@ def _host_like(url: str | None):
     return host or None
 
 
-def _redirects_to_same_job(session: Session, url: str | None) -> bool:
+def _redirecting_job(session: Session, url: str | None) -> Job | None:
     """A stored Naukri redirect (any Naukri job with external_kind workday) pointing at this job."""
     host = _host_like(url)
     if host is None:
-        return False
-    stmt = select(Job.external_url).where(Job.external_kind == "workday", func.lower(Job.external_url).contains(host))
-    return any(_same_workday_job(url, ext) for ext in session.scalars(stmt))
+        return None
+    stmt = select(Job).where(Job.external_kind == "workday", func.lower(Job.external_url).contains(host))
+    return next((j for j in session.scalars(stmt) if _same_workday_job(url, j.external_url)), None)
 
 
-def _stored_workday_job(session: Session, url: str | None) -> bool:
+def _redirects_to_same_job(session: Session, url: str | None) -> bool:
+    return _redirecting_job(session, url) is not None
+
+
+def _find_workday_job(session: Session, url: str | None) -> Job | None:
     """A Workday-portal job (watch list) for this URL, matched by URL or tenant:requisition id."""
     ref = workday_requisition(url)
     host = _host_like(url)
     if ref is None and host is None:
-        return False
+        return None
     clauses = []
     if ref is not None:
         clauses.append(func.lower(Job.portal_job_id) == f"{ref[0]}:{ref[1]}")
     if host is not None:
         clauses.append(func.lower(Job.url).contains(host))
-    stmt = select(Job.url, Job.portal_job_id).where(Job.portal == "workday", or_(*clauses))
-    for job_url, pid in session.execute(stmt):
-        if _same_workday_job(url, job_url) or (ref is not None and pid.lower() == f"{ref[0]}:{ref[1]}"):
-            return True
-    return False
+    stmt = select(Job).where(Job.portal == "workday", or_(*clauses))
+    for job in session.scalars(stmt):
+        if _same_workday_job(url, job.url) or (ref is not None and job.portal_job_id.lower() == f"{ref[0]}:{ref[1]}"):
+            return job
+    return None
+
+
+def _stored_workday_job(session: Session, url: str | None) -> bool:
+    return _find_workday_job(session, url) is not None
 
 
 def already_stored(session: Session, p: JobPosting, detail: JobDetail, now: datetime) -> str | None:
@@ -107,22 +115,33 @@ def _apply_invite(job: Job, p: JobPosting) -> None:
     job.invite_reply_to = p.invite.reply_to
 
 
-def absorb_invite(session: Session, p: JobPosting, now: datetime) -> bool | None:
-    """An invite posting for a job we already store (same portal id, or same company+title in the
-    dedupe window). None: no such job. True: marked it invited. False: left alone (already applied,
-    or already marked). Never writes a SeenPosting row, so a later scan can still mark it."""
-    job = session.scalars(select(Job).where(Job.portal == p.portal, Job.portal_job_id == p.portal_job_id)
-                          .limit(1)).first()
-    if job is None:
-        job = session.scalars(
-            select(Job).join(Application, Application.job_id == Job.id)
-            .where(Job.dedupe_key == dedupe_key(p.company, p.title), Application.created_at >= now - DEDUPE_WINDOW)
-            .limit(1)).first()
-    if job is None or job.application is None:
+# Past the point where an invite is news: the application already went out.
+_POST_APPLY = ("applied", "interview", "rejected", "offer")
+
+
+def absorb_invite(session: Session, p: JobPosting, now: datetime, detail: JobDetail | None = None) -> bool | None:
+    """An invite posting for a job we already store (same portal id, same company+title in the dedupe
+    window, or, given the fetched detail, the same Workday job). None: no such job. True: marked it
+    invited. False: found, but nothing markable (post-apply, or already marked). Never writes a
+    SeenPosting row."""
+    by_id = session.scalars(select(Job).where(Job.portal == p.portal, Job.portal_job_id == p.portal_job_id)).all()
+    by_key = session.scalars(
+        select(Job).join(Application, Application.job_id == Job.id)
+        .where(Job.dedupe_key == dedupe_key(p.company, p.title), Application.created_at >= now - DEDUPE_WINDOW)
+        .order_by(Application.created_at.desc(), Application.id.desc())).all()
+    found = [*by_id, *by_key]
+    if detail is not None and external_kind(detail.external_url) == "workday":
+        found += [j for j in (_find_workday_job(session, detail.external_url),
+                              _redirecting_job(session, detail.external_url)) if j is not None]
+    found = [j for j in found if j.application is not None]
+    if not found:
         return None
-    if job.application.status == "applied" or job.invite_kind is not None:
+    # Prefer a not-yet-applied application, keeping the order above (id match, newest key match).
+    job = next((j for j in found if j.application.status not in _POST_APPLY and j.invite_kind is None), None)
+    if job is None:
         return False
     _apply_invite(job, p)
+    # Marking never changes the status: a form/mail invite on an already-queued job stays queued.
     job.application.events.append(ApplicationEvent(kind="invited", source=p.invite.source, at=now))
     session.commit()
     return True
@@ -138,6 +157,8 @@ class Candidate:
 def select_new_matches(
     session: Session, postings: list[JobPosting], profiles: list[ProfileSpec], now: datetime
 ) -> tuple[list[Candidate], dict]:
+    """Candidates for new matches, plus stats. Side effect: an invite posting for a stored job marks
+    that job invited (and commits) instead of becoming a candidate."""
     stats = {"seen": 0, "duplicate": 0, "filtered": 0, "new": 0}
     cutoff = now - DEDUPE_WINDOW
     seen_ids: set[tuple[str, str]] = set()

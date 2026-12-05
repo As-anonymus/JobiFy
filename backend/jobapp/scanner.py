@@ -120,12 +120,16 @@ async def run_scan(
             # No await between this check and store_match: another portal's scan cannot interleave.
             reason = already_stored(session, c.posting, detail, now)
             if reason and c.posting.invite is not None:
-                # Never remembered as seen: a stored job can still be marked invited, now or later.
-                absorbed = absorb_invite(session, c.posting, now)
+                # Marked when a stored job can take it; otherwise remembered so it isn't refetched.
+                absorbed = absorb_invite(session, c.posting, now, detail)
                 stats["duplicate"] += 1
                 stats["new"] -= 1
                 if absorbed:
                     stats["invites_marked"] = stats.get("invites_marked", 0) + 1
+                if not absorbed or reason != "already stored":
+                    # Nothing markable, or only the detail (Workday URL) tied it to the stored job:
+                    # a later scan could not recognise it before fetching, so remember it.
+                    remember_seen(session, c.posting, reason, now)
                 continue
             if reason:
                 remember_seen(session, c.posting, reason, now)

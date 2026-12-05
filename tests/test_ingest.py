@@ -268,3 +268,35 @@ def test_form_and_mail_invites_never_queued(session):
         app = store_match(session, c, DETAIL, NOW, auto_apply=True, handoff_auto_apply=True)
         assert app.job.invite_kind == kind
         assert app.status == ("queued" if kind == "direct" else "matched")
+
+
+def test_invite_never_marks_post_apply_statuses(session):
+    for status in ("applied", "interview", "rejected", "offer"):
+        app = store_match(session, select_new_matches(session, [posting("N" + status, company=status)], [spec(id=1)], NOW)[0][0],
+                          DETAIL, NOW)
+        app.status = status
+        session.commit()
+        _, stats = select_new_matches(session, [_invite("I1", company=status)], [spec(id=1)], NOW)
+        assert "invites_marked" not in stats and app.job.invite_kind is None, status
+
+
+def test_invite_prefers_markable_application_for_shared_key(session):
+    old = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    old.status = "applied"
+    session.commit()
+    later = NOW + timedelta(days=2)
+    from jobapp.ingest import Candidate
+    from jobapp.matching import MatchResult
+    new = store_match(session, Candidate(posting("N2"), 1, MatchResult(100, ())), DETAIL, later)
+    # newest-created is `new`; make the older, applied one the newest to prove status beats recency
+    old.created_at = later + timedelta(days=1)
+    session.commit()
+    _, stats = select_new_matches(session, [_invite("I9")], [spec(id=1)], later)
+    assert stats["invites_marked"] == 1 and new.job.invite_kind == "direct" and old.job.invite_kind is None
+
+
+def test_form_invite_with_workday_redirect_not_handed_off(session):
+    c = select_new_matches(session, [_invite("I1", kind="form")], [spec(id=1)], NOW)[0][0]
+    wd = JobDetail(description="x", external_url="https://acme.wd3.myworkdayjobs.com/Careers/job/Pune/DS_JR1")
+    app = store_match(session, c, wd, NOW, auto_apply=True, handoff_auto_apply=True)
+    assert app.job.external_kind == "workday" and app.status == "matched"

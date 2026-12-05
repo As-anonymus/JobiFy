@@ -702,3 +702,41 @@ async def test_invite_delay_before_discover_invites(session, profile_row):
 
     await run_scan(session, A(postings=[posting("N1")]), NOW, no_sleep, delay)
     assert order == ["delay", "invites"]
+
+
+async def test_invite_duplicate_by_workday_url_marked_once_and_fetched_once(session, profile_row):
+    from jobapp.ingest import Candidate, store_match
+    from jobapp.matching import MatchResult
+
+    wd = _wd_posting()
+    store_match(session, Candidate(wd, profile_row.id, MatchResult(100, ())), DETAIL, NOW)
+    inv = _inv("I1", company="Other Co", title="Other Role")
+    adapter = type("A", (DetailAdapter,), {"discover_invites": lambda self: _async([inv])})(
+        external_url=wd.url)
+    s1 = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert s1["invites_marked"] == 1 and s1["new"] == 0
+    wd_app = session.scalars(select(Application).join(Job).where(Job.portal == "workday")).one()
+    assert wd_app.job.invite_kind == "direct" and [e.kind for e in wd_app.events].count("invited") == 1
+    s2 = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert adapter.fetched.count("I1") == 1 and "invites_marked" not in s2
+    assert [e.kind for e in wd_app.events].count("invited") == 1
+
+
+async def test_invite_duplicate_with_nothing_markable_is_remembered(session, profile_row):
+    from jobapp.ingest import Candidate, store_match
+    from jobapp.matching import MatchResult
+
+    wd = _wd_posting()
+    app = store_match(session, Candidate(wd, profile_row.id, MatchResult(100, ())), DETAIL, NOW)
+    app.status = "applied"
+    session.commit()
+    inv = _inv("I1", company="Other Co", title="Other Role")
+    adapter = type("A", (DetailAdapter,), {"discover_invites": lambda self: _async([inv])})(external_url=wd.url)
+    await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert adapter.fetched.count("I1") == 1
+    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 1
+
+
+async def _async(v):
+    return v
