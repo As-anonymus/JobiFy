@@ -29,3 +29,12 @@ def test_unknown_id_404(owner_client):
 
 def test_requires_session(client):
     assert client.get("/api/workday/companies").status_code == 401
+
+
+def test_same_site_different_urls_is_409_and_canonical(owner_client):
+    r = owner_client.post("/api/workday/companies", json={"name": "DB", "careers_url": URL})
+    assert r.status_code == 201
+    assert r.json()["careers_url"] == "https://db.wd3.myworkdayjobs.com/DBWebSite"
+    for other in ("https://db.wd3.myworkdayjobs.com/DBWebSite/job/Pune/X_R1", "https://db.wd3.myworkdayjobs.com/DBWebSite"):
+        assert owner_client.post("/api/workday/companies", json={"name": "DB2", "careers_url": other}).status_code == 409
+    assert len(owner_client.get("/api/workday/companies").json()) == 1

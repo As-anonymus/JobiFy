@@ -235,10 +235,11 @@ def ensure_defaults(session: Session) -> None:
 
 class WorkdayCompany(Base):
     __tablename__ = "workday_companies"
+    __table_args__ = (UniqueConstraint("host", "site"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
-    careers_url: Mapped[str] = mapped_column(unique=True)
+    careers_url: Mapped[str]  # canonical: https://<host>/<site>
     host: Mapped[str]
     tenant: Mapped[str]
     site: Mapped[str]

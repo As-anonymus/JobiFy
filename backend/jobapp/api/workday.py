@@ -30,7 +30,7 @@ def create_company(body: WorkdayCompanyIn, session: Session = Depends(get_sessio
         site = parse_careers_url(body.careers_url)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    company = WorkdayCompany(name=body.name, careers_url=body.careers_url, host=site.host,
+    company = WorkdayCompany(name=body.name, careers_url=f"{site.base_url}/{site.site}", host=site.host,
                              tenant=site.tenant, site=site.site, source="owner")
     session.add(company)
     try:
