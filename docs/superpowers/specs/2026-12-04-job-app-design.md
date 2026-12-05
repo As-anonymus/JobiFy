@@ -128,6 +128,7 @@ Each matched job becomes an application record. Its state is driven by two setti
 
 - **Finding addresses:** extract emails from the job description with a regex. Skip `noreply`/`no-reply`, image-only text and obvious portal addresses.
 - **Sending:** use the Gmail API from the owner's account. The body is the profile's template, filled in. The attachment is the normal resume, or the tailored one if the tailor is on. The subject follows a builder-chosen pattern (e.g. "Application: {role} — {name}").
+- **Sender name (owner decision 2026-12-05):** the From display name, the `{name}` in the subject and the sign-off all use the owner's full name with normal capitals, taken from the answer bank's First name + Last name. Never the Gmail username or the email's local part. Mail is not sent while those entries are blank.
 - **Same toggle as applying:** auto when auto-apply is on, otherwise part of the one-tap "Apply + Mail".
 - **Daily mail cap** (default 15). Never email the same address twice within 30 days, and never email about the same company + role twice.
 - **No follow-ups.**
