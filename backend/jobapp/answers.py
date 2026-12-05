@@ -113,7 +113,10 @@ class AnswerBank:
             return None
         content = content_tokens(text)
         if not content:
-            return None
+            # Every word is filler (e.g. "State"): only an entry whose label or alias is exactly the
+            # question answers it, never a fuzzy or partial match.
+            hit = self.match_exact(q, include_blank) if len(text) >= ALIAS_MIN_LEN else None
+            return (hit, "alias") if hit is not None else None
         padded = f" {text} "
         candidates = [e for e in self._entries if include_blank or e.answer.strip()]
         alias_best: dict[int, tuple[AnswerEntry, int]] = {}
@@ -150,8 +153,16 @@ class AnswerBank:
         hit = self.match_how(q, include_blank)
         return hit[0] if hit else None
 
-    def resolve(self, q: Question) -> Resolved | None:
-        e = self.match(q, include_blank=True)
+    def match_exact(self, q: Question, include_blank: bool = False) -> AnswerEntry | None:
+        """The entry whose label or an alias, normalised, IS the whole question (the newest on a tie).
+        No alias-subset and no fuzzy match: used for consent-like items whose wording differs per company."""
+        key = norm(q.text)
+        hits = [e for e in self._entries
+                if same_question(e, key) and (include_blank or (e.answer or "").strip())]
+        return max(hits, key=lambda e: e.id or 0) if hits else None
+
+    def resolve(self, q: Question, exact_only: bool = False) -> Resolved | None:
+        e = self.match_exact(q, include_blank=True) if exact_only else self.match(q, include_blank=True)
         if e is None or not e.answer.strip():
             return None
         answer = e.answer.strip()

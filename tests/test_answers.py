@@ -2,7 +2,7 @@ import itertools
 
 from sqlalchemy import select
 
-from jobapp.answers import AnswerBank, Question, record_answer
+from jobapp.answers import AnswerBank, Question, Resolved, record_answer
 from jobapp.models import AnswerEntry, ensure_defaults
 
 
@@ -85,9 +85,9 @@ def test_record_answer_does_not_fill_seed_for_a_question_with_more_in_it(session
 
 def test_seed_once(session):
     count = len(session.scalars(select(AnswerEntry)).all())
-    assert count == 18
+    assert count == 21
     ensure_defaults(session)
-    assert len(session.scalars(select(AnswerEntry)).all()) == 18
+    assert len(session.scalars(select(AnswerEntry)).all()) == 21
     cur = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Current CTC"))
     assert cur.sensitive and cur.kind == "number" and cur.answer == ""
 
@@ -384,3 +384,66 @@ def test_unit_words_do_not_block_alias_match():
         r = bank.resolve(Question(text, "number"))
         assert r is not None and r.value == want, text
     assert bank.resolve(Question("How many years of experience do you have in Python?", "number")) is None
+
+
+R16_LABELS = ["Degree", "Field of study", "LinkedIn URL"]
+
+
+def test_r16_education_and_linkedin_seeds_topped_up_keeping_answers(session):
+    ensure_defaults(session)
+    seeded = {e.label: e for e in session.scalars(select(AnswerEntry))}
+    assert seeded["Degree"].kind == "choice" and seeded["Field of study"].kind == "choice"
+    assert seeded["LinkedIn URL"].kind == "text"
+    assert all(seeded[label].answer == "" for label in R16_LABELS)
+    # an install from before R16: the three seeds missing, other answers saved
+    for label in R16_LABELS:
+        session.delete(seeded[label])
+    seeded["First name"].answer = "Jane"
+    seeded["Notice period"].answer = "30 days"
+    session.commit()
+    ensure_defaults(session)
+    ensure_defaults(session)  # idempotent
+    by_label = {}
+    for e in session.scalars(select(AnswerEntry)):
+        by_label.setdefault(e.label, []).append(e)
+    assert all(len(by_label[label]) == 1 for label in R16_LABELS)
+    assert by_label["First name"][0].answer == "Jane" and by_label["Notice period"][0].answer == "30 days"
+
+
+def test_r16_seed_aliases_match_workday_wording_and_do_not_collide(session):
+    ensure_defaults(session)
+    bank = AnswerBank(list(session.scalars(select(AnswerEntry))))
+    for q, label in [
+        ("Degree", "Degree"), ("Highest degree", "Degree"),
+        ("Field of Study", "Field of study"), ("Major", "Field of study"), ("Specialization", "Field of study"),
+        ("LinkedIn", "LinkedIn URL"), ("LinkedIn profile URL", "LinkedIn URL"),
+        ("Social network URL", "LinkedIn URL"),
+        # existing seeds still answer their own questions
+        ("Country Phone Code", "Country phone code"), ("City", "City"), ("Notice period", "Notice period"),
+    ]:
+        hit = bank.match(Question(q), include_blank=True)
+        assert hit is not None and hit.label == label, (q, hit and hit.label)
+    for q in ("Do you have a Master's degree?", "What was your major project?"):
+        assert bank.match(Question(q), include_blank=True) is None, q
+    new = [a for e in session.scalars(select(AnswerEntry)) if e.label in R16_LABELS for a in e.aliases]
+    old = [a for e in session.scalars(select(AnswerEntry)) if e.label not in R16_LABELS for a in e.aliases]
+    assert not set(new) & set(old)
+
+
+def test_all_filler_question_matches_only_an_exact_label_or_alias():
+    # "State" is all filler words: only an entry whose label or alias is exactly "state" answers it.
+    bank = AnswerBank([E("State", "Karnataka", ["state", "state province"], "choice", id=1),
+                       E("Statement of purpose", "x", ["statement"], id=2)])
+    assert bank.match(Question("State")).id == 1
+    assert bank.match(Question("State?")).id == 1
+    assert bank.match(Question("Please state")) is None
+    assert AnswerBank([E("Other", "x", ["other"])]).match(Question("State")) is None
+
+
+def test_resolve_exact_only_needs_the_whole_question_as_label_or_alias():
+    bank = AnswerBank([E("Privacy notice", "Yes", ["accept the privacy notice"], "choice", id=1),
+                       E("Do you accept the privacy notice", "No", [], "choice", id=2)])
+    q = Question("Do you accept the privacy notice?", "choice", ("Yes", "No"))
+    assert bank.resolve(q, exact_only=True) == Resolved(2, "No")
+    assert AnswerBank([E("Privacy notice", "Yes", ["accept the privacy notice"], "choice")]).resolve(
+        q, exact_only=True) is None

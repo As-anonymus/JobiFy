@@ -213,6 +213,11 @@ ANSWER_SEED = (
     ("Postal code", ["postal code", "pin code", "zip code", "postcode"], "text", False),
     ("Country", ["country", "country territory"], "choice", False),
     ("How did you hear about us", ["how did you hear about us", "source", "referral source"], "choice", False),
+    # Workday My Experience (R16): Education degree / field of study, Social Network URLs LinkedIn
+    ("Degree", ["degree", "highest degree"], "choice", False),
+    ("Field of study", ["field of study", "major", "specialization", "specialisation"], "choice", False),
+    ("LinkedIn URL", ["linkedin", "linkedin url", "linkedin profile", "linkedin profile url", "social network url"],
+     "text", False),
 )
 SEED_ANSWERS = {"Phone device type": "Mobile"}
 
