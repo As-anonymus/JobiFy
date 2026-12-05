@@ -54,3 +54,10 @@ def test_scripts_work_without_owner_email(monkeypatch, tmp_path, module, args):
     with pytest.raises(Stop):
         asyncio.run(mod.main(*args))
     assert seen == [tmp_path]
+
+
+def test_resume_path_defaults_under_data_dir(tmp_path):
+    from jobapp.config import Settings
+
+    s = Settings(owner_email="o@example.com", data_dir=tmp_path)
+    assert s.resume_path == tmp_path / "resume" / "Resume_Person.pdf"

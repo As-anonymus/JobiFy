@@ -4,7 +4,7 @@ from pathlib import Path
 
 import keyring
 import keyring.errors
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 KEYRING_SERVICE = "jobapp"
@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     frontend_dist: Path = Path("frontend/dist")
     scheduler_enabled: bool = True
+    resume_path: Path | None = None
+
+    @model_validator(mode="after")
+    def _default_resume(self):
+        if self.resume_path is None:
+            self.resume_path = self.data_dir / "resume" / "Resume_Person.pdf"
+        return self
 
 
 @lru_cache

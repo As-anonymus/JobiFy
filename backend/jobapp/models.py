@@ -231,3 +231,21 @@ def ensure_defaults(session: Session) -> None:
             session.add(AnswerEntry(label=label, aliases=list(aliases), kind=kind, sensitive=sensitive))
     _fix_seed_aliases(session)
     session.commit()
+
+
+class WorkdayCompany(Base):
+    __tablename__ = "workday_companies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    careers_url: Mapped[str] = mapped_column(unique=True)
+    host: Mapped[str]
+    tenant: Mapped[str]
+    site: Mapped[str]
+    source: Mapped[str] = mapped_column(default="owner")  # owner | naukri
+    enabled: Mapped[bool] = mapped_column(default=True)
+    last_scan_at: Mapped[datetime | None] = _tstamp(default=None)
+    next_scan_at: Mapped[datetime | None] = _tstamp(default=None)
+    fail_streak: Mapped[int] = mapped_column(default=0)
+    last_error: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = _tstamp(default=now_utc)

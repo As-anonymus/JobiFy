@@ -276,3 +276,38 @@ class AnswerOut(AnswerIn):
     id: int
     usage_count: int
     updated_at: datetime
+
+
+class WorkdayCompanyIn(BaseModel):
+    name: str
+    careers_url: str
+
+    @field_validator("name", "careers_url")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("required")
+        return v
+
+
+class WorkdayCompanyPatch(BaseModel):
+    enabled: bool
+
+
+class WorkdayCompanyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    careers_url: str
+    host: str
+    tenant: str
+    site: str
+    source: str
+    enabled: bool
+    last_scan_at: datetime | None
+    next_scan_at: datetime | None
+    fail_streak: int
+    last_error: str
+    created_at: datetime
