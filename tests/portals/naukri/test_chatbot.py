@@ -454,3 +454,36 @@ async def test_http_406_with_odd_body_is_a_rejection():
 
 async def _no_delay():
     return None
+
+
+async def test_outcome_not_applied_when_final_post_is_unreadable_mid_loop():
+    import asyncio
+    from jobapp.portals.naukri.chatbot import PlaywrightChatbotPage
+
+    class Page(PlaywrightChatbotPage):
+        async def confirmed(self):
+            return False
+
+    t = ApplyTraffic("123")
+    t.record("apply", 200, {"chatbotResponse": {"x": 1}, "jobs": [{"jobId": "123"}]})
+    t.record("respond", 200, {"dataCommitted": True, "isApply": True, "applyData": {"123": {}}})
+    cb = Page(page=None, traffic=t, confirm_timeout_ms=1000)
+
+    async def lost_final():
+        await asyncio.sleep(0.3)
+        t.record("apply", 200, None)
+
+    task = asyncio.create_task(lost_final())
+    out = await cb.outcome()
+    await task
+    assert out == "error" and t.final_unreadable()
+
+
+def test_401_403_apply_is_a_login_problem_not_a_rejection():
+    for status in (401, 403):
+        t = ApplyTraffic("123")
+        t.record("apply", status, {"message": "denied"})
+        assert t.rejection() is None and t.auth_failed()
+    t = ApplyTraffic("123")
+    t.record("apply", 500, None)
+    assert t.rejection() and not t.auth_failed()

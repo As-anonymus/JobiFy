@@ -40,3 +40,6 @@ export function firstName(email: string | undefined): string | null {
   const word = (email ?? "").split("@")[0].replace(/\d/g, "").split(/[^\p{L}]+/u).find(Boolean);
   return word ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : null;
 }
+
+/** The shared Naukri inbox page an invite posting stores as its url: not a job page. */
+export const INBOX_URL = "https://www.naukri.com/mnjuser/inbox";

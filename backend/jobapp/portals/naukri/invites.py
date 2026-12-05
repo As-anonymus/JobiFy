@@ -53,7 +53,12 @@ def _only_email(message: str) -> str | None:
 
 
 def _is_form(url: str) -> bool:
-    parts = urlparse(url.strip().rstrip(".,;:!?"))
+    url = url.strip().rstrip(".,;:!?")
+    if "\\" in url:  # a browser reads a backslash as a slash: the real host differs from urlparse's
+        return False
+    parts = urlparse(url)
+    if "@" in parts.netloc:
+        return False
     host = (parts.hostname or "").lower()
     return host == "forms.gle" or (host == "docs.google.com" and parts.path.lower().startswith("/forms"))
 
@@ -156,7 +161,7 @@ def _parse_invite(item: dict) -> JobPosting | None:
         salary_text=_salary_text(details, misc),
         skills=skills,
         description=description,
-        invite=InviteInfo(kind=kind, source="pro" if item.get("powerNvite") == 1 else "nvite",
+        invite=InviteInfo(kind=kind, source="pro" if str(item.get("powerNvite")) == "1" else "nvite",
                           form_url=form_url, message=description, reply_to=reply_to, mail_id=mail_id),
     )
 

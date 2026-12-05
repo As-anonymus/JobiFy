@@ -187,6 +187,8 @@ def select_new_matches(
         if p.invite is not None and ident not in seen_ids and key not in seen_keys:
             absorbed = absorb_invite(session, p, now)
             if absorbed is not None:
+                # Remembered past the dedupe window: the inbox keeps showing it as not applied.
+                remember_seen(session, p, "invite absorbed", now)
                 stats["duplicate"] += 1
                 if absorbed:
                     stats["invites_marked"] = stats.get("invites_marked", 0) + 1

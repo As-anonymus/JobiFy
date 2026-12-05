@@ -35,6 +35,9 @@ FORM_LINKS = [
     (["https://docs.google.com.evil.example/forms/x"], "hello", "direct", None, None),
     (["https://forms.gle@evil.example/"], "hello", "direct", None, None),
     (["forms.gle/abc"], "hello", "direct", None, None),
+    (["https://evil.example\\@forms.gle/x"], "hello", "direct", None, None),
+    (["https://user:pw@forms.gle/x"], "hello", "direct", None, None),
+    (["https://forms.gle/a\\b"], "hello", "direct", None, None),
 ]
 
 
@@ -124,3 +127,11 @@ def test_parse_invites_salary_fallback_and_links():
     assert redington.salary_text == "15-30 Lacs PA" and redington.company == "Client Co"
     assert redington.invite.kind == "form" and redington.invite.form_url == "https://forms.gle/Z1"
     assert malaysia.salary_text == "Not disclosed"  # no jobCtc
+
+
+def test_pro_flag_accepts_string_one():
+    body = inbox_fixture()
+    for item in body["successResponse"]["inbox"]:
+        item["powerNvite"] = "1"
+    posts = parse_invites(body, NOW_)
+    assert posts and all(p.invite.source == "pro" for p in posts)

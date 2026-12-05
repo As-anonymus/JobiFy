@@ -244,7 +244,7 @@ def test_invite_for_stored_job_marks_existing(session):
     assert app.job.invite_kind == "form" and app.job.invite_form_url == "https://f.example/x"
     assert [e.kind for e in app.events].count("invited") == 1
     assert session.scalar(select(func.count()).select_from(Application)) == 1
-    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 0
+    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 2
 
 
 def test_invite_marks_by_dedupe_key_and_counts(session):
@@ -363,3 +363,32 @@ def test_old_pro_invite_does_not_mark_stored_job(session):
 def test_pro_invite_without_date_is_kept(session):
     cands, _ = select_new_matches(session, [_src_invite("pro", None)], [spec(id=1)], NOW)
     assert len(cands) == 1
+
+
+def test_absorbed_invite_is_remembered_past_the_dedupe_window(session):
+    from jobapp.models import Application, SeenPosting
+    from sqlalchemy import func, select
+
+    app = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    inv = _invite("I9")
+    select_new_matches(session, [inv], [spec(id=1)], NOW)  # marks
+    later = NOW + timedelta(days=31)
+    for _ in range(2):  # repeat scans: idempotent
+        cands, _ = select_new_matches(session, [inv], [spec(id=1)], later)
+        assert cands == []
+    assert session.scalar(select(func.count()).select_from(Application)) == 1
+    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 1
+
+
+def test_absorbed_false_invite_is_remembered_too(session):
+    from jobapp.models import Application
+    from sqlalchemy import func, select
+
+    app = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    app.status = "applied"
+    session.commit()
+    inv = _invite("I9")
+    assert select_new_matches(session, [inv], [spec(id=1)], NOW)[0] == []
+    cands, _ = select_new_matches(session, [inv], [spec(id=1)], NOW + timedelta(days=31))
+    assert cands == []
+    assert session.scalar(select(func.count()).select_from(Application)) == 1

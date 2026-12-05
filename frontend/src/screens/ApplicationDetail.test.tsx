@@ -61,6 +61,12 @@ describe("ApplicationDetail invite", () => {
     expect(screen.queryByText("Open job")).toBeNull();
   });
 
+  test("search job marked by an invite keeps Open job", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/applications/9": { ...DETAIL_FAILED, invite } });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Open job")).toBeInTheDocument();
+  });
+
   test("non-invite keeps Open job", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/applications/9": DETAIL_FAILED });
     renderAt("/tracker/9");

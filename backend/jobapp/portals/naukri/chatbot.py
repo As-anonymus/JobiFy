@@ -222,13 +222,17 @@ class ApplyTraffic:
         errors = self._job().get("validationError")
         messages = [clean_text(str(e.get("message") or "")) for e in errors if isinstance(e, dict)] \
             if isinstance(errors, list) else []
-        if http is not None and http >= 400:
+        if http is not None and http >= 400 and http not in (401, 403):  # those are a login problem
             status = status if status not in (None, 200) else http
         elif status in (None, 200) and not errors:
             return None
         code = f" ({status})" if status not in (None, 200) else ""
         detail = "; ".join(m for m in dict.fromkeys(messages) if m)
         return f"Naukri rejected the application{code}" + (f": {detail}" if detail else "")
+
+    def auth_failed(self) -> bool:
+        """Any apply/respond answered 401/403: the session is gone, not the application rejected."""
+        return any(s in (401, 403) for _, s in self.http_errors)
 
     def apply_failure(self) -> str | None:
         """A rejection, or a non-200 per-job status in the apply response (not observed), as a reason."""
@@ -466,19 +470,23 @@ class PlaywrightChatbotPage:
         if t is not None and t.rejection() is not None:
             return "error"
         # A final apply response we could not read proves nothing: only the confirmation page then does.
-        unreadable = t is not None and t.final_unreadable()
-        json_ok = t is not None and not unreadable and (t.committed() or t.instant_applied())
+        # The final POST can arrive while we wait, so this is re-evaluated at the deadline.
+        def json_ok() -> bool:
+            return t is not None and not t.final_unreadable() and t.rejection() is None \
+                and (t.committed() or t.instant_applied())
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._confirm_timeout
         while not await self.confirmed():
             if t is not None and t.rejection() is not None:
                 return "error"
             if loop.time() >= deadline:
-                if json_ok:
+                if json_ok():
                     return "applied"
+                unreadable = t is not None and t.final_unreadable()
                 # A committed chatbot whose final response was lost is an error; with nothing committed it is
                 # still just pending (e.g. an instant apply whose body was lost to the navigation).
-                return "error" if (unreadable and t.committed()) or (t is not None and t.http_errors) else "pending"
+                failed = t is not None and (t.http_errors or t.rejection() is not None)
+                return "error" if (unreadable and t.committed()) or failed else "pending"
             await asyncio.sleep(POLL_SECONDS)
         # A rejection can arrive while the confirmation page is already up: it still wins.
         return "error" if t is not None and t.rejection() is not None else "applied"

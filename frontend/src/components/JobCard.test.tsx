@@ -34,6 +34,11 @@ test("invite job without an external url renders the title as plain text", () =>
   expect(screen.queryByRole("link")).toBeNull();
 });
 
+test("search job marked by an invite keeps its real job link", () => {
+  render(<JobCard card={{ ...CARD_92, invite: INVITE }} />);
+  expect(screen.getByRole("link", { name: new RegExp(CARD_92.job.title) })).toHaveAttribute("href", CARD_92.job.url);
+});
+
 test("non-invite job title still links to the job", () => {
   render(<JobCard card={CARD_92} />);
   expect(screen.getByRole("link", { name: new RegExp(CARD_92.job.title) })).toHaveAttribute("href", CARD_92.job.url);

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { chipLabel } from "../api/format";
+import { chipLabel, INBOX_URL } from "../api/format";
 import type { ApplicationCard } from "../api/types";
 
 const LOGO_COLORS = ["#0ea5e9", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6366f1"];
@@ -35,7 +35,7 @@ export function JobCard({ card, actions }: { card: ApplicationCard; actions?: Re
         </div>
         <div className="who">
           <div className="t">
-            {card.invite && !job.external_url ? (
+            {card.invite && !job.external_url && job.url === INBOX_URL ? (
               job.title
             ) : (
               <a href={job.url} target="_blank" rel="noopener">

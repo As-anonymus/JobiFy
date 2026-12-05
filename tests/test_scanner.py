@@ -628,7 +628,7 @@ async def test_invite_for_stored_job_marks_existing(session, profile_row):
     assert stats["invites_marked"] == 1
     app = session.scalars(select(Application)).one()
     assert app.job.invite_kind == "form" and [e.kind for e in app.events] == ["matched", "invited"]
-    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 0
+    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 1  # remembered past the dedupe window
 
 
 async def test_invite_found_duplicate_after_details_is_marked_not_remembered(session, profile_row, monkeypatch):

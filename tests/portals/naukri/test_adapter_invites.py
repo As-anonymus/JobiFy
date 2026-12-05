@@ -50,3 +50,54 @@ async def test_discover_invites_no_response(monkeypatch):
     a, _ = adapter(monkeypatch, data=None)
     with pytest.raises(PortalError, match="no invites response received"):
         await a.discover_invites()
+
+
+async def test_fetch_details_for_invite_does_not_navigate(monkeypatch):
+    from helpers import posting
+    from jobapp.portals.base import InviteInfo
+
+    class Boom:
+        async def context(self, portal):
+            raise AssertionError("no page may be opened for an invite")
+
+    a = NaukriAdapter(Boom())
+
+    async def capture(*args):
+        raise AssertionError("no navigation for an invite")
+
+    monkeypatch.setattr(a, "_capture_json", capture)
+    inv = posting("I1", url=INBOX, description="Mail hr@acme.in please",
+                  invite=InviteInfo("direct", "nvite", None, "Mail hr@acme.in please", None))
+    d = await a.fetch_details(inv)
+    assert d.complete and d.description == "Mail hr@acme.in please" and d.emails == ("hr@acme.in",)
+    assert d.external_url is None
+
+
+async def test_apply_maps_mid_chatbot_401_to_needs_login(monkeypatch):
+    from jobapp.portals.base import ApplyResult
+
+    class Page:
+        def on(self, *a): pass
+        def remove_listener(self, *a): pass
+
+    class Ctx:
+        async def new_page(self): return Page()
+
+    class Browser:
+        async def context(self, portal): return Ctx()
+
+    a = NaukriAdapter(Browser())
+
+    async def apply_on(page, job, bank, traffic):
+        traffic.record("respond", 401, {"message": "denied"})
+        return ApplyResult("failed", reason="Chatbot reported an error")
+
+    async def noop(*args, **kw):
+        return None
+
+    monkeypatch.setattr(a, "_apply_on", apply_on)
+    monkeypatch.setattr(a, "_close", noop)
+    monkeypatch.setattr(a, "_screenshot", noop)
+    job = type("J", (), {"portal_job_id": "123"})()
+    with pytest.raises(PortalNeedsLogin):
+        await a.apply(job, None)

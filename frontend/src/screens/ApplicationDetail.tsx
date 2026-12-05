@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
-import { relativeTime } from "../api/format";
+import { INBOX_URL, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationDetail as Detail, ApplicationEvent, ChipKind } from "../api/types";
 import { Chip } from "../components/Chip";
@@ -85,7 +85,7 @@ export default function ApplicationDetail() {
           <>
             <div className="chips">{data.chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}</div>
             <div className="btns">
-              {(!data.invite || data.job.external_url) && (
+              {(!data.invite || data.job.external_url || data.job.url !== INBOX_URL) && (
                 <a className="btn" href={data.job.external_url ?? data.job.url} target="_blank" rel="noopener noreferrer">
                   Open job
                 </a>

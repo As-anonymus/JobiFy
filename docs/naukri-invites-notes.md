@@ -16,7 +16,7 @@ Passive probe on 2026-12-05 (`python -m jobapp.portals.naukri.invites_probe`), u
 | What | Field |
 |---|---|
 | Kind of invite | `powerNvite` is 1 for a **Pro invite**, 0 for a regular NVite. `messageType` is always `recruiterMail`. `jobDetails.applyUrlData.type` is `NVITE` or `saje-broadcast`. |
-| Job id | `jobDetails.applyUrlData.jobId`: 12 digits, e.g. `031226025057`, the same format as search `jobId`s. **It is not yet verified** that this equals the search id for the same job. The first live scan checks it. |
+| Job id | `jobDetails.applyUrlData.jobId`: 12 digits, e.g. `031226025057`, the same format as search `jobId`s but a **separate id space**: 0 of 17 invite ids matched a search id live. A search job is linked to an invite only by company+title. |
 | Title | `jobDetails.jobTitle` |
 | Company | `companyDetails.companyName` (empty for some consultancies; then try `jobDetails.miscJobDetails.clientName`, else "") |
 | Location | `jobDetails.jobLocation` (comma-separated text, e.g. "Hyderabad, Bengaluru, Delhi / NCR") |

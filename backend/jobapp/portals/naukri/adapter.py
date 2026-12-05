@@ -151,6 +151,10 @@ class NaukriAdapter:
         return parse_invites(data, datetime.now(timezone.utc))
 
     async def fetch_details(self, posting: JobPosting) -> JobDetail:
+        if posting.invite is not None:
+            # The inbox list already carries the whole recruiter message; its URL is not a job page.
+            return JobDetail(description=posting.description, emails=extract_emails(posting.description),
+                             complete=True)
         ctx = await self._browser.context(self.name)
         page = await ctx.new_page()
         try:
@@ -175,6 +179,8 @@ class NaukriAdapter:
             try:
                 async with asyncio.timeout(APPLY_DEADLINE_SECONDS):
                     result = await self._apply_on(page, job, bank, traffic)
+                if result.outcome == "failed" and traffic.auth_failed():
+                    raise PortalNeedsLogin("Naukri login required")
             except PortalNeedsLogin:
                 raise
             except TimeoutError:
