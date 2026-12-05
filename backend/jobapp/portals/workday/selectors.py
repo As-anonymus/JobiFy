@@ -33,8 +33,14 @@ FKIT_ATTR = "data-fkit-id"
 # Labels: `label[for]` (standard), `fieldset > legend` (questionnaire rich text, date), §4 "Label association".
 FIELD_LABEL = "label"
 FIELD_LEGEND = "legend"
+LABEL_FOR = 'label[for="{id}"]'  # {id}: the control's id, CSS-escaped by the caller
 REQUIRED_MARK = "abbr"  # `<abbr>*</abbr>` in the label or legend, §4 "Required marking"
 REQUIRED_SUFFIX = " Required"  # listbox buttons: aria-label ends with " Required" (§4)
+REQUIRED_DESCENDANT = '[aria-required="true"]'  # inputs, textareas, checkboxes, prompt input (§4)
+ARIA_LABELLED = "[aria-label]"  # listbox buttons carry " Required" in their aria-label (§4)
+ANY_INPUT = "input"
+# Never read or fill a control inside these (§4; R15 e).
+HIDDEN_ANCESTOR = '[hidden], [aria-hidden="true"]'
 # Section heading for a field: `div[role=group][aria-labelledby="<Section>-section"]` + `h4#<Section>-section`
 # (§6, 05/07/11). Used to give a bare checkbox label ("I agree") its context ("Terms and Conditions").
 SECTION_GROUP = '[role="group"][aria-labelledby$="-section"]'
@@ -45,7 +51,6 @@ INSTRUCTIONAL_TEXT = '[data-automation-id="instructionalText"]'
 LISTBOX_BUTTON = 'button[aria-haspopup="listbox"]'
 # A label-less `<input type="text" value="<optionId>">` follows every listbox button (§4): never a field.
 # Options exist only after a click, in a popper appended at the end of body (06, 10 fixtures):
-POPPER = "[data-popper-placement]"
 LISTBOX_BY_ID = 'ul[role="listbox"][id={id}]'  # {id}: the button's aria-controls (a quoted CSS string)
 LISTBOX_OPTION = 'li[role="option"]'  # placeholder "Select One" has data-value="" aria-disabled="true"
 
@@ -65,6 +70,7 @@ MULTI_PROMPT_KEYS = frozenset({"skills"})
 
 # Text controls (§4 table "text"/"textarea"; 05, 07, 09). The listbox's label-less sibling input and the
 # honeypot are excluded wherever these are used.
+TEXTAREA = "textarea"  # Role Description, questionnaire Text questions (§4, 07, 09)
 TEXT_CONTROL = ('textarea, input[type="text"], input[type="number"], input[type="email"], '
                 'input[type="tel"], input[type="url"]')
 CHECKBOX = 'input[type="checkbox"]'  # §4 table "checkbox"; state in .checked / aria-checked
@@ -82,7 +88,13 @@ FILE_ITEM_NAME = '[data-automation-id="file-upload-item-name"]'
 
 # Honeypot on Create Account, §2 / 02_create_account.html: never filled.
 HONEYPOT = '[data-automation-id="beecatcher"]'
+# Create Account password fields (§2, 02): never read as step fields; the caller signs in.
+PASSWORD_INPUT = 'input[type="password"]'
 HONEYPOT_ID = "beecatcher"
+# The same honeypot without its automation id: name="website" and the label "Enter website. This input
+# is for robots only, do not enter if you're human." (§2, 02_create_account.html).
+HONEYPOT_NAME = "website"
+HONEYPOT_LABEL_TEXT = "for robots only"
 
 # Late-rendering content (§6 Education skeleton #194 → #201, §7 empty questions container #241 → #245).
 MY_EXPERIENCE_PAGE = '[data-automation-id="applyFlowMyExpPage"]'

@@ -8,15 +8,19 @@ caller decides.
 What gets filled (the brief, amended by the owner's rulings):
 - Required fields whose value is empty, from the bank. Autofill values are kept, except:
 - R15 (a) First / Last name are always set from the bank when it has them (autofill used ALL CAPS).
-- R15 (b) Address line 1 / City / State / Postal code are set from the bank when it has them;
-  otherwise an optional one autofill filled is cleared (it put the resume heading there).
+- R15 (b) / R18 Address line 1 / 2, City, State, Postal code are set from the bank when it has them;
+  otherwise only an optional address LINE autofill filled is cleared (it put the resume heading there);
+  autofilled City / State / Postal code / Country are kept.
 - R15 (c) Phone number is typed as national digits only; Country Phone Code is chosen in its own
   widget, Phone Device Type from the bank.
 - R15 (d) Optional fields are filled only when the bank has an answer AND the field is LinkedIn,
   Degree, Field of study or How did you hear about us. Every other optional field is left alone.
 - R15 (e) Hidden inputs, the `beecatcher` honeypot and the file input are never touched.
 - R17 Consent / terms / acknowledgement / privacy items are answered only from a bank entry whose
-  label or alias IS the item's full wording; they are asked once per wording otherwise.
+  label or alias IS the item's full question: "<company> — <step> — <step intro> — <section> — <label>",
+  so each company's wording (and what it refers to) is asked once.
+- A required field read_step cannot use (kind "unsupported"), or several repeating entries taking one
+  saved answer, make the step `unsupported` before anything is written.
 """
 from __future__ import annotations
 
@@ -35,12 +39,15 @@ from jobapp.models import AnswerEntry
 from jobapp.portals.naukri.chatbot import ACTION_TIMEOUT_MS, POLL_SECONDS, TYPE_DELAY_MS, Delay
 from jobapp.portals.workday import selectors as S
 
-Kind = Literal["text", "number", "choice", "multi", "checkbox", "date", "file"]
+# "unsupported": a field read_step cannot use (e.g. a radio group); fill_step refuses it when required.
+Kind = Literal["text", "number", "choice", "multi", "checkbox", "date", "file", "unsupported"]
 
 LISTBOX_TIMEOUT_S = 5.0  # options appear after the click (§4)
 PROMPT_TIMEOUT_S = 8.0  # server search results (§4, #217 → #218)
 LATE_CONTENT_TIMEOUT_S = 15.0  # Education skeleton, empty questions container (§6, §7)
 CLOSE_TIMEOUT_S = 2.0
+READ_PAUSE_SECONDS = (0.3, 0.8)  # read_step: between opening dropdowns
+CONSENT_TEXT_MAX = 1500
 YES_NO = ("Yes", "No")
 
 
@@ -52,6 +59,7 @@ class FieldView:
     options: tuple[str, ...]  # dropdown options; () for searchable prompts (only a search lists them)
     required: bool
     value: str  # "" when empty; checkbox "true" when ticked; prompt: selected pills joined by ", "
+    section: str = ""  # the section heading (h4) the field sits under, "" when none
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,8 @@ class StepView:
     title: str
     fields: tuple[FieldView, ...]
     is_review: bool
+    intro: str = ""  # all instructional text of the step, whitespace-collapsed
+    company: str = ""  # who the step belongs to (passed in by the caller)
 
 
 class FillOutcome(NamedTuple):
@@ -81,6 +91,7 @@ BANK_QUESTION = {
     "phoneType": "Phone device type",
     "countryPhoneCode": "Country phone code",
     "addressLine1": "Address line 1",
+    "addressLine2": "Address line 2",
     "city": "City",
     "postalCode": "Postal code",
     "country": "Country",
@@ -94,12 +105,19 @@ PHONE_KEY = "phoneNumber"
 COUNTRY_CODE_KEY = "countryPhoneCode"
 DEVICE_TYPE_KEY = "phoneType"
 ADDRESS_SECTION = "address"
-ADDRESS_KEYS = frozenset({"addressLine1", "city", "postalCode"})  # §5; State was not on the India form
+ADDRESS_KEYS = frozenset({"addressLine1", "addressLine2", "city", "postalCode"})  # §5; no State on the India form
+ADDRESS_CLEAR_KEYS = frozenset({"addressLine1", "addressLine2"})  # R18: where autofill put the resume heading
 STATE_LABELS = frozenset({"state", "state province", "province"})
 OPTIONAL_FILL_KEYS = frozenset({"linkedInAccount", "degree", "fieldOfStudy", "source"})  # R15 (d)
-# R17: consent-like wording is answered only from an exact saved answer (plus Gender, a disclosure).
-_EXACT_ONLY = re.compile(
-    r"\b(agree\w*|consent\w*|acknowledg\w*|terms?|conditions?|privacy|authori[sz]\w*|accept\w*|gender)\b", re.I)
+# R17: consent-like items are answered only from an exact saved answer for the same company and text.
+_CONSENT_WORDS = re.compile(
+    r"\b(agree\w*|consent\w*|acknowledg\w*|privacy|certify|declar\w*|attest\w*|confirm\w*|understand\w*"
+    r"|disclosures?|polic(y|ies)|signature|gender)\b", re.I)
+_TERMS = re.compile(r"(?<![-\w])(terms|conditions)\b", re.I)  # T&C; not "long-term"
+_AUTHORISE = re.compile(r"\bauthori[sz]\w*", re.I)
+_AUTHORISE_CONTEXT = re.compile(r"\b(process\w*|background|checks?|consent\w*)\b", re.I)
+_ACCEPT = re.compile(r"\baccept\w*", re.I)
+_ACCEPT_CONTEXT = re.compile(r"\b(terms|conditions|polic(y|ies)|privacy)\b", re.I)
 
 
 def field_key(f: FieldView) -> str:
@@ -110,16 +128,49 @@ def _section(f: FieldView) -> str:
     return re.sub(r"-\d+$", "", f.automation_id.split("--", 1)[0]) if "--" in f.automation_id else ""
 
 
-def question_text(f: FieldView) -> str:
+def is_consent(f: FieldView) -> bool:
+    """A consent / terms / acknowledgement / declaration / disclosure item (R17): every checkbox, and
+    wording with those keywords. "Authorise" counts only about processing or a background check
+    ("authorised to work" is a normal question); "accept" only about terms or a policy."""
+    t = f.label
+    return (f.kind == "checkbox" or bool(_CONSENT_WORDS.search(t)) or bool(_TERMS.search(t))
+            or bool(_AUTHORISE.search(t) and _AUTHORISE_CONTEXT.search(t))
+            or bool(_ACCEPT.search(t) and _ACCEPT_CONTEXT.search(t)))
+
+
+def consent_text(f: FieldView, step: StepView | None, company: str = "") -> str:
+    """The question for a consent item: company — step — step intro — section — label, so the owner
+    sees what is agreed to and each company's wording is asked once. Bounded, keeping start and label."""
+    title, intro = (step.title, step.intro) if step is not None else ("", "")
+    head = " — ".join(p for p in (company, title, intro, f.section) if p)
+    if not head:
+        return f.label
+    text = f"{head} — {f.label}"
+    if len(text) > CONSENT_TEXT_MAX:
+        room = max(CONSENT_TEXT_MAX - len(f.label) - len("… — "), 0)
+        text = f"{head[:room].rstrip()}… — {f.label}"[-CONSENT_TEXT_MAX:]
+    return text
+
+
+def question_text(f: FieldView, step: StepView | None = None, company: str = "") -> str:
+    if is_consent(f):
+        return consent_text(f, step, company or (step.company if step is not None else ""))
     return BANK_QUESTION.get(field_key(f)) or f.label
-
-
-def _exact_only(f: FieldView, text: str) -> bool:
-    return f.kind == "checkbox" or bool(_EXACT_ONLY.search(text))
 
 
 def _is_address(f: FieldView) -> bool:
     return _section(f) == ADDRESS_SECTION and (field_key(f) in ADDRESS_KEYS or norm(f.label) in STATE_LABELS)
+
+
+def _instance(f: FieldView) -> str | None:
+    """The section of a repeating entry ("education" for education-191--degree), else None."""
+    m = re.fullmatch(r"(.+)-\d+", f.automation_id.split("--", 1)[0]) if "--" in f.automation_id else None
+    return m.group(1) if m else None
+
+
+def _section_name(section: str) -> str:
+    words = re.sub(r"(?<!^)(?=[A-Z])", " ", section)
+    return words[:1].upper() + words[1:]
 
 
 def _ask(f: FieldView, text: str) -> Question:
@@ -147,24 +198,38 @@ def _resolve(bank: AnswerBank, q: Question, exact: bool) -> Resolved | None:
 
 # --- Phone numbers and dates ---
 
+NATIONAL_LENGTH = {"91": 10}  # India: 10-digit national numbers
+TRUNK_ZERO_CODES = frozenset({"91"})  # India writes a trunk 0 before the national number
+
+
 def national_number(raw: str, country_codes) -> str | None:
-    """National digits of a phone number (R15 c): drop a leading +<code> / 00<code> (only a known
-    code), one trunk 0, spaces, dashes, dots and parentheses. None when it cannot be done safely."""
+    """National digits of a phone number (R15 c), without spaces, dashes, dots and parentheses.
+    - A country code is dropped when written with "+" (or the "00" international prefix): it must be
+      a known code, else None. Without "+", only when the digits start with a known code AND the rest
+      has that country's national length (India: 10).
+    - A leading trunk 0 is dropped only for India.
+    None when it cannot be done safely."""
     s = (raw or "").strip()
     if not s:
         return ""
     if re.search(r"[^\d\s+\-().]", s):
         return None
     digits = re.sub(r"\D", "", s)
+    codes = sorted({c for c in country_codes if c}, key=len, reverse=True)
     intl = re.match(r"^\(?\s*(\+|00)", s)
     if intl:
         if intl.group(1) == "00":
             digits = digits[2:]
-        code = next((c for c in sorted(set(country_codes), key=len, reverse=True) if c and digits.startswith(c)), None)
+        code = next((c for c in codes if digits.startswith(c)), None)
         if code is None:
             return None
         digits = digits[len(code):]
-    if digits.startswith("0"):
+    else:
+        for c in codes:
+            if c in NATIONAL_LENGTH and digits.startswith(c) and len(digits) - len(c) == NATIONAL_LENGTH[c]:
+                digits = digits[len(c):]
+                break
+    if digits.startswith("0") and TRUNK_ZERO_CODES & set(codes):
         digits = digits[1:]
     return digits or None
 
@@ -259,12 +324,13 @@ def _fill_empty(f: FieldView, text: str, bank: AnswerBank, exact: bool) -> _Deci
     return _Unsupported(f"'{f.label}' has an unsupported input")
 
 
-def _decide(f: FieldView, bank: AnswerBank, codes: set[str]) -> _Decision:
+def _decide(f: FieldView, text: str, bank: AnswerBank, codes: set[str]) -> _Decision:
     key = field_key(f)
     if f.kind == "file" or S.HONEYPOT_ID in f.automation_id.lower():
         return None  # R15 (e)
-    text = question_text(f)
-    exact = _exact_only(f, text)
+    if f.kind == "unsupported":
+        return _Unsupported(f"'{f.label}' is a required field of an unsupported type") if f.required else None
+    exact = is_consent(f)
     empty = not f.value.strip()
     need = _Unknown(_ask(f, text)) if f.required and empty else None
 
@@ -305,7 +371,7 @@ def _decide(f: FieldView, bank: AnswerBank, codes: set[str]) -> _Decision:
             e = _saved(bank, text, exact)
             if e is not None:
                 return None if f.value == e.answer.strip() else _Action(f, "type", e.answer.strip(), e.id)
-            if not f.required and not empty:
+            if key in ADDRESS_CLEAR_KEYS and not f.required and not empty:  # R18: keep City/State/Postal
                 return _Action(f, "clear")
             return need
         if f.kind == "choice" and f.options:
@@ -324,19 +390,28 @@ def _decide(f: FieldView, bank: AnswerBank, codes: set[str]) -> _Decision:
     return _fill_empty(f, text, bank, exact)
 
 
-def _plan(step: StepView, bank: AnswerBank):
+def _plan(step: StepView, bank: AnswerBank, company: str):
     codes = {_code_digits(f.value) for f in step.fields if field_key(f) == COUNTRY_CODE_KEY and f.value}
     if e := _saved(bank, BANK_QUESTION[COUNTRY_CODE_KEY], False):
         codes.add(_code_digits(e.answer))
     actions, unknown, unsupported = [], [], []
     for i, f in enumerate(step.fields):
-        d = _decide(f, bank, codes)
+        d = _decide(f, question_text(f, step, company), bank, codes)
         if isinstance(d, _Action):
             actions.append((i, d))
         elif isinstance(d, _Unknown):
             unknown.append((i, d.question))
         elif isinstance(d, _Unsupported):
             unsupported.append(d.reason)
+    # Several entries of one repeating section (two Education entries) taking the same saved answer
+    # would all get one value: leave them to the owner.
+    seen: dict[tuple, int] = {}
+    for _, a in actions:
+        if (inst := _instance(a.field)) and a.entry_id is not None:
+            k = (inst, field_key(a.field), a.entry_id)
+            seen[k] = seen.get(k, 0) + 1
+            if seen[k] == 2:
+                unsupported.append(f"Several {_section_name(inst)} entries need answers — fill them by hand")
     return actions, unknown, unsupported
 
 
@@ -385,13 +460,15 @@ async def _apply(driver: StepDriver, a: _Action) -> None:
         await driver.set_date(a.field, *a.day_month_year)
 
 
-async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay) -> FillOutcome:
+async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, company: str = "") -> FillOutcome:
     """Fill one step from the bank (see the module docstring). `page` is a Playwright page (or a
-    StepDriver in tests). `delay` is awaited before every DOM action, for pacing."""
+    StepDriver in tests). `delay` is awaited before every DOM action, for pacing. `company` names
+    whose form this is (default: the one read_step was given); consent questions carry it."""
     if step.is_review:
         return FillOutcome((), (), None)
+    company = company or step.company
     driver = page if isinstance(page, StepDriver) else PlaywrightStepDriver(page)
-    planned, unknown, unsupported = _plan(step, bank)
+    planned, unknown, unsupported = _plan(step, bank, company)
     if unsupported:
         return FillOutcome((), _unique(unknown), unsupported[0])
     ready: list[_Action] = []
@@ -404,8 +481,8 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay) -> Fil
             # answer matching no option is asked before anything on the step is filled.
             await delay()
             options = await driver.prompt_options(a.field, a.value)
-            text = question_text(a.field)
-            r = _resolve(bank, Question(text, "choice", options), _exact_only(a.field, text))
+            text = question_text(a.field, step, company)
+            r = _resolve(bank, Question(text, "choice", options), is_consent(a.field))
             label = r.value if r is not None else (
                 _pick_code(a.value, options) if field_key(a.field) == COUNTRY_CODE_KEY else None)
             if label:
@@ -460,12 +537,20 @@ class PlaywrightStepDriver:
             f"[{S.FKIT_ATTR}={_q(aid)}], [data-automation-id={_q(S.FORM_FIELD_PREFIX + aid)}], "
             f"{S.FORM_FIELD}:has([id={_q(aid)}])").first
 
-    def _text_box(self, f: FieldView):
-        return self._wrapper(f.automation_id).locator(
-            f':is({S.TEXT_CONTROL}):not([aria-hidden="true"]):not({S.HONEYPOT})').first
+    async def _text_box(self, f: FieldView):
+        """The text control read_step read: the first shown textarea, else the first shown input (one
+        shared picker, so reading and writing never target different controls)."""
+        wrapper = self._wrapper(f.automation_id)
+        try:
+            i = await wrapper.evaluate(_PICK_TEXT_JS, _JS_ARGS, timeout=ACTION_TIMEOUT_MS)
+        except PlaywrightError as e:
+            raise FillError(f"'{f.label}' is no longer on the page") from e
+        if i < 0:
+            raise FillError(f"'{f.label}' has no text box to type into")
+        return wrapper.locator(S.TEXT_CONTROL).nth(i)
 
     async def type_text(self, f: FieldView, value: str) -> None:
-        box = self._text_box(f)
+        box = await self._text_box(f)
         try:
             await box.click(timeout=ACTION_TIMEOUT_MS)
             await box.fill("", timeout=ACTION_TIMEOUT_MS)
@@ -479,7 +564,7 @@ class PlaywrightStepDriver:
             raise FillError(f"Typed value did not appear in '{f.label}'")
 
     async def clear_text(self, f: FieldView) -> None:
-        box = self._text_box(f)
+        box = await self._text_box(f)
         try:
             await box.click(timeout=ACTION_TIMEOUT_MS)
             await box.fill("", timeout=ACTION_TIMEOUT_MS)
@@ -517,20 +602,32 @@ class PlaywrightStepDriver:
         except PlaywrightError:
             pass
 
-    async def listbox_options(self, automation_id: str) -> tuple[str, ...]:
+    @staticmethod
+    async def _button_state(button) -> tuple[str, str]:
+        try:
+            return (await button.inner_text(timeout=ACTION_TIMEOUT_MS)).strip(), \
+                (await button.get_attribute("value", timeout=ACTION_TIMEOUT_MS)) or ""
+        except PlaywrightError:
+            return "", ""
+
+    async def listbox_options(self, automation_id: str, label: str) -> tuple[str, ...]:
+        """Open a dropdown, read its options, close it. FillError when that changed its value."""
         button = self._wrapper(automation_id).locator(S.LISTBOX_BUTTON).first
+        before = await self._button_state(button)
+        texts: list[str] = []
         try:
             lb = await self._open_listbox(button)
-            if lb is None:
-                return ()
-            texts = await lb.locator(S.LISTBOX_OPTION).evaluate_all(
-                "els => els.filter(e => e.getAttribute('data-value') && e.getAttribute('aria-disabled') !== 'true')"
-                ".map(e => e.textContent.replace(/\\s+/g, ' ').trim())")
-            return tuple(t for t in texts if t)
+            if lb is not None:
+                texts = await lb.locator(S.LISTBOX_OPTION).evaluate_all(
+                    "els => els.filter(e => e.getAttribute('data-value') && e.getAttribute('aria-disabled') !== 'true')"
+                    ".map(e => e.textContent.replace(/\\s+/g, ' ').trim())")
         except PlaywrightError:
-            return ()
+            texts = []
         finally:
             await self._close_listbox(button)
+        if await self._button_state(button) != before:
+            raise FillError(f"Reading options changed '{label}'")
+        return tuple(t for t in texts if t)
 
     async def choose_option(self, f: FieldView, label: str) -> None:
         button = self._wrapper(f.automation_id).locator(S.LISTBOX_BUTTON).first
@@ -579,14 +676,26 @@ class PlaywrightStepDriver:
             "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())")
         return container, box, popup, tuple(x for x in labels if x)
 
+    @staticmethod
+    async def _pills(container) -> list[str]:
+        return await container.locator(S.PROMPT_PILL).evaluate_all(
+            "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())")
+
     async def prompt_options(self, f: FieldView, search: str) -> tuple[str, ...]:
+        """Search a prompt and list the results without selecting. FillError when the search itself
+        selected something (e.g. a widget picking a unique result on Enter)."""
         try:
+            container, _, _ = await self._prompt(f)
+            before = await self._pills(container)
             _, box, popup, labels = await self._search(f, search)
             await box.fill("", timeout=ACTION_TIMEOUT_MS)  # leave nothing behind: no selection, no search
             await box.press("Escape", timeout=ACTION_TIMEOUT_MS)
             await _poll(lambda: _gone(popup), CLOSE_TIMEOUT_S)
+            after = await self._pills(container)
         except PlaywrightError as e:
             raise FillError(f"Could not search the options of '{f.label}'") from e
+        if after != before:
+            raise FillError(f"Reading options changed '{f.label}'")
         return labels
 
     async def choose_prompt(self, f: FieldView, search: str, label: str) -> None:
@@ -649,16 +758,45 @@ async def _gone(locator) -> bool:
 
 # --- Reading ---
 
-_READ_JS = """
-(s) => {
-  const clean = t => (t || '').replace(/\\s+/g, ' ').trim();
+# Shared by read_step and the driver, so both pick the same controls (one source of truth).
+_JS_HELPERS = r"""
+  const clean = t => (t || '').replace(/\s+/g, ' ').trim();
+  const shown = e => !!e && !e.closest(s.hiddenAncestor) && e.getClientRects().length > 0 && !e.disabled;
+  // Text boxes must also not sit in a visually hidden container (off screen, transparent, 1px):
+  // honeypots hide that way (notes §2).
+  const visible = e => {
+    if (!shown(e)) return false;
+    const r = e.getBoundingClientRect();
+    // document coordinates: the page may be scrolled
+    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || (r.width <= 1 && r.height <= 1)) return false;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const st = getComputedStyle(n);
+      if (st.visibility === 'hidden' || st.opacity === '0') return false;
+    }
+    return true;
+  };
+  const labelText = e => {
+    const l = e.id ? document.querySelector(s.labelFor.replace('{id}', CSS.escape(e.id))) : null;
+    return clean((l ? l.textContent : '') + ' ' + (e.id || '') + ' ' + (e.getAttribute('aria-label') || ''));
+  };
+  const isHoneypot = e => e.matches(s.honeypot)
+    || (e.getAttribute('name') === s.honeypotName && labelText(e).toLowerCase().includes(s.honeypotLabel));
+  const pickText = w => {
+    const all = [...w.querySelectorAll(s.textControl)].filter(e => visible(e) && !isHoneypot(e));
+    return all.find(e => e.matches(s.textarea)) || all.find(e => e.tagName === 'INPUT') || null;
+  };
+"""
+_PICK_TEXT_JS = "(w, s) => {" + _JS_HELPERS + """
+  const c = pickText(w);
+  return c ? [...w.querySelectorAll(s.textControl)].indexOf(c) : -1;
+}"""
+_READ_JS = "(s) => {" + _JS_HELPERS + r"""
   const unmarked = el => {
     if (!el) return '';
     const c = el.cloneNode(true);
     c.querySelectorAll(s.mark).forEach(a => a.remove());
-    return clean(c.textContent).replace(/\\s*\\*$/, '');
+    return clean(c.textContent).replace(/\s*\*$/, '');
   };
-  const shown = e => !!e && !e.closest('[hidden], [aria-hidden="true"]') && e.getClientRects().length > 0 && !e.disabled;
   const titleEl = document.querySelector(s.title);
   const title = titleEl ? clean(titleEl.textContent) : '';
   const review = !!document.querySelector(s.review);
@@ -666,9 +804,12 @@ _READ_JS = """
   for (const c of s.containers) { root = document.querySelector(c); if (root) break; }
   root = root || document.querySelector(s.root);
   const fields = [];
-  if (!root || review) return {title, review, fields};
+  if (!root || review) return {title, review, intro: '', fields};
+  const intro = [...root.querySelectorAll(s.instructions)].map(n => clean(n.textContent)).filter(Boolean).join(' ');
   for (const w of root.querySelectorAll(s.field)) {
     if (w.parentElement && w.parentElement.closest(s.field)) continue;
+    if ([...w.querySelectorAll(s.anyInput)].some(isHoneypot)) continue;
+    if (w.querySelector(s.password)) continue;  // account fields: signing in is the caller's job
     const key = w.getAttribute('data-automation-id').slice(s.prefix.length);
     let kind = null, control = null, value = '', listbox = false;
     const btn = w.querySelector(s.listbox), prompt = w.querySelector(s.prompt);
@@ -688,44 +829,49 @@ _READ_JS = """
       kind = 'file'; control = w.querySelector(s.selectFiles) || file;
       value = [...w.querySelectorAll(s.fileName)].map(e => clean(e.textContent)).join(', ');
     } else {
-      const ta = [...w.querySelectorAll('textarea')].find(shown);
+      const text = pickText(w);
       const box = [...w.querySelectorAll(s.checkbox)].find(shown);
-      const inp = [...w.querySelectorAll(s.textControl)].find(i => i.tagName === 'INPUT' && shown(i) && !i.matches(s.honeypot));
-      if (ta) { kind = 'text'; control = ta; value = ta.value; }
+      if (text && text.matches(s.textarea)) { kind = 'text'; control = text; value = text.value; }
       else if (box) { kind = 'checkbox'; control = box; value = (box.checked || box.getAttribute('aria-checked') === 'true') ? 'true' : ''; }
-      else if (inp) { kind = inp.type === 'number' ? 'number' : 'text'; control = inp; value = inp.value; }
+      else if (text) { kind = text.type === 'number' ? 'number' : 'text'; control = text; value = text.value; }
     }
-    if (!kind || control.matches(s.honeypot) || !shown(kind === 'file' ? w : control)) continue;
-    const cid = control.id || '';
-    const labelEl = (cid && w.querySelector('label[for="' + CSS.escape(cid) + '"]')) || w.querySelector('legend') || w.querySelector('label');
-    const aria = control.getAttribute('aria-label') || '';
-    let label = unmarked(labelEl) || clean(aria.replace(/ Required$/, ''));
-    if (kind === 'checkbox') {
-      // A bare "I agree" gets its section heading and the instructions above it: each company's own wording.
-      const group = w.closest(s.section);
-      const heading = group && document.getElementById(group.getAttribute('aria-labelledby'));
-      const notes = group ? [...group.querySelectorAll(s.instructions)]
-        .filter(n => n.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING) : [];
-      const note = notes.length ? clean(notes[notes.length - 1].textContent) : '';
-      label = [heading ? clean(heading.textContent) + ':' : '', note, label].filter(Boolean).join(' ');
+    const cid = control ? (control.id || '') : '';
+    const labelEl = (cid && w.querySelector(s.labelFor.replace('{id}', CSS.escape(cid))))
+      || w.querySelector(s.legend) || w.querySelector(s.label);
+    const aria = control ? (control.getAttribute('aria-label') || '') : '';
+    const label = unmarked(labelEl) || clean(aria.replace(/ Required$/, '')) || key;
+    const group = w.closest(s.section);
+    const heading = group && document.getElementById(group.getAttribute('aria-labelledby'));
+    const section = heading ? clean(heading.textContent) : '';
+    const aid = w.getAttribute(s.fkit) || key || cid;
+    if (!aid) continue;
+    if (!kind || !shown(kind === 'file' ? w : control)) {
+      // A field read_step cannot use (a radio group, a hidden checkbox behind a styled box): report it
+      // when it is required, so the step is not taken as complete.
+      const marked = !!w.querySelector(s.label + ' ' + s.mark + ', ' + s.legend + ' ' + s.mark)
+        || !!w.querySelector(s.requiredDescendant)
+        || [...w.querySelectorAll(s.ariaLabelled)].some(e => e.getAttribute('aria-label').endsWith(s.requiredSuffix));
+      if (shown(w) && marked) fields.push({aid, label, kind: 'unsupported', required: true, value: '', listbox: false, section});
+      continue;
     }
     const required = !!(labelEl && labelEl.querySelector(s.mark)) || control.getAttribute('aria-required') === 'true'
       || aria.endsWith(s.requiredSuffix);
-    const aid = w.getAttribute(s.fkit) || key || cid;
-    if (!aid) continue;
-    fields.push({aid, label, kind, required, value: (value || '').trim(), listbox});
+    fields.push({aid, label, kind, required, value: (value || '').trim(), listbox, section});
   }
-  return {title, review, fields};
-}
-"""
-_READ_ARGS = {
+  return {title, review, intro, fields};
+}"""
+_JS_ARGS = {
     "title": S.STEP_TITLE, "review": S.REVIEW_PAGE, "containers": list(S.STEP_CONTAINERS), "root": S.APPLY_FLOW_ROOT,
     "field": S.FORM_FIELD, "prefix": S.FORM_FIELD_PREFIX, "fkit": S.FKIT_ATTR, "mark": S.REQUIRED_MARK,
-    "requiredSuffix": S.REQUIRED_SUFFIX, "listbox": S.LISTBOX_BUTTON, "prompt": S.PROMPT_CONTAINER,
+    "requiredSuffix": S.REQUIRED_SUFFIX, "requiredDescendant": S.REQUIRED_DESCENDANT,
+    "listbox": S.LISTBOX_BUTTON, "prompt": S.PROMPT_CONTAINER,
     "promptInput": S.PROMPT_INPUT, "pill": S.PROMPT_PILL, "multiKeys": sorted(S.MULTI_PROMPT_KEYS),
     "date": S.DATE_WRAPPER, "day": S.DATE_DAY, "month": S.DATE_MONTH, "year": S.DATE_YEAR,
     "file": S.FILE_INPUT, "selectFiles": S.SELECT_FILES_BUTTON, "fileName": S.FILE_ITEM_NAME,
-    "checkbox": S.CHECKBOX, "textControl": S.TEXT_CONTROL, "honeypot": S.HONEYPOT,
+    "checkbox": S.CHECKBOX, "textControl": S.TEXT_CONTROL, "textarea": S.TEXTAREA,
+    "label": S.FIELD_LABEL, "legend": S.FIELD_LEGEND, "labelFor": S.LABEL_FOR,
+    "password": S.PASSWORD_INPUT, "honeypot": S.HONEYPOT, "anyInput": S.ANY_INPUT,
+    "hiddenAncestor": S.HIDDEN_ANCESTOR, "ariaLabelled": S.ARIA_LABELLED, "honeypotName": S.HONEYPOT_NAME, "honeypotLabel": S.HONEYPOT_LABEL_TEXT,
     "section": S.SECTION_GROUP, "instructions": S.INSTRUCTIONAL_TEXT,
 }
 _PENDING_JS = """
@@ -741,19 +887,31 @@ _PENDING_ARGS = {"questions": S.QUESTIONS_PAGE, "field": S.FORM_FIELD, "myExp": 
                  "education": S.EDUCATION_SECTION, "add": S.ADD_BUTTON}
 
 
-async def read_step(page) -> StepView:
-    """The step on screen: title, Review marker and its fields. Each dropdown is opened once to read
-    its options and closed again (Escape). Prompts list no options here. Waits (bounded) for the
-    late-rendering Education section and Application Questions."""
+async def _read_pause() -> None:
+    await asyncio.sleep(random.uniform(*READ_PAUSE_SECONDS))
+
+
+async def read_step(page, *, company: str = "", delay: Delay | None = None) -> StepView:
+    """The step on screen: title, Review marker, intro text and its fields. Each dropdown is opened
+    once to read its options and closed again (Escape), with `delay` (default 0.3-0.8 s) before each.
+    Prompts list no options here. Waits (bounded) for the late-rendering Education section and
+    Application Questions. `company` is kept on the StepView for consent questions.
+
+    Raises FillError when opening a dropdown changed its value: nothing on the step is trusted then."""
+    delay = delay or _read_pause
+
     async def settled():
         return not await page.evaluate(_PENDING_JS, _PENDING_ARGS)
     await _poll(settled, LATE_CONTENT_TIMEOUT_S)
-    data = await page.evaluate(_READ_JS, _READ_ARGS)
+    data = await page.evaluate(_READ_JS, _JS_ARGS)
     if data["review"]:
-        return StepView(data["title"], (), True)
+        return StepView(data["title"], (), True, company=company)
     driver = PlaywrightStepDriver(page)
     fields = []
     for r in data["fields"]:
-        options = await driver.listbox_options(r["aid"]) if r["listbox"] else ()
-        fields.append(FieldView(r["aid"], r["label"], r["kind"], options, r["required"], r["value"]))
-    return StepView(data["title"], tuple(fields), False)
+        options = ()
+        if r["listbox"]:
+            await delay()
+            options = await driver.listbox_options(r["aid"], r["label"])
+        fields.append(FieldView(r["aid"], r["label"], r["kind"], options, r["required"], r["value"], r["section"]))
+    return StepView(data["title"], tuple(fields), False, data["intro"], company)

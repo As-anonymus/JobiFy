@@ -22,8 +22,13 @@ def E(label, answer, aliases=(), kind="text", id=None):
                        aliases=list(aliases), kind=kind)
 
 
-def F(aid, label, kind="text", options=(), required=False, value=""):
-    return FieldView(aid, label, kind, tuple(options), required, value)
+def F(aid, label, kind="text", options=(), required=False, value="", section=""):
+    return FieldView(aid, label, kind, tuple(options), required, value, section)
+
+
+def C(label, section="", title="My Information", company="", intro=""):
+    """The question text of a consent item: company — step — step intro — section — label."""
+    return " — ".join(p for p in (company, title, intro, section, label) if p)
 
 
 SOURCES = ("Campus Team Referral", "Company Career Site", "Current Contingent Worker", "Former Employee",
@@ -72,9 +77,10 @@ class FakeDriver:
         return [c for c in self.calls if c[0] != "search"]
 
 
-async def run(fields, entries, driver=None, title="My Information"):
+async def run(fields, entries, driver=None, title="My Information", company="", intro=""):
     driver = driver or FakeDriver()
-    out = await fill_step(driver, StepView(title, tuple(fields), False), AnswerBank(entries), no_sleep)
+    step = StepView(title, tuple(fields), False, intro=intro)
+    out = await fill_step(driver, step, AnswerBank(entries), no_sleep, company=company)
     assert isinstance(out, FillOutcome)
     return out, driver
 
@@ -97,7 +103,7 @@ async def test_unknown_required_field_stops_before_next():
     assert out.filled == () and out.unsupported is None
     assert out.unknown == (
         Question(WORKED_HERE, "choice", ("Yes", "No")),
-        Question(BACKGROUND, "choice", ("Yes", "No")),
+        Question(C(BACKGROUND), "choice", ("Yes", "No")),  # consent: asked with its context
         Question("School or University", "text", ()),
     )
 
@@ -181,6 +187,7 @@ async def test_names_kept_when_bank_blank_and_asked_when_both_blank():
 ADDR1 = F("address--addressLine1", "Address Line 1", value="SENIOR DATA SCIENTIST | PYTHON")
 CITY = F("address--city", "City", value="Bengaluru")
 POSTAL = F("address--postalCode", "Postal Code")
+ADDR2 = F("address--addressLine2", "Address Line 2", value="PYTHON | SQL | SPARK")
 
 
 async def test_address_set_from_bank_when_saved():
@@ -192,11 +199,15 @@ async def test_address_set_from_bank_when_saved():
     assert out.filled == (1, 2, 3)
 
 
-async def test_optional_address_cleared_when_bank_blank_never_invented():
+async def test_optional_address_lines_cleared_when_bank_blank_never_invented():
+    # R18: only the address lines (where autofill put the resume heading) are cleared; City / State /
+    # Postal code / Country that autofill filled are kept.
+    state = F("address--countryRegion", "State", "choice", ("Karnataka", "Maharashtra"), value="Karnataka")
+    filled_postal = F("address--postalCode", "Postal Code", value="560001")
     entries = [E("Address line 1", "", ["address line 1", "address"]), E("City", "", ["city"]),
-               E("Postal code", "", ["postal code"])]
-    out, driver = await run([ADDR1, CITY, POSTAL], entries)
-    assert driver.calls == [("clear", ADDR1.automation_id), ("clear", CITY.automation_id)]
+               E("Postal code", "", ["postal code"]), E("State", "", ["state"], "choice")]
+    out, driver = await run([ADDR1, ADDR2, CITY, filled_postal, state], entries)
+    assert driver.calls == [("clear", ADDR1.automation_id), ("clear", ADDR2.automation_id)]
     assert out == FillOutcome((), (), None)
 
 
@@ -224,6 +235,8 @@ async def test_state_dropdown_from_bank():
     ("098765 43210", "9876543210"),
     ("98765.43210", "9876543210"),
     ("9876543210", "9876543210"),
+    ("919876543210", "9876543210"),  # the bank's code, then exactly 10 national digits
+    ("91987654321", "91987654321"),  # code-like start but the rest is not 10 digits: kept
     ("", ""),
 ])
 def test_national_number_strips_country_code_trunk_zero_and_punctuation(raw, want):
@@ -234,6 +247,13 @@ def test_national_number_refuses_what_it_cannot_strip():
     assert national_number("+44 20 7946 0000", ("91",)) is None  # another country's code
     assert national_number("+91 98765 43210", ()) is None  # no code known to strip
     assert national_number("<phoneNumber>", ("91",)) is None  # not a phone number
+
+
+def test_national_number_trunk_zero_only_for_india_and_code_only_with_plus_or_length():
+    assert national_number("098765 43210", ()) == "09876543210"  # country unknown: 0 kept
+    assert national_number("07946 000000", ("44",)) == "07946000000"  # not India: 0 kept
+    assert national_number("+44 7946 000000", ("44",)) == "7946000000"  # "+": a known code is stripped
+    assert national_number("447946000000", ("44",)) == "447946000000"  # no national length known for 44
 
 
 COUNTRY_CODE = F("phoneNumber--countryPhoneCode", "Country Phone Code", "choice", (), True, "India (+91)")
@@ -335,15 +355,17 @@ async def test_honeypot_and_file_never_touched():
 
 # --- consent / acknowledgement / disclosure ---
 
-AGREE = F("termsAndConditions--acceptTermsAndAgreements", "Terms and Conditions: I agree", "checkbox", required=True)
+AGREE = F("termsAndConditions--acceptTermsAndAgreements", "I agree", "checkbox", required=True,
+          section="Terms and Conditions")
+AGREE_Q = C("I agree", "Terms and Conditions")
 
 
 async def test_consent_checkbox_only_from_exact_saved_answer():
     near = E("I agree to the terms and conditions", "Yes", ["i agree to the terms and conditions"], "choice")
     out, driver = await run([AGREE], [near])
-    assert driver.calls == [] and out.unknown == (Question("Terms and Conditions: I agree", "choice", ("Yes", "No")),)
+    assert driver.calls == [] and out.unknown == (Question(AGREE_Q, "choice", ("Yes", "No")),)
 
-    exact = E("Terms and Conditions: I agree", "Yes", ["terms and conditions i agree"], "choice", id=9)
+    exact = E(AGREE_Q, "Yes", [], "choice", id=9)
     out, driver = await run([AGREE], [exact])
     assert driver.calls == [("check", AGREE.automation_id)] and out.filled == (9,)
 
@@ -357,12 +379,14 @@ async def test_required_acknowledgement_never_defaulted():
     bg = F("primaryQuestionnaire--q7", BACKGROUND, "choice", ("Yes", "No"), True)
     # Generic yes-ish entries in the bank must not answer consent questions.
     entries = [E("Acknowledge", "Yes", ["acknowledge", "i acknowledge"], "choice"),
-               E("Background check", "Yes", ["background check"], "choice")]
-    out, driver = await run([ack, bg], entries)
+               E("Background check", "Yes", ["background check"], "choice"),
+               E(NO_AI, "Yes", [], "choice"), E(BACKGROUND, "Yes", [], "choice")]  # bare wording, no context
+    out, driver = await run([ack, bg], entries, title="Application Questions", company="Expedia")
     assert driver.calls == []
-    assert out.unknown == (Question(NO_AI, "choice", ("Yes", "No")), Question(BACKGROUND, "choice", ("Yes", "No")))
-    saved = [E(NO_AI, "Yes", [], "choice", id=1), E(BACKGROUND, "Yes", [], "choice", id=2)]
-    out, driver = await run([ack, bg], saved)
+    ack_q, bg_q = (C(t, title="Application Questions", company="Expedia") for t in (NO_AI, BACKGROUND))
+    assert out.unknown == (Question(ack_q, "choice", ("Yes", "No")), Question(bg_q, "choice", ("Yes", "No")))
+    saved = [E(ack_q, "Yes", [], "choice", id=1), E(bg_q, "Yes", [], "choice", id=2)]
+    out, driver = await run([ack, bg], saved, title="Application Questions", company="Expedia")
     assert driver.calls == [("choose", ack.automation_id, "Yes"), ("choose", bg.automation_id, "Yes")]
 
 
@@ -378,8 +402,7 @@ async def test_date_filled_only_from_parseable_bank_value():
     start = F("workExperience-1--startDate", "From", "date", required=True)
     out, driver = await run([start], [E("From", "2020-06-15", ["from"], id=4)])
     assert driver.calls == [("date", start.automation_id, 15, 6, 2020)] and out.filled == (4,)
-    out, driver = await run([start, AGREE], [E("From", "June 2020", ["from"]),
-                                             E("Terms and Conditions: I agree", "Yes", [], "choice")])
+    out, driver = await run([start, AGREE], [E("From", "June 2020", ["from"]), E(AGREE_Q, "Yes", [], "choice")])
     assert driver.calls == [] and out.unsupported and "From" in out.unsupported
 
 
@@ -412,42 +435,57 @@ async def test_delay_before_each_action():
     assert len(seen) == 2
 
 
-# --- R17: consent / terms / acknowledgement wording differs per company: exact saved answer only ---
+# --- R17 + fix round: consent is answered only for the same company, step text and wording ---
 
-ACME_TERMS = ("Terms and Conditions: By checking this box, I consent to my disclosed data being stored and used "
-              "as described above for this application. I agree")
-GLOBEX_TERMS = ("Terms and Conditions: I have read and accept the Globex candidate privacy notice and agree to "
-                "its terms. I agree")
+TERMS_INTRO = ("By checking this box, I consent to my disclosed data being stored and used as described above for "
+               "this application.")
+BOX = F("termsAndConditions--acceptTermsAndAgreements", "I agree", "checkbox", required=True,
+        section="Terms and Conditions")
 
 
-async def test_r17_consent_saved_for_one_company_does_not_answer_another_wording():
-    acme = E(ACME_TERMS, "Yes", [], "choice", id=11)
-    globex_box = F("termsAndConditions--acceptTermsAndAgreements", GLOBEX_TERMS, "checkbox", required=True)
-    out, driver = await run([globex_box], [acme])
-    assert driver.calls == [] and out.unknown == (Question(GLOBEX_TERMS, "choice", ("Yes", "No")),)
+async def test_consent_saved_for_one_company_or_intro_does_not_answer_another():
+    acme_q = C("I agree", "Terms and Conditions", "Voluntary Disclosures", "Acme", TERMS_INTRO)
+    acme = E(acme_q, "Yes", [], "choice", id=11)
+    kw = dict(title="Voluntary Disclosures", intro=TERMS_INTRO)
+    # the same sentence for another company: asked, with that company's name in the question
+    out, driver = await run([BOX], [acme], company="Globex", **kw)
+    globex_q = C("I agree", "Terms and Conditions", "Voluntary Disclosures", "Globex", TERMS_INTRO)
+    assert driver.calls == [] and out.unknown == (Question(globex_q, "choice", ("Yes", "No")),)
+    # the same company with a different intro paragraph (what is being agreed to changed): asked
+    other_intro = TERMS_INTRO.replace("this application", "this and future applications")
+    out, driver = await run([BOX], [acme], company="Acme", title="Voluntary Disclosures", intro=other_intro)
+    assert driver.calls == [] and len(out.unknown) == 1 and other_intro in out.unknown[0].text
+    # nearly the same wording (one filler word more): the regular matcher would take it, the exact path not
+    near_intro = TERMS_INTRO.replace("I consent", "I kindly consent")
+    near_q = C("I agree", "Terms and Conditions", "Voluntary Disclosures", "Acme", near_intro)
+    assert AnswerBank([acme]).resolve(Question(near_q, "choice", ("Yes", "No"))) is not None
+    out, driver = await run([BOX], [acme], company="Acme", title="Voluntary Disclosures", intro=near_intro)
+    assert driver.calls == [] and out.unknown == (Question(near_q, "choice", ("Yes", "No")),)
+    # same company, same text: answered
+    out, driver = await run([BOX], [acme], company="Acme", **kw)
+    assert driver.calls == [("check", BOX.automation_id)] and out.filled == (11,)
 
-    # Nearly the same wording (one filler word more): the regular matcher would take it, R17 does not.
-    near = ACME_TERMS.replace("I consent", "I kindly consent")
-    assert AnswerBank([acme]).resolve(Question(near, "choice", ("Yes", "No"))) is not None
-    near_box = F("termsAndConditions--acceptTermsAndAgreements", near, "checkbox", required=True)
-    out, driver = await run([near_box], [acme])
-    assert driver.calls == [] and out.unknown == (Question(near, "choice", ("Yes", "No")),)
 
-    acme_box = F("termsAndConditions--acceptTermsAndAgreements", ACME_TERMS, "checkbox", required=True)
-    out, driver = await run([acme_box], [acme])
-    assert driver.calls == [("check", acme_box.automation_id)] and out.filled == (11,)
+async def test_consent_question_text_is_bounded_keeping_start_and_label():
+    intro = "Long policy text. " * 200
+    out, _ = await run([BOX], [], company="Acme", title="Voluntary Disclosures", intro=intro)
+    text = out.unknown[0].text
+    assert len(text) <= 1500
+    assert text.startswith("Acme — Voluntary Disclosures — Long policy text.") and text.endswith(" — I agree")
 
 
 async def test_r17_consent_question_ignores_alias_subset_and_fuzzy_matches():
     text = "Do you accept the privacy notice?"
+    full = C(text)
     field = F("primaryQuestionnaire--q1", text, "choice", ("Yes", "No"), True)
-    subset = E("Privacy notice", "Yes", ["accept the privacy notice"], "choice")  # covers every content word
-    fuzzy = E("Do you accept the privacy notices", "Yes", [], "choice")
+    # an alias inside the question covering every content word (a regular alias match)
+    subset = E("Privacy notice", "Yes", ["information do you accept the privacy notice"], "choice")
+    fuzzy = E("My Information — Do you accept the privacy notices", "Yes", [], "choice")
     for entry in (subset, fuzzy):
-        assert AnswerBank([entry]).resolve(Question(text, "choice", ("Yes", "No"))) is not None  # regular match
+        assert AnswerBank([entry]).resolve(Question(full, "choice", ("Yes", "No"))) is not None  # regular match
         out, driver = await run([field], [entry])
-        assert driver.calls == [] and out.unknown == (Question(text, "choice", ("Yes", "No")),)
-    out, driver = await run([field], [E("Do you accept the privacy notice", "Yes", [], "choice", id=4)])
+        assert driver.calls == [] and out.unknown == (Question(full, "choice", ("Yes", "No")),)
+    out, driver = await run([field], [E(full, "Yes", [], "choice", id=4)])
     assert driver.calls == [("choose", field.automation_id, "Yes")] and out.filled == (4,)
 
 
@@ -456,6 +494,62 @@ async def test_r17_normal_question_still_uses_regular_matcher():
     worked = F("primaryQuestionnaire--q3", WORKED_HERE + " ", "choice", ("Yes", "No"), True)
     entries = [E("Notice period", "30 days", ["notice period", "how soon can you join"], id=1),
                E(WORKED_HERE.rstrip("?"), "No", [], "choice", id=2)]  # fuzzy, not exact
-    out, driver = await run([notice, worked], entries)
+    out, driver = await run([notice, worked], entries, company="Expedia")
     assert driver.calls == [("type", notice.automation_id, "30 days"), ("choose", worked.automation_id, "No")]
     assert out.filled == (1, 2)
+
+
+@pytest.mark.parametrize("text,consent", [
+    ("Are you authorised to work in India?", False),
+    ("Are you legally authorized to work in the country?", False),
+    ("Are you open to a long-term contract?", False),
+    ("Do you accept a hybrid working model?", False),
+    (BACKGROUND, True),
+    ("I accept the terms of the candidate privacy policy", True),
+    ("I certify that the information provided is true", True),
+    ("I hereby declare that the above is correct", True),
+    ("Declaration of conflicts of interest", True),
+    ("I attest that I have read the notice", True),
+    ("Please confirm you have read the statement", True),
+    ("I understand that false statements may lead to rejection", True),
+    ("Voluntary self-identification disclosure", True),
+    ("Signature", True),
+    ("Please enter Yes if you acknowledge", True),
+    ("Gender", True),
+])
+def test_consent_keywords(text, consent):
+    from jobapp.portals.workday.form import is_consent
+    assert is_consent(F("primaryQuestionnaire--q", text, "choice", ("Yes", "No"), True)) is consent
+
+
+async def test_authorised_to_work_uses_the_seeded_alias():
+    q = F("primaryQuestionnaire--q4", "Are you authorised to work in India?", "choice", ("Yes", "No"), True)
+    entries = [E("Authorised to work in India", "Yes", ["authorised to work in india"], "yes_no", id=6)]
+    out, driver = await run([q], entries, company="Expedia")
+    assert driver.calls == [("choose", q.automation_id, "Yes")] and out.filled == (6,)
+
+
+# --- fix round: unreadable required fields, repeating sections ---
+
+async def test_required_field_of_unsupported_type_stops_the_step():
+    radio = F("primaryQuestionnaire--q5", "Preferred shift", "unsupported", required=True)
+    out, driver = await run([radio, FIRST], [E("First name", "Jane", ["first name", "given name s"])])
+    assert driver.calls == [] and out.unsupported == "'Preferred shift' is a required field of an unsupported type"
+    optional = F("primaryQuestionnaire--q6", "Anything else", "unsupported")
+    out, driver = await run([optional], [])
+    assert out == FillOutcome((), (), None)
+
+
+async def test_several_repeating_entries_needing_the_same_answer_are_left_to_the_owner():
+    d1 = F("education-191--degree", "Degree", "choice", DEGREES, True)
+    d2 = F("education-192--degree", "Degree", "choice", DEGREES, True)
+    bank = [E("Degree", "Bachelors", ["degree"], "choice", id=3)]
+    out, driver = await run([d1, d2], bank, title="My Experience")
+    assert driver.calls == [] and out.unsupported == "Several Education entries need answers — fill them by hand"
+    filled = F("education-192--degree", "Degree", "choice", DEGREES, True, "Masters")
+    out, driver = await run([d1, filled], bank, title="My Experience")
+    assert driver.calls == [("choose", d1.automation_id, "Bachelors")]
+    j1 = F("workExperience-1--jobTitle", "Job Title", required=True)
+    j2 = F("workExperience-2--jobTitle", "Job Title", required=True)
+    out, _ = await run([j1, j2], [E("Job title", "Analyst", ["job title"])], title="My Experience")
+    assert out.unsupported == "Several Work Experience entries need answers — fill them by hand"

@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright
 
 from jobapp.answers import AnswerBank, Question
 from jobapp.models import AnswerEntry
-from jobapp.portals.workday.form import FieldView, read_step, fill_step
+from jobapp.portals.workday.form import FieldView, FillError, read_step, fill_step
 from helpers import FIXTURES, no_sleep
 
 pytestmark = pytest.mark.browser
@@ -79,7 +79,14 @@ function openListbox(btn) {
   });
   const popper = el('div', {'data-behavior-click-outside-close': 'topmost', 'data-popper-placement': 'bottom'});
   popper.appendChild(el('div', {visibility: 'opened'})).appendChild(ul);
-  setTimeout(() => document.body.appendChild(popper), 60);  // options appear after the click
+  setTimeout(() => {
+    document.body.appendChild(popper);  // options appear after the click
+    if (window.__AUTO_PICK_LISTBOX && ul.children.length > 1) {  // a widget that selects on open
+      const li = ul.children[1];
+      btn.textContent = li.textContent.trim();
+      btn.setAttribute('value', li.dataset.value);
+    }
+  }, 60);
 }
 function closePrompt() {
   document.querySelectorAll('[data-automation-id="responsiveMonikerPrompt"]').forEach(p => p.closest('[data-popper-placement]').remove());
@@ -114,6 +121,8 @@ function showPrompt(input, search) {
     });
     prompt.appendChild(list);
     prompt.setAttribute('aria-busy', 'false');
+    // A widget that selects a unique search result by itself (the probe must notice).
+    if (search && window.__AUTO_PICK_PROMPT && items.length) pickPrompt(list.firstChild);
   }, 120);
 }
 function pickPrompt(item) {
@@ -200,6 +209,10 @@ async def load(page, name: str, setup_js: str = "") -> None:
         await page.evaluate(setup_js)
 
 
+async def read(page, **kw):
+    return await read_step(page, delay=no_sleep, **kw)
+
+
 def E(id, label, answer, aliases=(), kind="text"):
     return AnswerEntry(id=id, label=label, answer=answer, aliases=list(aliases), kind=kind)
 
@@ -216,10 +229,6 @@ async def text(page, css: str) -> str:
     return (await page.inner_text(css)).strip()
 
 
-# R17: a bare "I agree" carries its section heading and the instructions above it (11_voluntary_disclosures.html).
-EXPEDIA_TERMS = ("Terms and Conditions: By checking this box, I consent to my disclosed data being stored and used "
-                 "as described above for this application as well as for any future roles in which I am being "
-                 "considered. I agree")
 NAMES = [E(1, "First name", "Jane", ["first name", "given name", "given names", "given name s"]),
          E(2, "Last name", "Doe", ["last name", "family name", "surname"])]
 HEAR = E(3, "How did you hear about us", "Company Career Site", ["how did you hear about us"], "choice")
@@ -227,16 +236,16 @@ HEAR = E(3, "How did you hear about us", "Company Career Site", ["how did you he
 
 async def test_reads_fixture_steps_kinds_and_options(page):
     await load(page, "05_my_information.html")
-    step = await read_step(page)
+    step = await read(page)
     assert step.title == "My Information" and not step.is_review
     f = by_key(step)
     assert set(f) == {"source", "country", "legalName--firstName", "legalName--lastName",
                       "legalName--firstNameLocal", "legalName--lastNameLocal", "preferredCheck", "addressLine1",
                       "city", "postalCode", "phoneType", "countryPhoneCode", "phoneNumber", "extension"}
-    assert f["source"] == FieldView("source--source", "How Did You Hear About Us?", "choice", tuple(SOURCES), True, "")
+    assert f["source"] == FieldView("source--source", "How Did You Hear About Us?", "choice", tuple(SOURCES), True, "", "")
     assert (f["country"].kind, f["country"].value, f["country"].required) == ("choice", "India", True)
     assert f["legalName--firstName"] == FieldView("name--legalName--firstName", "Given Name(s)", "text", (), True,
-                                                  "<firstName>")
+                                                  "<firstName>", "Legal Name")
     assert (f["legalName--firstNameLocal"].required, f["legalName--firstNameLocal"].value) == (False, "")
     assert (f["preferredCheck"].kind, f["preferredCheck"].value) == ("checkbox", "")
     assert (f["addressLine1"].label, f["addressLine1"].required, f["addressLine1"].value) == \
@@ -248,14 +257,14 @@ async def test_reads_fixture_steps_kinds_and_options(page):
     assert await page.evaluate("window.__nextClicks") == 0
 
     await load(page, "07_my_experience.html")
-    step = await read_step(page)
+    step = await read(page)
     f = by_key(step)
     assert step.title == "My Experience"
     assert (f["jobTitle"].kind, f["jobTitle"].required) == ("text", True)
     assert (f["currentlyWorkHere"].kind, f["currentlyWorkHere"].value) == ("checkbox", "true")
     assert (f["startDate"].kind, f["startDate"].label, f["startDate"].value) == ("date", "From", "<month>/<year>")
     assert (f["roleDescription"].kind, f["roleDescription"].value) == ("text", "<role-description>")
-    assert f["degree"] == FieldView("education-191--degree", "Degree", "choice", tuple(DEGREES), True, "")
+    assert f["degree"] == FieldView("education-191--degree", "Degree", "choice", tuple(DEGREES), True, "", "Education")
     assert (f["fieldOfStudy"].kind, f["fieldOfStudy"].required, f["fieldOfStudy"].value) == ("choice", False, "")
     assert f["skills"].kind == "multi" and f["skills"].value.count("(Suggested)") == 15
     assert f["attachments"].kind == "file" and f["attachments"].value == "<resume-file-name>"
@@ -263,7 +272,7 @@ async def test_reads_fixture_steps_kinds_and_options(page):
     assert f["linkedInAccount"].label.startswith("If you would like us to view your LinkedIn profile")
 
     await load(page, "09_application_questions.html")
-    step = await read_step(page)
+    step = await read(page)
     assert step.title == "Application Questions" and len(step.fields) == 9
     q = step.fields
     assert q[0].label.startswith("Have you ever worked at Expedia") and not q[0].label.endswith("*")
@@ -273,14 +282,17 @@ async def test_reads_fixture_steps_kinds_and_options(page):
     assert all(x.value == "" for x in q)
 
     await load(page, "11_voluntary_disclosures.html")
-    step = await read_step(page)
+    step = await read(page)
     f = by_key(step)
-    assert f["gender"] == FieldView("personalInfoPerson--gender", "Gender", "choice", tuple(GENDERS), False, "")
+    assert f["gender"] == FieldView("personalInfoPerson--gender", "Gender", "choice", tuple(GENDERS), False, "",
+                                    "Personal Information (Completion is Voluntary)")
     assert f["acceptTermsAndAgreements"] == FieldView(
-        "termsAndConditions--acceptTermsAndAgreements", EXPEDIA_TERMS, "checkbox", (), True, "")
+        "termsAndConditions--acceptTermsAndAgreements", "I agree", "checkbox", (), True, "", "Terms and Conditions")
+    assert step.intro.startswith("Expedia Group is committed to fostering an inclusive and diverse workforce.")
+    assert step.intro.endswith("for any future roles in which I am being considered.")
 
     await load(page, "12_review.html")
-    step = await read_step(page)
+    step = await read(page)
     assert step.title == "Review" and step.is_review and step.fields == ()
 
 
@@ -288,19 +300,26 @@ async def test_read_step_skips_honeypot_hidden_and_password_inputs(page):
     hidden = """
     const root = document.querySelector('[data-automation-id="applyFlowMyInfoPage"]');
     root.insertAdjacentHTML('beforeend',
-      '<div data-automation-id="formField-ghost" data-fkit-id="x--ghost"><label for="g1">Ghost *</label>' +
-      '<input type="text" id="g1" aria-hidden="true" aria-required="true" value=""></div>' +
       '<div data-automation-id="formField-gone" data-fkit-id="x--gone" hidden><label for="g2">Gone</label>' +
       '<input type="text" id="g2" aria-required="true" value=""></div>' +
       '<div data-automation-id="formField-website" data-fkit-id="x--website"><label for="g3">Website</label>' +
-      '<input data-automation-id="beecatcher" name="website" type="text" id="g3" value=""></div>');
+      '<input data-automation-id="beecatcher" name="website" type="text" id="g3" value=""></div>' +
+      // a honeypot without the automation id: name "website" and a "for robots only" label (notes §2)
+      '<div data-automation-id="formField-site" data-fkit-id="x--site"><label for="g4">Enter website. This ' +
+      'input is for robots only, do not enter if you are human.<abbr>*</abbr></label>' +
+      '<input name="website" type="text" id="g4" value=""></div>' +
+      // inputs in visually hidden containers (off screen, transparent)
+      '<div data-automation-id="formField-off" data-fkit-id="x--off"><label for="g5">Off</label>' +
+      '<div style="position:absolute;left:-10000px"><input type="text" id="g5" value=""></div></div>' +
+      '<div data-automation-id="formField-clear" data-fkit-id="x--clear"><label for="g6">Clear</label>' +
+      '<div style="opacity:0"><input type="text" id="g6" value=""></div></div>');
     """
     await load(page, "05_my_information.html", hidden)
-    keys = set(by_key(await read_step(page)))
-    assert not keys & {"ghost", "gone", "website"}
+    keys = set(by_key(await read(page)))
+    assert not keys & {"gone", "website", "site", "off", "clear"}
 
     await load(page, "02_create_account.html")
-    step = await read_step(page)
+    step = await read(page)
     assert step.title == "Create Account"
     assert [f.label for f in step.fields] == ["Email Address", "I have read the Expedia Group Global Staffing Privacy Policy."]
     bank = AnswerBank([E(9, "Enter website", "spam", ["enter website", "website"])])
@@ -310,9 +329,71 @@ async def test_read_step_skips_honeypot_hidden_and_password_inputs(page):
     assert out.filled == ()
 
 
+async def test_required_field_read_step_cannot_use_stops_fill(page):
+    extra = """
+    const root = document.querySelector('[data-automation-id="applyFlowMyInfoPage"]');
+    root.insertAdjacentHTML('beforeend',
+      // a radio group (never observed on Workday)
+      '<div data-automation-id="formField-shift" data-fkit-id="x--shift"><fieldset><legend>Preferred shift' +
+      '<abbr>*</abbr></legend><input type="radio" name="shift" id="r1"><label for="r1">Day</label>' +
+      '<input type="radio" name="shift" id="r2"><label for="r2">Night</label></fieldset></div>' +
+      // a required checkbox whose input is display:none behind a styled box
+      '<div data-automation-id="formField-styled" data-fkit-id="x--styled"><label for="c1">I agree' +
+      '<abbr>*</abbr></label><input type="checkbox" id="c1" aria-required="true" style="display:none">' +
+      '<span role="presentation"></span></div>' +
+      // a field without a required mark: ignored
+      '<div data-automation-id="formField-misc" data-fkit-id="x--misc"><label>Misc</label>' +
+      '<input type="radio" name="misc"></div>');
+    """
+    await load(page, "05_my_information.html", extra)
+    step = await read(page)
+    f = by_key(step)
+    assert (f["shift"].kind, f["shift"].label, f["shift"].required) == ("unsupported", "Preferred shift", True)
+    assert (f["styled"].kind, f["styled"].required) == ("unsupported", True)
+    assert "misc" not in f
+    out = await fill_step(page, step, AnswerBank([*NAMES, HEAR]), no_sleep)
+    assert out.unsupported == "'Preferred shift' is a required field of an unsupported type" and out.filled == ()
+    assert await value(page, "#name--legalName--firstName") == "<firstName>"  # nothing written
+    assert await text(page, "#source--source") == "Select One"
+
+
+async def test_text_read_and_write_target_the_same_control(page):
+    extra = """
+    const root = document.querySelector('[data-automation-id="applyFlowMyInfoPage"]');
+    root.insertAdjacentHTML('beforeend',
+      '<div data-automation-id="formField-both" data-fkit-id="x--both"><label for="t1">Tell us more' +
+      '<abbr>*</abbr></label><input type="text" id="t0" hidden value="">' +
+      '<input type="text" id="t1" aria-required="true" value=""><textarea id="t2"></textarea></div>');
+    """
+    await load(page, "05_my_information.html", extra)
+    step = await read(page)
+    assert by_key(step)["both"].kind == "text"
+    bank = AnswerBank([*NAMES, HEAR, E(7, "Tell us more", "Hello there", ["tell us more"]),
+                       E(4, "Phone number", "98765 43210", ["phone number"])])
+    out = await fill_step(page, step, bank, no_sleep)
+    assert out.unsupported is None and 7 in out.filled
+    assert await value(page, "#t2") == "Hello there"  # the first shown textarea, as read
+    assert await value(page, "#t1") == "" and await value(page, "#t0") == ""
+
+
+async def test_reading_options_that_select_a_value_is_unsupported(page):
+    # A prompt that selects the unique search result by itself on Enter
+    await load(page, "07_my_experience.html", "window.__AUTO_PICK_PROMPT = true")
+    bank = AnswerBank([E(1, "Degree", "Bachelors", ["degree"], "choice"),
+                       E(2, "Field of study", "Biology", ["field of study"], "choice")])
+    out = await fill_step(page, await read(page), bank, no_sleep)
+    assert out.unsupported == "Reading options changed 'Field of Study'" and out.filled == ()
+    assert await text(page, "#education-191--degree") == "Select One"
+
+    # A dropdown that selects an option when opened: read_step refuses the step
+    await load(page, "09_application_questions.html", "window.__AUTO_PICK_LISTBOX = true")
+    with pytest.raises(FillError, match="Reading options changed"):
+        await read(page)
+
+
 async def test_fills_text_and_dropdown_in_fixture(page):
     await load(page, "05_my_information.html")
-    step = await read_step(page)
+    step = await read(page)
     out = await fill_step(page, step, AnswerBank([*NAMES, HEAR, E(4, "Phone number", "98765 43210", ["phone number"])]),
                           no_sleep)
     assert out.unknown == () and out.unsupported is None
@@ -338,7 +419,7 @@ async def test_my_information_r15_name_case_address_clear_phone_digits(page):
     bank = AnswerBank([*NAMES, HEAR, E(5, "Address line 1", "", ["address line 1", "address"]),
                        E(6, "City", "Pune", ["city"]), E(7, "Postal code", "", ["postal code"]),
                        E(8, "Phone number", "", ["phone number"])])
-    out = await fill_step(page, await read_step(page), bank, no_sleep)
+    out = await fill_step(page, await read(page), bank, no_sleep)
     assert out.unknown == () and out.unsupported is None
     assert await value(page, "#name--legalName--firstName") == "Jane"  # saved case wins over autofill's
     assert await value(page, "#name--legalName--lastName") == "Doe"
@@ -355,7 +436,7 @@ async def test_my_experience_degree_and_field_of_study_from_bank(page):
     bank = AnswerBank([E(1, "Degree", "Bachelors", ["degree"], "choice"),
                        E(2, "Field of study", "Computer Science", ["field of study"], "choice"),
                        E(3, "LinkedIn URL", "https://www.linkedin.com/in/jane", ["linkedin"])])
-    out = await fill_step(page, await read_step(page), bank, no_sleep)
+    out = await fill_step(page, await read(page), bank, no_sleep)
     assert out.unknown == () and out.unsupported is None and set(out.filled) == {1, 2, 3}
     assert await text(page, "#education-191--degree") == "Bachelors"
     pills = page.locator('[data-automation-id="formField-fieldOfStudy"] [data-automation-id="selectedItem"]')
@@ -372,7 +453,7 @@ async def test_field_of_study_without_matching_result(page):
     pills = '[data-automation-id="formField-fieldOfStudy"] [data-automation-id="selectedItem"]'
     # Optional (as on Expedia): left alone, never asked; the rest of the step is filled.
     await load(page, "07_my_experience.html")
-    out = await fill_step(page, await read_step(page), bank, no_sleep)
+    out = await fill_step(page, await read(page), bank, no_sleep)
     assert out.unknown == () and out.filled == (1,)
     assert await page.locator(pills).count() == 0
     assert await value(page, "#education-191--fieldOfStudy") == ""  # search text cleared again
@@ -381,7 +462,7 @@ async def test_field_of_study_without_matching_result(page):
     # Required: asked with the search results, and nothing on the step is filled.
     await load(page, "07_my_experience.html",
                "document.getElementById('education-191--fieldOfStudy').setAttribute('aria-required', 'true')")
-    out = await fill_step(page, await read_step(page), bank, no_sleep)
+    out = await fill_step(page, await read(page), bank, no_sleep)
     assert out.unknown == (Question("Field of study", "choice", tuple(PROMPTS["fieldOfStudy"][:5])),)
     assert await text(page, "#education-191--degree") == "Select One"
     assert await value(page, "#education-191--fieldOfStudy") == ""
@@ -391,20 +472,23 @@ async def test_field_of_study_without_matching_result(page):
 
 async def test_questions_unknown_required_fills_nothing(page):
     await load(page, "09_application_questions.html")
-    step = await read_step(page)
+    step = await read(page)
     worked, background, eligible, no_ai = (step.fields[i] for i in (0, 4, 7, 8))
-    bank = AnswerBank([E(1, worked.label, "No", [], "choice"), E(2, eligible.label, "Yes", [], "choice")])
-    out = await fill_step(page, step, bank, no_sleep)
+    bank = AnswerBank([E(1, worked.label, "No", [], "choice"), E(2, eligible.label, "Yes", [], "choice"),
+                       E(5, background.label, "Yes", [], "choice"), E(6, no_ai.label, "Yes", [], "choice")])
+    out = await fill_step(page, step, bank, no_sleep, company="Expedia")
     assert out.filled == () and out.unsupported is None
-    assert out.unknown == (Question(background.label, "choice", ("Yes", "No")),
-                           Question(no_ai.label, "choice", ("Yes", "No")))
+    # consent items: asked with the company and step, not answered by their bare wording
+    background_q, no_ai_q = (f"Expedia — Application Questions — {x.label}" for x in (background, no_ai))
+    assert out.unknown == (Question(background_q, "choice", ("Yes", "No")),
+                           Question(no_ai_q, "choice", ("Yes", "No")))
     buttons = await page.locator('[data-automation-id="applyFlowPrimaryQuestionsPage"] button[aria-haspopup="listbox"]').all_inner_texts()
     assert set(buttons) == {"Select One"}
     assert await page.evaluate("window.__nextClicks") == 0
 
     bank = AnswerBank([E(1, worked.label, "No", [], "choice"), E(2, eligible.label, "Yes", [], "choice"),
-                       E(3, background.label, "Yes", [], "choice"), E(4, no_ai.label, "Yes", [], "choice")])
-    out = await fill_step(page, step, bank, no_sleep)
+                       E(3, background_q, "Yes", [], "choice"), E(4, no_ai_q, "Yes", [], "choice")])
+    out = await fill_step(page, step, bank, no_sleep, company="Expedia")
     assert out.unknown == () and out.filled == (1, 3, 2, 4)
     buttons = await page.locator('[data-automation-id="applyFlowPrimaryQuestionsPage"] button[aria-haspopup="listbox"]').all_inner_texts()
     assert buttons == ["No", "Select One", "Select One", "Yes", "Yes", "Yes"]  # optional ones untouched
@@ -413,15 +497,24 @@ async def test_questions_unknown_required_fills_nothing(page):
 
 async def test_disclosures_consent_ticked_only_from_saved_answer(page):
     await load(page, "11_voluntary_disclosures.html")
-    step = await read_step(page)
+    step = await read(page, company="Expedia")
+    assert step.company == "Expedia"
     out = await fill_step(page, step, AnswerBank([E(1, "Gender", "Female", ["gender"], "choice")]), no_sleep)
-    assert out.unknown == (Question(EXPEDIA_TERMS, "choice", ("Yes", "No")),)
+    (q,) = out.unknown
+    assert q.options == ("Yes", "No") and len(q.text) <= 1500
+    # what the owner sees: the company, the step, what the box refers to, and the box itself
+    assert q.text.startswith("Expedia — Voluntary Disclosures — Expedia Group is committed to fostering")
+    assert q.text.endswith(" — Terms and Conditions — I agree")
     box = "#termsAndConditions--acceptTermsAndAgreements"
     assert not await page.is_checked(box)
+    # the same box for another company is not answered by Expedia's answer
     bank = AnswerBank([E(1, "Gender", "Female", ["gender"], "choice"),
                        E(2, "Terms and Conditions: I agree", "Yes", ["i agree"], "choice"),  # another wording
-                       E(3, EXPEDIA_TERMS, "Yes", [], "choice")])
-    out = await fill_step(page, step, bank, no_sleep)
+                       E(3, q.text, "Yes", [], "choice")])
+    other = await fill_step(page, step, bank, no_sleep, company="Globex")
+    assert other.filled == () and other.unknown[0].text.startswith("Globex — Voluntary Disclosures")
+    assert not await page.is_checked(box)
+    out = await fill_step(page, step, bank, no_sleep)  # company from read_step
     assert out.filled == (3,) and await page.is_checked(box)
     assert await text(page, "#personalInfoPerson--gender") == "Select One"  # optional disclosure untouched
     assert await page.evaluate("window.__nextClicks") == 0
