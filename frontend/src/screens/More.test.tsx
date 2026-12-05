@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
 
@@ -27,4 +27,39 @@ test("answer bank row navigates", async () => {
   renderAt("/more");
   await userEvent.click(await screen.findByText("Answer bank"));
   expect(await screen.findByRole("heading", { name: "Answer bank" })).toBeInTheDocument();
+});
+
+const CONN_BASE = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE };
+
+test("gmail connect button navigates", async () => {
+  mockFetch({ ...CONN_BASE, "/api/connections": { google: true, gmail: { connected: false }, workday_tenants: [] } });
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  renderAt("/more");
+  await userEvent.click(await screen.findByRole("button", { name: "Connect Gmail" }));
+  expect(assign).toHaveBeenCalledWith("/auth/gmail/connect");
+});
+
+test("tenant shows account tick without secret", async () => {
+  mockFetch({
+    ...CONN_BASE,
+    "/api/connections": {
+      google: true,
+      gmail: { connected: true },
+      workday_tenants: [{ tenant: "db", has_password: true }, { tenant: "acme", has_password: false }],
+    },
+  });
+  renderAt("/more");
+  expect(await screen.findByText("db")).toBeInTheDocument();
+  expect(screen.getByText("account ✓")).toBeInTheDocument();
+  expect(screen.getByText("no account yet")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Connect Gmail" })).toBeNull();
+  expect(screen.getByText("Connected")).toBeInTheDocument();
+});
+
+test("workday companies row navigates", async () => {
+  mockFetch({ ...CONN_BASE, "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [] }, "/api/workday/companies": [] });
+  renderAt("/more");
+  await userEvent.click(await screen.findByText("Workday companies"));
+  expect(await screen.findByRole("heading", { name: "Workday companies" })).toBeInTheDocument();
 });

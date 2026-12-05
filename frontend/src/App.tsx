@@ -11,6 +11,7 @@ import ProfileEdit from "./screens/ProfileEdit";
 import More from "./screens/More";
 import Pacing from "./screens/Pacing";
 import AnswerBank from "./screens/AnswerBank";
+import WorkdayCompanies from "./screens/WorkdayCompanies";
 import { TabBar } from "./components/TabBar";
 
 /** Retry only network errors and 5xx, at most twice; a 4xx will not change on retry. */
@@ -50,6 +51,7 @@ export function AppRoutes() {
         <Route path="/more" element={<More />} />
         <Route path="/more/pacing" element={<Pacing />} />
         <Route path="/more/answers" element={<AnswerBank />} />
+        <Route path="/more/workday" element={<WorkdayCompanies />} />
       </Routes>
       <TabBar />
     </div>

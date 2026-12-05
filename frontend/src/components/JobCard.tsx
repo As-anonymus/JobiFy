@@ -21,7 +21,7 @@ function postedAgo(iso: string | null): string | null {
 export function JobCard({ card, actions }: { card: ApplicationCard; actions?: ReactNode }) {
   const { job } = card;
   const chips = [
-    job.portal && chipLabel(job.portal),
+    card.portal_label || (job.portal && chipLabel(job.portal)),
     postedAgo(job.posted_at),
     job.work_mode && chipLabel(job.work_mode),
     job.job_type && chipLabel(job.job_type),

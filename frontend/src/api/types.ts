@@ -88,6 +88,7 @@ export interface ApplicationCard {
   pending_questions: PendingQuestion[];
   last_error: string;
   has_screenshot: boolean;
+  portal_label: string;
 }
 
 export interface ApplicationEvent {
@@ -146,4 +147,26 @@ export interface AnswerEntry extends AnswerInput {
   id: number;
   usage_count: number;
   updated_at: string;
+}
+
+export interface WorkdayCompany {
+  id: number;
+  name: string;
+  careers_url: string;
+  host: string;
+  tenant: string;
+  site: string;
+  source: "owner" | "naukri";
+  enabled: boolean;
+  last_scan_at: string | null;
+  next_scan_at: string | null;
+  fail_streak: number;
+  last_error: string | null;
+  created_at: string;
+}
+
+export interface Connections {
+  google: boolean;
+  gmail: { connected: boolean };
+  workday_tenants: { tenant: string; has_password: boolean }[];
 }

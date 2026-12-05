@@ -1,0 +1,58 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import { WORKDAY_CO } from "../test/fixtures";
+import { mockFetch, renderAt } from "../test/setup";
+
+const ME = { "/api/me": { email: "a@b.c" } };
+
+test("lists companies and toggles enabled", async () => {
+  const naukriCo = { ...WORKDAY_CO, id: 2, name: "Acme", source: "naukri" as const, last_error: "HTTP 500" };
+  const calls = mockFetch({
+    ...ME,
+    "/api/workday/companies": [WORKDAY_CO, naukriCo],
+    "PATCH /api/workday/companies/1": { ...WORKDAY_CO, enabled: false },
+  });
+  renderAt("/more/workday");
+  expect(await screen.findByText("Deutsche Bank")).toBeInTheDocument();
+  expect(screen.getByText("added via Naukri")).toBeInTheDocument();
+  expect(screen.getByText("HTTP 500")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("switch", { name: "Deutsche Bank enabled" }));
+  await waitFor(() => expect(calls).toContainEqual(["PATCH", "/api/workday/companies/1", { enabled: false }]));
+});
+
+test("add shows server validation error", async () => {
+  mockFetch({
+    ...ME,
+    "/api/workday/companies": [],
+    "POST /api/workday/companies": [422, { detail: "Not a Workday careers URL" }],
+  });
+  renderAt("/more/workday");
+  await userEvent.click(await screen.findByText("+ Add company"));
+  await userEvent.type(screen.getByLabelText("Name"), "Foo");
+  await userEvent.type(screen.getByLabelText("Careers URL"), "https://foo.com");
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Not a Workday careers URL");
+});
+
+test("add shows duplicate as already in list", async () => {
+  mockFetch({ ...ME, "/api/workday/companies": [], "POST /api/workday/companies": [409, { detail: "Company already added" }] });
+  renderAt("/more/workday");
+  await userEvent.click(await screen.findByText("+ Add company"));
+  await userEvent.type(screen.getByLabelText("Name"), "Foo");
+  await userEvent.type(screen.getByLabelText("Careers URL"), "https://x.wd3.myworkdayjobs.com/S");
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Already in your list");
+});
+
+test("delete confirms first", async () => {
+  const calls = mockFetch({ ...ME, "/api/workday/companies": [WORKDAY_CO], "DELETE /api/workday/companies/1": 204 });
+  renderAt("/more/workday");
+  await userEvent.click(await screen.findByRole("button", { name: "Delete Deutsche Bank" }));
+  expect(calls.some((c) => c[0] === "DELETE")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(calls.some((c) => c[0] === "DELETE")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Delete Deutsche Bank" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete?" }));
+  await waitFor(() => expect(calls).toContainEqual(["DELETE", "/api/workday/companies/1"]));
+});
