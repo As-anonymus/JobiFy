@@ -104,15 +104,15 @@ QUESTIONS_PAGE = '[data-automation-id="applyFlowPrimaryQuestionsPage"]'
 
 # --- Apply flow around the steps (Task 7) ---
 # Job page (notes §1; 01_job_start_application_popup.html).
-JOB_POSTING_PAGE = '[data-automation-id="jobPostingPage"]'
+JOB_HEADER = '[data-automation-id="jobPostingHeader"]'  # its parent holds only the title and the Apply area
 JOB_DESCRIPTION = '[data-automation-id="jobPostingDescription"]'  # never scanned for markers (free text)
 REQUISITION_ID = '[data-automation-id="requisitionId"] dd'  # "R-111579"; the URL slug ends "_R-111579-1"
 APPLY_BUTTON = 'a[data-automation-id="adventureButton"]'  # text "Apply", role=button (#41)
 # "Start Your Application" popup (§1, #42) and its mode links.
 START_POPUP = '[data-automation-id="wd-popup-frame"][role="dialog"]'
 AUTOFILL_LINK = 'a[data-automation-id="autofillWithResume"]'
-# Already-applied marker: UNOBSERVED (§11, §13). Best-effort text match on the job page outside the
-# description (R24); the regex lives in the adapter.
+# Already-applied marker: UNOBSERVED (§11, §13). Best-effort text match inside JOB_HEADER's parent only,
+# and only when no enabled Apply button shows (R24); the regex lives in apply_page.py.
 
 # Create Account / Sign In (§2; 02_create_account.html).
 SIGN_IN_CONTENT = '[data-automation-id="signInContent"]'
@@ -140,6 +140,7 @@ SIGNED_IN_MENU = '[data-automation-id="utilityButtonAccountTasksMenu"]'  # §2, 
 AUTOFILL_PAGE_ID = "applyFlowAutoFillPage"
 RESUME_UPLOAD = '[data-automation-id="resumeUpload"]'
 RESUME_FILE_INPUT = '[data-automation-id="resumeUpload"] input[data-automation-id="file-upload-input-ref"]'
+UPLOAD_NAME = '[data-automation-id="resumeUpload"] [data-automation-id="file-upload-item-name"]'  # (04)
 UPLOAD_DONE = '[data-automation-id="resumeUpload"] [data-automation-id="file-upload-successful"]'  # (#133)
 
 # Steps: any `applyFlow<Name>Page` under the flow root is a step container (§0 lists the six seen);

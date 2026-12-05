@@ -2,7 +2,7 @@
 import secrets
 import string
 
-from jobapp.config import get_secret, has_secret, set_secret
+from jobapp.config import delete_secret, get_secret, has_secret, set_secret
 
 SPECIAL = "!@#$%^&*"
 LENGTH = 16
@@ -31,3 +31,8 @@ def get_or_create_password(tenant: str) -> tuple[str, bool]:
     password = generate_password()
     set_secret(_key(tenant), password)
     return password, True
+
+
+def delete_password(tenant: str) -> None:
+    """Forget a tenant's password (an account creation that Workday refused); missing is a no-op."""
+    delete_secret(_key(tenant))

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import random
+import re
 import traceback
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -25,7 +26,8 @@ from jobapp.portals.naukri.chatbot import Delay, human_delay
 from jobapp.portals.workday import accounts
 from jobapp.portals.workday import selectors as S
 from jobapp.portals.workday.apply_page import (
-    ApplyPage, FlowError, PageState, PlaywrightApplyPage, requisition_of, same_requisition,
+    ApplyPage, FlowError, PageState, PlaywrightApplyPage, is_submit_wording, job_page_url, requisition_of,
+    same_requisition,
 )
 from jobapp.portals.workday.form import FieldView, FillError, StepView, fill_step
 from jobapp.portals.workday.parse import parse_detail, parse_jobs
@@ -46,17 +48,27 @@ BACKOFF_MAX = timedelta(hours=6)
 LOAD_BUDGET = timedelta(minutes=10)  # per discover() call; the scan timeout is 25 min
 DETAIL_GAP_SECONDS = (20, 40)
 
-# Apply (Task 7). The queue gives a job 300 s; the whole flow must end inside it.
-APPLY_DEADLINE_SECONDS = 280
+# Apply (Task 7). The queue gives a job 300 s: the flow (page opening included) gets 270 s, then a
+# failure screenshot and closing the page get 5 s each, so everything ends inside the queue's budget.
+APPLY_DEADLINE_SECONDS = 270
+SCREENSHOT_BUDGET_S = 5
+CLOSE_BUDGET_S = 5
 POLL_SECONDS = 0.25
 STATE_TIMEOUT_S = 25.0  # a page or form to show up after a navigation or click
 NEXT_TIMEOUT_S = 20.0  # the next step to replace the current one after Save and Continue
 PARSE_TIMEOUT_S = 45.0  # Autofill's Continue: the resume parse shows only as My Information (notes §3)
 UPLOAD_TIMEOUT_S = 60.0  # "Successfully Uploaded!" after attaching the resume
 SUCCESS_TIMEOUT_S = 30.0  # Candidate Home's "Application Submitted" (or finalize 200) after Submit
+SUBMIT_MARGIN_S = 15.0  # Submit only with SUCCESS_TIMEOUT_S + this left before the deadline
+GMAIL_WAIT_S = 180.0  # find_verification_link's wait, shortened to fit the deadline
+GMAIL_MARGIN_S = 15.0
+VERIFY_SETTLE_S = 3.0  # after opening a verification link: time for an error to show
 MAX_STEPS = 12
-VERIFY_LOOKBACK = timedelta(days=1)  # sign-in asks to verify: the mail came with the earlier sign-up
+VERIFY_LOOKBACK = timedelta(days=1)  # sign-in asks to verify: the mail may have come with the sign-up
 NOT_THIS_JOB = "Page is not this job (redirected?)"
+SUBMITTED_UNCONFIRMED = "Submitted but no confirmation seen"
+# R25: Workday's (unobserved) wording when the email already has an account on the tenant.
+ACCOUNT_EXISTS_RE = re.compile(r"already (?:exists|registered|in use|have an account)|account with this e-?mail", re.I)
 
 
 @dataclass(frozen=True)
@@ -121,7 +133,7 @@ class WorkdayAdapter:
                  pages: PageSource | None = None, settings: Settings | None = None,
                  apply_delay: Delay | None = None,
                  apply_page: Callable[[], Awaitable[ApplyPage]] | None = None,
-                 verification_link: Callable[[str, datetime], Awaitable[str | None]] | None = None) -> None:
+                 verification_link: Callable[[str, datetime, float], Awaitable[str | None]] | None = None) -> None:
         self._browser = browser
         self._pages: PageSource = pages or BrowserPageSource(browser)
         self._settings = settings
@@ -255,34 +267,54 @@ class WorkdayAdapter:
         resume = Path(settings.resume_path) if settings.resume_path else None
         if resume is None or not resume.is_file() or not os.access(resume, os.R_OK):
             return ApplyResult("failed", reason=f"Resume file not found: {settings.resume_path}")
-        url = (job.url if job.portal == "workday" else job.external_url) or ""
+        url = job_page_url((job.url if job.portal == "workday" else job.external_url) or "")
         try:
             site = parse_careers_url(url)
         except ValueError:
             return ApplyResult("failed", reason=f"Not a Workday job URL: {url}")
-        page = await self._open_apply_page()
-        run = _ApplyRun(self, page, job, bank, site, url, resume, settings.owner_email)
+        run = _ApplyRun(self, job, bank, site, url, resume, settings.owner_email)
+        deadline: asyncio.Timeout | None = None
         try:
             try:
-                async with asyncio.timeout(APPLY_DEADLINE_SECONDS):
+                async with asyncio.timeout(APPLY_DEADLINE_SECONDS) as deadline:
+                    run.deadline = asyncio.get_running_loop().time() + APPLY_DEADLINE_SECONDS
+                    run.page = await self._open_apply_page()  # inside the deadline
                     result = await run.go()
-            except TimeoutError:
-                result = ApplyResult("failed", reason=f"Apply took longer than {APPLY_DEADLINE_SECONDS} s")
+            except TimeoutError as e:
+                if run.submitted:
+                    result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED)
+                elif deadline is not None and deadline.expired():
+                    result = ApplyResult("failed", reason=f"Apply took longer than {APPLY_DEADLINE_SECONDS:g} s")
+                else:  # some inner wait, not our deadline
+                    result = self._unexpected(run, job, e)
             except FlowError as e:
-                result = ApplyResult("failed", reason=str(e))
+                result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED if run.submitted else str(e))
             except Exception as e:
-                reason = run.scrub(f"Unexpected error: {str(e) or type(e).__name__}")
-                # No exc_info: an exception message could hold what was typed. Frames only.
-                log.warning("Workday apply for %s failed: %s\n%s", job.company, reason,
-                            "".join(traceback.format_tb(e.__traceback__)))
-                result = ApplyResult("failed", reason=reason)
+                result = (ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED) if run.submitted
+                          else self._unexpected(run, job, e))
             result = run.finish(result)
-            if result.outcome == "failed" and result.screenshot is None:
-                result = replace(result, screenshot=await page.screenshot())
+            if result.outcome == "failed" and result.screenshot is None and run.page is not None:
+                try:
+                    shot = await asyncio.wait_for(run.page.screenshot(), SCREENSHOT_BUDGET_S)
+                except Exception:
+                    shot = None
+                result = replace(result, screenshot=shot)
             log.info("Workday apply for %s: %s %s", job.company, result.outcome, result.reason)
             return result
         finally:
-            await page.close()
+            if run.page is not None:
+                try:
+                    await asyncio.wait_for(run.page.close(), CLOSE_BUDGET_S)
+                except Exception:
+                    log.debug("closing the Workday apply page failed")
+
+    @staticmethod
+    def _unexpected(run: _ApplyRun, job: Job, e: BaseException) -> ApplyResult:
+        reason = run.scrub(f"Unexpected error: {str(e) or type(e).__name__}")
+        # No exc_info: an exception message could hold what was typed. Frames only.
+        log.warning("Workday apply for %s failed: %s\n%s", job.company, reason,
+                    "".join(traceback.format_tb(e.__traceback__)))
+        return ApplyResult("failed", reason=reason)
 
     async def _open_apply_page(self) -> ApplyPage:
         if self._apply_page is not None:
@@ -290,12 +322,12 @@ class WorkdayAdapter:
         ctx = await self._browser.context(self.name)
         return PlaywrightApplyPage(await ctx.new_page())
 
-    async def _gmail_verification_link(self, host: str, since: datetime) -> str | None:
+    async def _gmail_verification_link(self, host: str, since: datetime, timeout_s: float) -> str | None:
         import httpx
 
         async with httpx.AsyncClient(timeout=30) as http:
             client = gmail.build_gmail_client(self._settings or get_settings(), http)
-            return await gmail.find_verification_link(client, host, since)
+            return await gmail.find_verification_link(client, host, since, timeout_s=timeout_s)
 
 
 class _ConsentDriver:
@@ -319,9 +351,12 @@ class _ConsentDriver:
 class _ApplyRun:
     """One apply: the flow's decisions over an ApplyPage. Methods return an ApplyResult to stop."""
 
-    def __init__(self, adapter: WorkdayAdapter, page: ApplyPage, job: Job, bank: AnswerBank, site: WorkdaySite,
+    def __init__(self, adapter: WorkdayAdapter, job: Job, bank: AnswerBank, site: WorkdaySite,
                  url: str, resume: Path, email: str) -> None:
-        self.ad, self.page, self.job, self.bank, self.site = adapter, page, job, bank, site
+        self.ad, self.job, self.bank, self.site = adapter, job, bank, site
+        self.page: ApplyPage | None = None
+        self.deadline = float("inf")  # loop time
+        self.submitted = False  # Submit was (about to be) clicked: every later failure says so
         self.url, self.resume, self.email = url, resume, email
         self.company = job.company
         self.used: list[int] = []
@@ -341,6 +376,9 @@ class _ApplyRun:
 
     def _captcha(self) -> ApplyResult:
         return self._fail(f"CAPTCHA on {self.company} \u2014 apply manually")
+
+    def remaining(self) -> float:
+        return self.deadline - asyncio.get_running_loop().time()
 
     def _use(self, ids) -> None:
         self.used.extend(i for i in ids if i not in self.used)
@@ -377,7 +415,7 @@ class _ApplyRun:
             return self._captcha()
         if st.page_error:
             return self._fail(st.page_error)
-        if st.applied_marker:
+        if st.applied_marker and not st.apply_button:
             return ApplyResult("applied", reason="Already applied on Workday")
         if st.field_errors and not st.auth and not st.container:
             return self._fail(st.field_errors)
@@ -391,12 +429,16 @@ class _ApplyRun:
                                STATE_TIMEOUT_S)
         if st.captcha:
             return self._captcha()
+        if not (st.requisition or st.apply_button or st.applied_marker):
+            return self._fail(st.page_error or "Job page didn't load")
         expected = {r for r in (requisition_of(self.url),) if r}
         if self.job.portal == "workday" and ":" in (self.job.portal_job_id or ""):
             expected.add(self.job.portal_job_id.split(":", 1)[1].lower())
-        if not same_requisition(expected, st.requisition or requisition_of(st.url)):
+        if not expected:
+            log.info("Workday apply for %s: no requisition id in the job URL; not checked", self.company)
+        elif not same_requisition(expected, st.requisition or requisition_of(st.url)):
             return self._fail(NOT_THIS_JOB)
-        if st.applied_marker:  # R24
+        if st.applied_marker and not st.apply_button:  # R24
             return ApplyResult("applied", reason="Already applied on Workday")
         if not st.apply_button:
             return self._fail(st.page_error or "Apply button not found")
@@ -419,7 +461,8 @@ class _ApplyRun:
     async def _authenticate(self, st: PageState, verified: bool) -> PageState | ApplyResult | object:
         tenant = self.site.tenant
         if st.verify and not st.auth:
-            return await self._verify(self.ad._now() - VERIFY_LOOKBACK, verified)
+            now = self.ad._now()
+            return await self._verify(now, verified, fallback=now - VERIFY_LOOKBACK)
         if accounts.has_password(tenant):
             if st.auth != "sign_in":
                 await self.page.show_sign_in()
@@ -430,15 +473,16 @@ class _ApplyRun:
                     return self._fail(f"Workday Sign In form not found for {self.company}")
             self._password = accounts.get_or_create_password(tenant)[0]
             log.info("Workday apply for %s: signing in", self.company)
+            before = await self.page.state()
             clicked = self.ad._now()
             await self.page.sign_in(self.email, self._password)
-            st = await self._after_auth_click()
+            st = await self._after_auth_click(before)
             if st.captcha:
                 return self._captcha()
             if st.container:
                 return st
-            if st.verify:  # R22: "verify your account" on sign-in → Gmail
-                return await self._verify(clicked - VERIFY_LOOKBACK, verified)
+            if st.verify:  # R22: "verify your account" on sign-in → Gmail, newest mail first
+                return await self._verify(clicked, verified, fallback=clicked - VERIFY_LOOKBACK)
             if st.page_error:  # R21
                 return self._fail(st.page_error)
             # R22: an error, or no way forward: never fall back to Create Account.
@@ -460,11 +504,12 @@ class _ApplyRun:
                 return self._fail(outcome.unsupported)
             if outcome.unknown:
                 return ApplyResult("needs_answer", questions=outcome.unknown)
-        self._password = accounts.get_or_create_password(tenant)[0]
+        self._password, created = accounts.get_or_create_password(tenant)
         log.info("Workday apply for %s: creating the account", self.company)
+        before = await self.page.state()
         clicked = self.ad._now()
         await self.page.create_account(self.email, self._password)
-        st = await self._after_auth_click()
+        st = await self._after_auth_click(before)
         if st.captcha:
             return self._captcha()
         if st.container:  # signed in straight away (Expedia, notes §2)
@@ -472,38 +517,59 @@ class _ApplyRun:
         if st.verify:
             return await self._verify(clicked, verified)
         if st.auth_error:
+            # R25: Workday refused the account, so a password made by this run is useless: forget it.
+            if created:
+                accounts.delete_password(tenant)
+            if ACCOUNT_EXISTS_RE.search(st.auth_error):
+                return self._fail(f"An account for the owner's email already exists on {self.company} "
+                                  "\u2014 save its password via the app")
             return self._fail(f"Workday account creation failed for {self.company}: {st.auth_error}")
         return self._fail(st.page_error or f"Workday account creation did not finish for {self.company}")
 
-    async def _after_auth_click(self) -> PageState:
-        """What Sign In / Create Account led to. Should the job page's mode popup come back
+    async def _after_auth_click(self, before: PageState) -> PageState:
+        """What Sign In / Create Account led to. A verify message counts only once the sign-in form
+        changed from `before` (the click took effect). Should the job page's mode popup come back
         (unobserved), Autofill with Resume is chosen again."""
+        def verify(s: PageState) -> bool:
+            return s.verify and (s.url, s.auth, s.auth_error, s.verify, s.title) != \
+                (before.url, before.auth, before.auth_error, before.verify, before.title)
+
         def done(s: PageState):
-            return s.container or s.verify or s.auth_error or s.captcha or s.page_error or s.popup
+            return s.container or verify(s) or s.auth_error or s.captcha or s.page_error or s.popup
         st = await self._until(done, STATE_TIMEOUT_S)
-        if st.popup and st.autofill_link and not (st.container or st.auth_error or st.verify):
+        if st.popup and st.autofill_link and not (st.container or st.auth_error or verify(st)):
             await self.page.choose_autofill()
             st = await self._until(done, STATE_TIMEOUT_S)
-        return st
+        return replace(st, verify=verify(st))
 
-    async def _verify(self, since: datetime, verified: bool) -> ApplyResult | object:
+    async def _verify(self, since: datetime, verified: bool, fallback: datetime | None = None) -> ApplyResult | object:
+        """Open this tenant's verification link from Gmail. Mail since `since` is waited for (the
+        wait shortened to fit the deadline); `fallback` is then searched once (an older sign-up mail)."""
         if verified:
             return self._fail(f"Workday still asks to verify the email for {self.company}")
         log.info("Workday apply for %s: waiting for the verification email", self.company)
+        wait = max(0.0, min(GMAIL_WAIT_S, self.remaining() - GMAIL_MARGIN_S))
         try:
-            link = await self.ad._verification_link(self.site.host, since)
+            link = await self.ad._verification_link(self.site.host, since, wait)
+            if not link and fallback is not None:
+                link = await self.ad._verification_link(self.site.host, fallback, 0)
         except gmail.GmailNotConnected:
             return self._fail(f"Connect Gmail in More \u2192 Connections to finish {self.company} sign-up")
         if not link:
             return self._fail(f"Verify your email for {self.company}: no Workday email within 3 min")
         await self.page.goto(link)  # same context: the session that signed up
-        await self._until(lambda s: s.url, STATE_TIMEOUT_S)
+        st = await self._until(lambda s: s.field_errors or s.page_error or s.auth_error, VERIFY_SETTLE_S)
+        landed = (urlparse(st.url).hostname or "").lower() == self.site.host
+        if not landed or st.field_errors or st.page_error or st.auth_error:
+            return self._fail(f"Verification link didn't work for {self.company}")
         return _VERIFIED
 
     async def _steps(self, st: PageState) -> ApplyResult:
         st = await self._until(_ready, STATE_TIMEOUT_S)
         if st.container == S.AUTOFILL_PAGE_ID:
-            if not st.upload_done:  # a draft from an earlier try may hold the resume already
+            if st.upload_done and st.upload_name != self.resume.name:  # a draft from an earlier try
+                return self._fail("Workday has a different resume attached \u2014 remove it and retry")
+            if not st.upload_done:
                 log.info("Workday apply for %s: uploading the resume", self.company)
                 await self.page.upload_resume(str(self.resume))
                 st = await self._until(lambda s: s.upload_done or s.field_errors, UPLOAD_TIMEOUT_S)
@@ -537,7 +603,7 @@ class _ApplyRun:
 
     async def _next(self, st: PageState, timeout_s: float) -> ApplyResult | None:
         """Save and Continue, then wait for the next step's container (the heading changes first)."""
-        if st.next_text.strip().lower() == S.SUBMIT_TEXT.lower():  # R20
+        if is_submit_wording(st.next_text):  # R20
             return self._fail(f"Workday shows Submit on '{st.title}', which is not the Review step; not submitted")
         before = st.container
         await self.page.click_next()
@@ -553,13 +619,16 @@ class _ApplyRun:
         if not (step.is_review and step.title.strip().lower() == S.REVIEW_TITLE.lower()
                 and st.container == S.REVIEW_PAGE_ID and st.next_text.strip().lower() == S.SUBMIT_TEXT.lower()):
             return self._fail(f"Review step not recognised ('{step.title}'); not submitted")
+        if self.remaining() < SUCCESS_TIMEOUT_S + SUBMIT_MARGIN_S:
+            return self._fail("Not submitted: ran out of time on the Review step")
         log.info("Workday apply for %s: submitting", self.company)
+        self.submitted = True  # from here on every failure is "Submitted but no confirmation seen"
         await self.page.click_submit()
         after = await self._until(lambda s: s.success, SUCCESS_TIMEOUT_S)
         if after.success:
             return ApplyResult("applied")
         errors = after.field_errors or after.page_error
-        return self._fail("Submitted but no confirmation seen" + (f": {errors}" if errors else ""))
+        return self._fail(SUBMITTED_UNCONFIRMED + (f": {errors}" if errors else ""))
 
 
 _VERIFIED = object()  # _authenticate: the email was verified; open the job again

@@ -267,3 +267,24 @@ def test_gmail_connect_requests_offline_readonly(owner_client, monkeypatch):
 
 def test_gmail_connect_requires_owner(client):
     assert client.get("/auth/gmail/connect", follow_redirects=False).status_code == 401
+
+
+async def test_find_verification_link_ignores_other_tenants():
+    since = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    at = int((since + timedelta(minutes=1)).timestamp() * 1000)
+
+    async def nosleep(_):
+        pass
+
+    other = {"m": (at, "https://other.wd3.myworkdayjobs.com/en-US/x/verify?t=1 "
+                       "https://wd3.myworkday.com/other/activate?t=2")}
+    assert await find_verification_link(FakeGmail(other), "expedia.wd108.myworkdayjobs.com", since,
+                                        timeout_s=0, sleep=nosleep) is None
+    ours = {"m": (at, "https://other.wd3.myworkdayjobs.com/en-US/x/verify?t=1 "
+                      "https://expedia.wd108.myworkdayjobs.com/en-US/search/activate?t=3")}
+    assert await find_verification_link(FakeGmail(ours), "expedia.wd108.myworkdayjobs.com", since,
+                                        timeout_s=0, sleep=nosleep) == \
+        "https://expedia.wd108.myworkdayjobs.com/en-US/search/activate?t=3"
+    tenant_path = {"m": (at, "https://wd108.myworkday.com/expedia/activate?t=4")}
+    assert await find_verification_link(FakeGmail(tenant_path), "expedia.wd108.myworkdayjobs.com", since,
+                                        timeout_s=0, sleep=nosleep) == "https://wd108.myworkday.com/expedia/activate?t=4"

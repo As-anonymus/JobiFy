@@ -17,3 +17,11 @@ def test_password_policy_and_keychain_roundtrip(fake_keyring):
     assert fake_keyring[("jobapp", "workday_password:db")] == pw
     assert get_or_create_password("db") == (pw, False)
     assert not has_password("other")
+
+
+def test_delete_password(fake_keyring):
+    from jobapp.portals.workday import accounts
+    accounts.get_or_create_password("acme")
+    accounts.delete_password("acme")
+    assert not accounts.has_password("acme")
+    accounts.delete_password("acme")  # missing: no-op

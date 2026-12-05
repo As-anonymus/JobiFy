@@ -31,14 +31,17 @@ log = logging.getLogger(__name__)
 
 NAV_TIMEOUT_MS = 30_000
 UPLOAD_TIMEOUT_MS = 15_000
-SCREENSHOT_TIMEOUT_MS = 10_000
-CLOSE_TIMEOUT_SECONDS = 10
+SCREENSHOT_TIMEOUT_MS = 5_000
+CLOSE_TIMEOUT_SECONDS = 5
 
 # Text markers, JavaScript-compatible (used in the page) and case-insensitive.
-# R24: unobserved; best-effort wording of an "already applied" job page.
+# R24: unobserved; best-effort wording of an "already applied" job page. Matched only in the job
+# header / Apply area (never sidebars, footers or the description), and only without an enabled Apply
+# button: Candidate Home's "Jobs that you have applied for" (13) must never count.
 ALREADY_APPLIED_RE = r"\byou(?:'|’| ha)ve applied\b|\balready applied\b"
-# R22: unobserved; a "verify your email / account" message after sign-up or sign-in. Not
-# "Verify New Password" (the Create Account form's own label, 02_create_account.html).
+# R22: unobserved; a "verify your email / account" message after sign-up or sign-in, matched only
+# inside the sign-in content (a job page's fraud notice must not count). Not "Verify New Password"
+# (the Create Account form's own label, 02_create_account.html).
 VERIFY_RE = (r"\bverify (?:your )?(?:e-?mail|account)\b|\bverification (?:e-?mail|link)\b"
              r"|\bcheck your (?:e-?mail|inbox)\b|\bactivate your account\b|\bconfirm your (?:e-?mail|account)\b")
 # R21: unobserved; a tenant application limit. Must not match the success modal's reminder "we limit
@@ -57,7 +60,7 @@ class PageState:
     url: str = ""
     captcha: bool = False
     applied_marker: bool = False
-    apply_button: bool = False
+    apply_button: bool = False  # shown and enabled
     requisition: str = ""
     popup: bool = False  # "Start Your Application"
     autofill_link: bool = False
@@ -73,6 +76,7 @@ class PageState:
     next_text: str = ""
     next_enabled: bool = False
     upload_done: bool = False
+    upload_name: str = ""  # the file Autofill with Resume holds
     field_errors: str = ""  # error text outside the sign-in form
     page_error: str = ""  # a tenant limit message (R21)
     success: bool = False
@@ -121,8 +125,22 @@ _STATE_JS = r"""
   const pageText = clean(parts.join(' '));
   const out = {url: location.href};
   out.captcha = !!first(s.captcha);
-  out.applied_marker = !!document.querySelector(s.jobPage) && re(s.appliedRe).test(pageText);
-  out.apply_button = !!first(s.applyButton);
+  const applyButton = first(s.applyButton);
+  out.apply_button = !!applyButton && !applyButton.disabled && applyButton.getAttribute('aria-disabled') !== 'true';
+  // The job header's own block: the title and the Apply area under it (01), nothing else.
+  const header = document.querySelector(s.jobHeader);
+  const region = header && header.parentElement;
+  let regionText = '';
+  if (region) {
+    const w = document.createTreeWalker(region, NodeFilter.SHOW_TEXT);
+    const bits = [];
+    while ((n = w.nextNode())) {
+      const p = n.parentElement;
+      if (p && !p.closest(s.jobHeader) && shown(p)) bits.push(n.nodeValue);
+    }
+    regionText = clean(bits.join(' '));
+  }
+  out.applied_marker = !out.apply_button && re(s.appliedRe).test(regionText);
   out.requisition = text(document.querySelector(s.requisition));
   const popup = first(s.popup);
   out.popup = !!popup;
@@ -142,7 +160,7 @@ _STATE_JS = r"""
                                   .map(e => e.textContent).join(' '));
     }
   }
-  out.verify = re(s.verifyRe).test(pageText);
+  out.verify = !!auth && re(s.verifyRe).test(text(auth));
   out.signed_in = !!document.querySelector(s.signedIn);
   const containers = all(s.containers).filter(e => !s.notContainers.includes(e.getAttribute('data-automation-id')));
   const c = containers.find(shown) || containers[0];
@@ -153,6 +171,7 @@ _STATE_JS = r"""
   out.next_text = text(next);
   out.next_enabled = !!next && !next.disabled && next.getAttribute('aria-disabled') !== 'true';
   out.upload_done = !!first(s.uploadDone);
+  out.upload_name = text(document.querySelector(s.uploadName));
   const errs = all(s.errors).filter(e => shown(e) && !(auth && auth.contains(e))).map(text).filter(Boolean);
   const invalid = all(s.invalid).filter(e => shown(e) && !(auth && auth.contains(e))).map(e => {
     const lab = e.id ? document.querySelector('label[for="' + CSS.escape(e.id) + '"]') : null;
@@ -167,7 +186,7 @@ _STATE_JS = r"""
 }
 """
 _STATE_ARGS = {
-    "description": S.JOB_DESCRIPTION, "jobPage": S.JOB_POSTING_PAGE, "captcha": S.CAPTCHA,
+    "description": S.JOB_DESCRIPTION, "jobHeader": S.JOB_HEADER, "uploadName": S.UPLOAD_NAME, "captcha": S.CAPTCHA,
     "appliedRe": ALREADY_APPLIED_RE, "verifyRe": VERIFY_RE, "limitRe": LIMIT_RE, "successRe": SUCCESS_RE,
     "applyButton": S.APPLY_BUTTON, "requisition": S.REQUISITION_ID, "popup": S.START_POPUP,
     "autofill": S.AUTOFILL_LINK, "signIn": S.SIGN_IN_CONTENT, "email": S.AUTH_EMAIL, "password": S.AUTH_PASSWORD,
@@ -291,7 +310,7 @@ class PlaywrightApplyPage:
 
     async def click_next(self) -> None:
         button, text = await self._next_button()
-        if text.lower() == S.SUBMIT_TEXT.lower():  # R20: Submit is clicked by click_submit only
+        if is_submit_wording(text):  # R20: Submit is clicked by click_submit only
             raise FlowError("Refusing to click Submit outside the Review step")
         try:
             await button.click(timeout=ACTION_TIMEOUT_MS)
@@ -325,9 +344,27 @@ class PlaywrightApplyPage:
             pass
 
 
+APPLY_SUFFIXES = frozenset({"apply", "autofillwithresume", "applymanually", "usemylastapplication"})
+
+
+def is_submit_wording(text: str) -> bool:
+    """The footer button would submit: any text containing "submit" (R20, whitespace/icon text tolerant)."""
+    return "submit" in " ".join((text or "").split()).lower()
+
+
+def job_page_url(url: str) -> str:
+    """A Workday job URL without trailing apply-flow segments (.../<slug>/apply[/autofillWithResume])."""
+    parts = urlparse(url or "")
+    segs = parts.path.rstrip("/").split("/")
+    while len(segs) > 1 and segs[-1].lower() in APPLY_SUFFIXES:
+        segs.pop()
+    return parts._replace(path="/".join(segs), query="", fragment="").geturl()
+
+
 def requisition_of(url: str) -> str:
-    """The id after the last '_' of a Workday job URL's last path segment, lowercased ('' if none)."""
-    last = urlparse(url or "").path.rstrip("/").rsplit("/", 1)[-1]
+    """The id after the last '_' of a Workday job URL's last path segment (apply-flow segments
+    skipped), lowercased ('' if none)."""
+    last = urlparse(job_page_url(url)).path.rstrip("/").rsplit("/", 1)[-1]
     return last.rsplit("_", 1)[1].lower() if "_" in last else ""
 
 

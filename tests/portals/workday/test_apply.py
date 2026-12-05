@@ -5,6 +5,7 @@
 every action the adapter takes. Steps are filled by the real `fill_step` through a recording field
 driver, so unknown / filled answers come from the real step engine.
 """
+import asyncio
 import logging
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -79,11 +80,15 @@ class FakeSite:
     def __init__(self, *, auth="create_account", requisition="R-111579", captcha=False, applied=False,
                  steps=STEPS, sign_in_ok=True, after_create="flow", after_apply="popup", stuck_at=None,
                  field_error="", no_confirmation=False, read_error_at=None, unsupported_at=None,
-                 next_text=None):
+                 next_text=None, loaded=True, applied_button=False, verify_on_form=False, create_error="",
+                 upload_name="", landing_error="", job_urls=(JOB_URL,)):
         self.auth, self.requisition, self.captcha, self.applied = auth, requisition, captcha, applied
         self.steps, self.sign_in_ok, self.after_create, self.after_apply = list(steps), sign_in_ok, after_create, after_apply
         self.stuck_at, self.field_error, self.no_confirmation = stuck_at, field_error, no_confirmation
         self.read_error_at, self.unsupported_at, self.next_text = read_error_at, unsupported_at, next_text or {}
+        self.loaded, self.applied_button, self.verify_on_form = loaded, applied_button, verify_on_form
+        self.create_error, self.upload_name, self.landing_error = create_error, upload_name, landing_error
+        self.job_urls = job_urls
         self.actions: list[tuple] = []
         self.screen = "blank"
         self.signed_in = False
@@ -101,27 +106,33 @@ class FakeSite:
     async def state(self) -> PageState:
         s = self.screen
         if s == "job":
-            return PageState(url=JOB_URL, apply_button=True, requisition=self.requisition,
-                             captcha=self.captcha, applied_marker=self.applied)
+            if not self.loaded:
+                return PageState(url=JOB_URL)
+            return PageState(url=JOB_URL, apply_button=not self.applied or self.applied_button,
+                             requisition=self.requisition, captcha=self.captcha, applied_marker=self.applied)
         if s == "popup":
             return PageState(url=JOB_URL, popup=True, autofill_link=True, requisition=self.requisition)
         if s == "limit":
             return PageState(url=JOB_URL, page_error="You have reached the maximum number of applications.")
-        if s in ("create_account", "sign_in", "sign_in_error"):
-            return PageState(url=JOB_URL + "/apply/autofillWithResume", auth="sign_in" if s != "create_account" else s,
-                             auth_error="Wrong email address or password." if s == "sign_in_error" else "",
-                             consent_label=CONSENT_LABEL if s == "create_account" else "",
-                             consent_intro=CONSENT_INTRO if s == "create_account" else "")
+        if s in ("create_account", "sign_in", "sign_in_error", "create_error"):
+            auth = "create_account" if s in ("create_account", "create_error") else "sign_in"
+            error = ("Wrong email address or password." if s == "sign_in_error"
+                     else self.create_error if s == "create_error" else "")
+            return PageState(url=JOB_URL + "/apply/autofillWithResume", auth=auth, auth_error=error,
+                             verify=self.verify_on_form,
+                             consent_label=CONSENT_LABEL if auth == "create_account" else "",
+                             consent_intro=CONSENT_INTRO if auth == "create_account" else "")
         if s == "verify":
             return PageState(url=JOB_URL + "/apply", verify=True)
         if s == "verified":
-            return PageState(url="https://expedia.wd108.myworkdayjobs.com/verified")
+            return PageState(url=self.landing_url, field_errors=self.landing_error)
         if s == "flow":
             container, step = self._step()
             text = self.next_text.get(step.title) or (
                 "Submit" if step.is_review else "Continue" if self.step_i < 0 else "Save and Continue")
             return PageState(url=JOB_URL + "/apply", container=container, title=step.title, next_text=text,
                              next_enabled=True, upload_done=self.uploaded, signed_in=True,
+                             upload_name=self.upload_name if self.uploaded else "",
                              field_errors=self.field_error if self.stuck_at == step.title else "")
         if s == "success":
             return PageState(url="https://expedia.wd108.myworkdayjobs.com/search/userHome",
@@ -131,7 +142,10 @@ class FakeSite:
     # --- actions ---
     async def goto(self, url):
         self.actions.append(("goto", url))
-        self.screen = "job" if url == JOB_URL else "verified"
+        if url in self.job_urls:
+            self.screen = "job"
+        else:
+            self.screen, self.landing_url = "verified", url
 
     async def click_apply(self):
         self.actions.append(("apply",))
@@ -156,8 +170,8 @@ class FakeSite:
         self.actions.append(("create", email))
         self.typed_passwords.append(password)
         logging.getLogger("jobapp.test.fake").debug("create account typed")
-        self.screen = self.after_create
-        self.signed_in = self.after_create == "flow"
+        self.screen = "create_error" if self.create_error else self.after_create
+        self.signed_in = self.screen == "flow"
 
     async def sign_in(self, email, password):
         self.actions.append(("sign_in", email))
@@ -169,6 +183,7 @@ class FakeSite:
         with open(path, "rb") as fh:
             self.actions.append(("upload", fh.read()))
         self.uploaded = True
+        self.upload_name = self.upload_name or path.rsplit("/", 1)[-1]
 
     async def read_step(self, company):
         container, step = self._step()
@@ -219,15 +234,17 @@ def make(settings_factory, resume, fake_keyring, monkeypatch):
     monkeypatch.setattr(adapter_mod, "STATE_TIMEOUT_S", 0.05)
     monkeypatch.setattr(adapter_mod, "NEXT_TIMEOUT_S", 0.05)
     monkeypatch.setattr(adapter_mod, "SUCCESS_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(adapter_mod, "VERIFY_SETTLE_S", 0.02)
 
-    def build(site, *, link=None, link_error=None, resume_path=None):
+    def build(site, *, link=None, link_error=None, resume_path=None, links=None):
         calls = []
+        answers = list(links) if links is not None else None
 
-        async def verification_link(host, since):
-            calls.append((host, since))
+        async def verification_link(host, since, timeout_s):
+            calls.append((host, since, timeout_s))
             if link_error is not None:
                 raise link_error
-            return link
+            return answers.pop(0) if answers is not None else link
 
         async def open_page():
             site.opened = True
@@ -272,7 +289,7 @@ async def test_verification_timeout_keeps_password(make):
     assert r.reason == f"Verify your email for {COMPANY}: no Workday email within 3 min"
     assert r.screenshot == b"png"
     assert accounts.has_password(TENANT)  # kept for the next try
-    assert ad.link_calls == [("expedia.wd108.myworkdayjobs.com", NOW)]
+    assert [c[:2] for c in ad.link_calls] == [("expedia.wd108.myworkdayjobs.com", NOW)]
     assert "upload" not in names(site) and site.closed
 
 
@@ -499,3 +516,190 @@ async def test_page_closed_even_on_unexpected_error(make):
 
 def test_supports_apply():
     assert supports_apply(WorkdayAdapter(None, None))
+
+
+# --- Fix round 1 ---
+
+async def test_failure_after_submit_click_reports_submitted(make):
+    store_password()
+    site = FakeSite()
+
+    async def submit_then_break():
+        site.actions.append(("submit", "Review"))
+        raise RuntimeError("target closed")
+    site.click_submit = submit_then_break
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == "Submitted but no confirmation seen"
+    assert r.screenshot == b"png"
+
+
+async def test_deadline_after_submit_reports_submitted(make, monkeypatch):
+    store_password()
+    monkeypatch.setattr(adapter_mod, "APPLY_DEADLINE_SECONDS", 0.5)
+    monkeypatch.setattr(adapter_mod, "SUBMIT_MARGIN_S", 0)
+    site = FakeSite()
+
+    async def submit_and_hang():
+        site.actions.append(("submit", "Review"))
+        await asyncio.sleep(10)
+    site.click_submit = submit_and_hang
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == "Submitted but no confirmation seen"
+
+
+async def test_too_little_time_left_never_submits(make, monkeypatch):
+    store_password()
+    monkeypatch.setattr(adapter_mod, "APPLY_DEADLINE_SECONDS", 5)
+    monkeypatch.setattr(adapter_mod, "SUCCESS_TIMEOUT_S", 30)
+    site = FakeSite()
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == "Not submitted: ran out of time on the Review step"
+    assert "submit" not in names(site)
+
+
+async def test_applied_marker_with_enabled_apply_button_still_applies(make):
+    site = FakeSite(applied=True, applied_button=True)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied" and r.reason == ""  # went through the flow, not "Already applied"
+    assert "apply" in names(site) and "submit" in names(site)
+
+
+async def test_submit_wording_on_non_review_step_is_never_clicked(make):
+    store_password()
+    site = FakeSite(next_text={"My Experience": " Submit  Application "})
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and "not the Review step" in r.reason
+    assert ("next", "My Experience") not in site.actions and "submit" not in names(site)
+
+
+async def test_sign_in_verify_searches_since_click_then_lookback(make):
+    store_password()
+    site = FakeSite(auth="sign_in")
+    site.sign_in_ok = False
+
+    async def sign_in_asks_verify(email, password):
+        site.actions.append(("sign_in", email))
+        site.screen = "verify"
+    site.sign_in = sign_in_asks_verify
+    link = "https://expedia.wd108.myworkdayjobs.com/search/activate?token=abc"
+    ad = make(site, links=[None, link])
+    r = await ad.apply(job(), full_bank())
+    assert [c[1] for c in ad.link_calls[:2]] == [NOW, NOW - adapter_mod.VERIFY_LOOKBACK]
+    assert ad.link_calls[1][2] == 0  # the look-back is one search, not a second wait
+    assert ("goto", link) in site.actions
+    assert r.outcome == "failed" and "verify" in r.reason.lower()  # the second sign-in asks again
+
+
+async def test_verification_landing_error_fails(make):
+    site = FakeSite(after_create="verify", landing_error="This link has expired.")
+    r = await make(site, link="https://expedia.wd108.myworkdayjobs.com/activate?t=1").apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == f"Verification link didn't work for {COMPANY}"
+    assert accounts.has_password(TENANT)
+
+
+async def test_verification_landing_on_other_host_fails(make):
+    site = FakeSite(after_create="verify")
+    r = await make(site, link="https://other.wd1.myworkdayjobs.com/activate?t=1").apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == f"Verification link didn't work for {COMPANY}"
+
+
+async def test_verify_text_unchanged_by_the_click_is_not_a_verify_request(make):
+    site = FakeSite(verify_on_form=True, after_create="create_account")
+    ad = make(site, link="https://expedia.wd108.myworkdayjobs.com/activate?t=1")
+    r = await ad.apply(job(), full_bank())
+    assert ad.link_calls == []
+    assert r.outcome == "failed" and r.reason == f"Workday account creation did not finish for {COMPANY}"
+
+
+async def test_create_error_deletes_the_new_password(make):
+    site = FakeSite(create_error="Password must contain a special character.")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and "Password must contain a special character." in r.reason
+    assert not accounts.has_password(TENANT)
+
+
+async def test_account_already_exists_keeps_nothing_and_hides_email(make):
+    site = FakeSite(create_error="An account with owner@example.com already exists.")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed"
+    assert r.reason == f"An account for the owner's email already exists on {COMPANY} \u2014 save its password via the app"
+    assert "owner@example.com" not in r.reason and "example.com" not in r.reason
+    assert not accounts.has_password(TENANT)
+
+
+async def test_draft_with_a_different_resume_fails(make):
+    store_password()
+    site = FakeSite(upload_name="Old_CV.docx")
+    site.uploaded = True
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == "Workday has a different resume attached \u2014 remove it and retry"
+    assert r.screenshot == b"png" and "upload" not in names(site) and "next" not in names(site)
+
+
+async def test_draft_with_this_resume_skips_upload(make, resume):
+    store_password()
+    site = FakeSite(upload_name=resume.name)
+    site.uploaded = True
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied" and "upload" not in names(site)
+
+
+def test_timing_fits_the_queue_budget():
+    from jobapp.apply_queue import APPLY_TIMEOUT_SECONDS
+    assert adapter_mod.APPLY_DEADLINE_SECONDS == 270
+    assert adapter_mod.SCREENSHOT_BUDGET_S == 5 and adapter_mod.CLOSE_BUDGET_S == 5
+    assert (adapter_mod.APPLY_DEADLINE_SECONDS + adapter_mod.SCREENSHOT_BUDGET_S
+            + adapter_mod.CLOSE_BUDGET_S) < APPLY_TIMEOUT_SECONDS
+
+
+async def test_opening_the_page_counts_against_the_deadline(settings_factory, resume, fake_keyring, monkeypatch):
+    monkeypatch.setattr(adapter_mod, "APPLY_DEADLINE_SECONDS", 0.1)
+
+    async def open_never():
+        await asyncio.sleep(10)
+    ad = WorkdayAdapter(None, None, settings=settings_factory(resume_path=resume), apply_delay=no_sleep,
+                        apply_page=open_never)
+    r = await asyncio.wait_for(ad.apply(job(), full_bank()), 2)
+    assert r.outcome == "failed" and r.reason == "Apply took longer than 0.1 s"
+
+
+async def test_gmail_wait_shortened_to_fit_the_deadline(make, monkeypatch):
+    monkeypatch.setattr(adapter_mod, "APPLY_DEADLINE_SECONDS", 20)
+    site = FakeSite(after_create="verify")
+    ad = make(site, link=None)
+    r = await ad.apply(job(), full_bank())
+    assert r.reason == f"Verify your email for {COMPANY}: no Workday email within 3 min"
+    assert 0 <= ad.link_calls[0][2] <= 5
+
+
+async def test_inner_timeout_is_not_reported_as_the_deadline(make):
+    site = FakeSite()
+
+    async def inner():
+        raise TimeoutError("inner wait")
+    site.click_apply = inner
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and "took longer" not in r.reason and "inner wait" in r.reason
+
+
+async def test_job_page_that_never_loaded(make):
+    site = FakeSite(loaded=False)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == "Job page didn't load"
+    assert "apply" not in names(site)
+
+
+async def test_naukri_external_url_ending_in_apply(make):
+    site = FakeSite()
+    handoff = job(portal="naukri", portal_job_id="041226011455", url="https://www.naukri.com/x",
+                  external_url=JOB_URL + "/apply")
+    r = await make(site).apply(handoff, full_bank())
+    assert r.outcome == "applied" and site.actions[0] == ("goto", JOB_URL)
+
+
+async def test_url_without_requisition_skips_the_check(make):
+    bare = "https://expedia.wd108.myworkdayjobs.com/en-US/search/job/India---Bangalore/Data-Scientist"
+    site = FakeSite(requisition="R-111579", job_urls=(bare,))
+    handoff = job(portal="naukri", portal_job_id="041226011455", url="https://www.naukri.com/x", external_url=bare)
+    r = await make(site).apply(handoff, full_bank())
+    assert r.outcome == "applied"

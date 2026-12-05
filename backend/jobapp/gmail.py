@@ -144,8 +144,27 @@ def extract_workday_links(body: str, host: str) -> list[str]:
     return seen
 
 
+_TENANT_HOST = re.compile(r"^([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com$", re.I)
+
+
+def link_for_tenant(link: str, host: str, tenant: str | None = None) -> bool:
+    """The link belongs to this careers site: same host, or a myworkday.com host whose path names
+    the tenant (/<tenant>/). Another tenant's verification link is never used."""
+    parts = urlsplit(link)
+    h = (parts.hostname or "").lower()
+    if h == host.lower():
+        return True
+    if tenant is None:
+        m = _TENANT_HOST.match(host)
+        tenant = m.group(1) if m else None
+    on_myworkday = h == "myworkday.com" or h.endswith(".myworkday.com")
+    return bool(tenant) and on_myworkday and f"/{tenant.lower()}/" in parts.path.lower() + "/"
+
+
 async def find_verification_link(client, host: str, since: datetime, timeout_s: float = 180,
-                                 poll_s: float = 10, sleep=asyncio.sleep) -> str | None:
+                                 poll_s: float = 10, sleep=asyncio.sleep, tenant: str | None = None) -> str | None:
+    """The newest-first verification link for `host` in Workday mail received since `since`, waiting
+    up to `timeout_s`. Only links of this careers site count (link_for_tenant)."""
     if since.tzinfo is None:
         since = since.replace(tzinfo=timezone.utc)
     waited = 0.0
@@ -157,6 +176,8 @@ async def find_verification_link(client, host: str, since: datetime, timeout_s: 
             if not _sender_ok(sender):
                 continue
             for link in extract_workday_links(body, host):
+                if not link_for_tenant(link, host, tenant):
+                    continue
                 parts = urlsplit(link)
                 if any(w in f"{parts.path}?{parts.query}".lower() for w in VERIFY_WORDS):
                     return link

@@ -21,6 +21,7 @@ from jobapp.answers import AnswerBank
 from jobapp.models import AnswerEntry
 from jobapp.portals.workday import accounts
 from jobapp.portals.workday.adapter import WorkdayAdapter
+from jobapp.portals.workday.apply_page import PlaywrightApplyPage
 from jobapp.portals.workday.form import FieldView, StepView, consent_text
 from helpers import FIXTURES, no_sleep
 from workday.test_form_browser import OPTIONS, PROMPTS, SHIM_JS
@@ -115,7 +116,8 @@ def sign_in_page() -> str:
 
 
 class FakeWorkday:
-    def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False):
+    def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False, job_html=None):
+        self.job_html = job_html
         self.setup = (f"window.__AFTER_AUTOFILL = {json.dumps(after_autofill)};"
                       f"window.__SIGN_IN_ERROR = {json.dumps(sign_in_error)};"
                       f"window.__OPTIONS = {json.dumps(OPTIONS)}; window.__PROMPTS = {json.dumps(PROMPTS)};")
@@ -141,7 +143,7 @@ class FakeWorkday:
             return
         self.served.append(path)
         if url == JOB_URL:
-            html = self.page(fixture("01_job_start_application_popup.html"))
+            html = self.page(self.job_html or fixture("01_job_start_application_popup.html"))
         elif url == JOB_URL + "/apply/autofillWithResume":
             html = self.page(fixture("02_create_account.html"))
         elif path == "/flow/signin":
@@ -272,3 +274,48 @@ async def test_sign_in_failure_reports_without_the_password(adapter, context, ca
     assert signed["email"] == "owner@example.com" and signed["password"] == PASSWORD
     assert PASSWORD not in caplog.text and PASSWORD not in repr(r)
     assert site.served[-1] == "/flow/signin"
+
+
+BOILERPLATE = ("<p>If you have already applied for this role, you do not need to apply again. "
+               "We will never ask you to verify your account by email or to pay a fee.</p>")
+
+
+def job_with_boilerplate() -> str:
+    """Fixture 01 with an "already applied" / "verify your account" notice in the header block (next to
+    the Apply button) and in the sidebar."""
+    html = fixture("01_job_start_application_popup.html")
+    header = '<h2 data-automation-id="jobPostingHeader">'
+    html = html.replace(header, BOILERPLATE + header, 1)
+    return html.replace('<div data-automation-id="jobSidebar">', '<div data-automation-id="jobSidebar">' + BOILERPLATE, 1)
+
+
+async def test_boilerplate_with_apply_button_still_applies(adapter, context):
+    site = FakeWorkday(after_autofill="/flow/review", job_html=job_with_boilerplate())
+    await context.route("**/*", site.handle)
+    r = await adapter.apply(job(), AnswerBank([await consent_entry(context)]))  # no Gmail path either
+    assert r.outcome == "applied" and r.reason == "", r.reason
+    assert site.posts["/wday/cxs/expedia/jobapplication/app-1/finalize"] == [b"{}"]
+
+
+async def state_of(context, html: str):
+    p = await context.new_page()
+    await context.route("**/*", lambda route: route.abort())
+    try:
+        await p.set_content(html)
+        return await PlaywrightApplyPage(p).state()
+    finally:
+        await p.close()
+
+
+async def test_applied_marker_only_in_header_without_apply_button(context):
+    st = await state_of(context, job_with_boilerplate())
+    assert st.apply_button and not st.applied_marker and not st.verify
+    st = await state_of(context, fixture("13_success_candidate_home.html"))  # "Jobs that you have applied for"
+    assert not st.applied_marker and st.success
+    html = fixture("01_job_start_application_popup.html")
+    start = html.index('<a href="https://expedia.wd108.myworkdayjobs.com/en-US/search/job/India---Bangalore/'
+                       'Data-Scientist-III---Loyalty-Analytics_R-111579-1/apply"')
+    end = html.index("</a>", start) + 4
+    applied = html[:start] + "<span>You've applied for this job</span>" + html[end:]
+    st = await state_of(context, applied)
+    assert st.applied_marker and not st.apply_button
