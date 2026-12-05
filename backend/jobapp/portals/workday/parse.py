@@ -25,7 +25,9 @@ def _req_id(item: dict) -> str:
     for field in item.get("bulletFields") or []:
         if isinstance(field, str) and _REQ_ID.match(field.strip()):
             return field.strip()
-    return (item.get("externalPath") or "").rstrip("/").rsplit("/", 1)[-1]
+    slug = (item.get("externalPath") or "").rstrip("/").rsplit("/", 1)[-1]
+    # Slugs look like <Title>_<ReqId>; the title part can change, the id part cannot.
+    return slug.rsplit("_", 1)[-1]
 
 
 def parse_jobs(company: WorkdayCompany, body: dict, now: datetime) -> list[JobPosting]:

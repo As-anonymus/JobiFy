@@ -35,7 +35,7 @@ def test_parse_jobs_fields():
 def test_parse_jobs_missing_optional_fields_and_req_fallback():
     body = {"jobPostings": [{"title": "T", "externalPath": "/job/x/Some-Title_R99-1", "bulletFields": ["Remote"]}]}
     (p,) = parse_jobs(_company(), body, NOW)
-    assert p.portal_job_id == "db:Some-Title_R99-1"
+    assert p.portal_job_id == "db:R99-1"
     assert p.location_text == "" and p.posted_at is None
 
 

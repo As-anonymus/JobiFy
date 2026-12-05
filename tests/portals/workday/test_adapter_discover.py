@@ -38,11 +38,32 @@ def add(session, name, host, site="Site", **kw):
     return c.id
 
 
-def make(engine, pages, sleeps):
+def make(engine, pages, sleeps, now=None):
     async def sleep(s):
         sleeps.append(s)
     return WorkdayAdapter(None, lambda: Session(engine), sleep=sleep, rng=random.Random(1),
-                          now=lambda: NOW, pages=pages)
+                          now=now or (lambda: NOW), pages=pages)
+
+
+class Clock:
+    def __init__(self):
+        self.t = NOW
+
+    def __call__(self):
+        return self.t
+
+    def advance(self, **kw):
+        self.t += timedelta(**kw)
+
+
+class TickingPages(FakePages):
+    def __init__(self, by_host, clock, step):
+        super().__init__(by_host)
+        self.clock, self.step = clock, step
+
+    async def capture(self, url, *, path, method):
+        self.clock.advance(**self.step)
+        return await super().capture(url, path=path, method=method)
 
 
 PROFILE = ProfileSpec(id=1, name="p", keywords=("data scientist",))
@@ -145,3 +166,111 @@ async def test_fetch_details(engine):
     assert d.complete and d.description
     assert pages.calls[0][1:] == ("/wday/cxs/db/DBWebSite/job/", "GET")
     assert not supports_apply(ad)
+
+
+async def test_later_profile_failure_does_not_discard_earlier_success(engine):
+    with Session(engine) as s:
+        add(s, "B", "b.wd3.myworkdayjobs.com")
+
+    class Flip(FakePages):
+        async def capture(self, url, *, path, method):
+            self.calls.append((url, path, method))
+            return OK if len(self.calls) == 1 else Captured(429, None)
+
+    ad = make(engine, Flip({}), [])
+    first = await ad.discover(PROFILE)
+    assert first
+    assert await ad.discover(ProfileSpec(id=2, name="q", keywords=("other",))) == []
+
+
+async def test_load_budget_stops_new_loads_and_next_scan_resumes(engine):
+    with Session(engine) as s:
+        for i in range(6):
+            add(s, f"C{i}", f"c{i}.wd3.myworkdayjobs.com")
+    clock = Clock()
+    pages = TickingPages({f"c{i}.wd3": OK for i in range(6)}, clock, {"minutes": 4})
+    ad = make(engine, pages, [], now=clock)
+    await ad.discover(PROFILE)
+    assert len(pages.calls) == 3
+    with Session(engine) as s:
+        untouched = [c for c in s.query(WorkdayCompany).all() if c.last_scan_at is None]
+        assert len(untouched) == 3 and all(c.next_scan_at is None for c in untouched)
+    seen = {c[0] for c in pages.calls}
+    await ad.discover(ProfileSpec(id=2, name="q", keywords=("other",)))
+    second = {c[0] for c in pages.calls[3:]}
+    assert second.isdisjoint(seen) and len(second) == 3
+
+
+async def test_detail_loads_are_paced_per_tenant(engine):
+    with Session(engine) as s:
+        add(s, "DB", "db.wd3.myworkdayjobs.com", site="DBWebSite")
+    pages = FakePages({"db.wd3": Captured(200, DETAIL)})
+    sleeps = []
+    ad = make(engine, pages, sleeps)
+    posting = _posting()
+    await ad.fetch_details(posting)
+    assert sleeps == []
+    await ad.fetch_details(posting)
+    assert len(sleeps) == 1 and 20 <= sleeps[0] <= 40
+
+
+def _posting():
+    from jobapp.portals.base import JobPosting
+    return JobPosting("workday", "db:R1", "T", "DB",
+                      "https://db.wd3.myworkdayjobs.com/en-US/DBWebSite/job/x/y_R1", None)
+
+
+async def test_detail_429_backs_off_company(engine):
+    with Session(engine) as s:
+        cid = add(s, "DB", "db.wd3.myworkdayjobs.com", site="DBWebSite")
+    ad = make(engine, FakePages({"db.wd3": Captured(429, None)}), [])
+    with pytest.raises(PortalError):
+        await ad.fetch_details(_posting())
+    with Session(engine) as s:
+        c = s.get(WorkdayCompany, cid)
+        assert c.fail_streak == 1 and c.next_scan_at == NOW + timedelta(minutes=30) and "429" in c.last_error
+
+
+async def test_detail_for_backed_off_company_does_not_load(engine):
+    with Session(engine) as s:
+        add(s, "DB", "db.wd3.myworkdayjobs.com", site="DBWebSite", fail_streak=1,
+            next_scan_at=NOW + timedelta(minutes=10))
+    pages = FakePages({"db.wd3": Captured(200, DETAIL)})
+    with pytest.raises(PortalError):
+        await make(engine, pages, []).fetch_details(_posting())
+    assert pages.calls == []
+
+
+async def test_cache_expires_after_ten_minutes(engine):
+    with Session(engine) as s:
+        add(s, "A", "a.wd3.myworkdayjobs.com")
+    clock = Clock()
+    pages = FakePages({"a.wd3": OK})
+    ad = make(engine, pages, [], now=clock)
+    await ad.discover(PROFILE)
+    clock.advance(minutes=11)
+    await ad.discover(PROFILE)
+    assert len(pages.calls) == 2
+
+
+async def test_backoff_doubling_step(engine):
+    with Session(engine) as s:
+        a = add(s, "A", "a.wd3.myworkdayjobs.com", fail_streak=1)
+    with pytest.raises(PortalError):
+        await make(engine, FakePages({}), []).discover(PROFILE)
+    with Session(engine) as s:
+        c = s.get(WorkdayCompany, a)
+        assert c.fail_streak == 2 and c.next_scan_at == NOW + timedelta(minutes=60)
+
+
+@pytest.mark.parametrize("body", [[], {"jobPostings": [1]}, {"jobPostings": "x"}])
+async def test_parse_error_fails_only_that_company(engine, body):
+    with Session(engine) as s:
+        a = add(s, "A", "a.wd3.myworkdayjobs.com")
+        add(s, "B", "b.wd3.myworkdayjobs.com")
+    pages = FakePages({"a.wd3": Captured(200, body), "b.wd3": OK})
+    postings = await make(engine, pages, []).discover(PROFILE)
+    assert postings and all(p.company == "B" for p in postings)
+    with Session(engine) as s:
+        c = s.get(WorkdayCompany, a)
+        assert c.fail_streak == 1 and c.last_error
