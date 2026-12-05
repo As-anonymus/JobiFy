@@ -80,12 +80,32 @@ def _experience_ok(posting: JobPosting, profile: ProfileSpec) -> bool:
     return p_lo <= f_hi and f_lo <= p_hi
 
 
-def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime) -> MatchResult | None:
+def _blocked(posting: JobPosting, profile: ProfileSpec) -> bool:
+    """A block word in the title, or a skipped company."""
     if any(_has_word(posting.title, w) for w in profile.block_words if w.strip()):
-        return None
-
+        return True
     company = _norm(posting.company)
-    if any(s_norm and s_norm in company for s_norm in map(_norm, profile.skip_companies)):
+    return any(s_norm and s_norm in company for s_norm in map(_norm, profile.skip_companies))
+
+
+def _ctc_ok(posting: JobPosting, profile: ProfileSpec) -> bool:
+    """Not disclosed (unparseable) salary passes."""
+    if profile.min_ctc_lpa is None:
+        return True
+    ctc = parse_ctc_lpa(posting.salary_text)
+    return ctc is None or ctc[1] >= profile.min_ctc_lpa
+
+
+def evaluate_hard_rules(posting: JobPosting, profile: ProfileSpec) -> MatchResult | None:
+    """For recruiter invites: block words, skip companies, location and min CTC only. No keywords,
+    recency, mode or experience checks: the recruiter chose this job for the owner."""
+    if _blocked(posting, profile) or not _location_ok(posting, profile.locations) or not _ctc_ok(posting, profile):
+        return None
+    return MatchResult(score=100, matched_keywords=())
+
+
+def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime) -> MatchResult | None:
+    if _blocked(posting, profile):
         return None
 
     if posting.posted_at is not None and posting.posted_at < now - timedelta(days=profile.posted_within_days):
@@ -101,10 +121,8 @@ def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime) -> MatchR
         return None
     if not _experience_ok(posting, profile):
         return None
-    if profile.min_ctc_lpa is not None:
-        ctc = parse_ctc_lpa(posting.salary_text)
-        if ctc is not None and ctc[1] < profile.min_ctc_lpa:
-            return None
+    if not _ctc_ok(posting, profile):
+        return None
 
     haystack = "\n".join([posting.title, *posting.skills, posting.description])
     matched = tuple(k for k in profile.keywords if k.strip() and _has_word(haystack, k))

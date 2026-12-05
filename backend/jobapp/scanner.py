@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .browser import BrowserManager
-from .ingest import already_stored, remember_seen, select_new_matches, store_match
+from .ingest import absorb_invite, already_stored, remember_seen, select_new_matches, store_match
 from .locks import PortalLocks
 from .models import AppSettings, PortalSettings, PortalState, Profile
 from .pacing import is_active, next_scan_delay, seconds_until_active
@@ -96,7 +96,21 @@ async def run_scan(
             if i:
                 await profile_delay()
             postings.extend(await adapter.discover(spec))
-        candidates, stats = select_new_matches(session, postings, specs, now)
+        invites: list[JobPosting] = []
+        invites_error = None
+        if hasattr(adapter, "discover_invites"):
+            await profile_delay()
+            try:
+                invites = list(await adapter.discover_invites())
+            except PortalNeedsLogin:
+                raise
+            except Exception as e:  # the search results are still worth storing
+                log.warning("invite scan of %s failed", adapter.name, exc_info=True)
+                invites_error = str(e)
+        # Invites first, so the detail cap never starves them.
+        candidates, stats = select_new_matches(session, invites + postings, specs, now)
+        if invites_error is not None:
+            stats["invites_error"] = invites_error
         stats["deferred"] = max(0, len(candidates) - MAX_DETAILS_PER_SCAN)
         candidates = candidates[:MAX_DETAILS_PER_SCAN]
         stats["new"] = len(candidates)
@@ -105,6 +119,14 @@ async def run_scan(
             detail = await _details(adapter, c.posting)
             # No await between this check and store_match: another portal's scan cannot interleave.
             reason = already_stored(session, c.posting, detail, now)
+            if reason and c.posting.invite is not None:
+                # Never remembered as seen: a stored job can still be marked invited, now or later.
+                absorbed = absorb_invite(session, c.posting, now)
+                stats["duplicate"] += 1
+                stats["new"] -= 1
+                if absorbed:
+                    stats["invites_marked"] = stats.get("invites_marked", 0) + 1
+                continue
             if reason:
                 remember_seen(session, c.posting, reason, now)
                 stats["duplicate"] += 1

@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .matching import MatchResult, ProfileSpec, evaluate
+from .matching import MatchResult, ProfileSpec, evaluate, evaluate_hard_rules
 from .models import Application, ApplicationEvent, Job, SeenPosting, WorkdayCompany
 from .portals.base import JobDetail, JobPosting, external_kind
 from .portals.workday.urls import normalise_workday_url, parse_careers_url, workday_requisition
@@ -101,6 +101,33 @@ def _upsert_workday_company(session: Session, external_url: str, name: str) -> N
                                    tenant=site.tenant, site=site.site, source="naukri", enabled=True))
 
 
+def _apply_invite(job: Job, p: JobPosting) -> None:
+    job.invite_kind, job.invite_source = p.invite.kind, p.invite.source
+    job.invite_form_url, job.invite_message = p.invite.form_url, p.invite.message
+    job.invite_reply_to = p.invite.reply_to
+
+
+def absorb_invite(session: Session, p: JobPosting, now: datetime) -> bool | None:
+    """An invite posting for a job we already store (same portal id, or same company+title in the
+    dedupe window). None: no such job. True: marked it invited. False: left alone (already applied,
+    or already marked). Never writes a SeenPosting row, so a later scan can still mark it."""
+    job = session.scalars(select(Job).where(Job.portal == p.portal, Job.portal_job_id == p.portal_job_id)
+                          .limit(1)).first()
+    if job is None:
+        job = session.scalars(
+            select(Job).join(Application, Application.job_id == Job.id)
+            .where(Job.dedupe_key == dedupe_key(p.company, p.title), Application.created_at >= now - DEDUPE_WINDOW)
+            .limit(1)).first()
+    if job is None or job.application is None:
+        return None
+    if job.application.status == "applied" or job.invite_kind is not None:
+        return False
+    _apply_invite(job, p)
+    job.application.events.append(ApplicationEvent(kind="invited", source=p.invite.source, at=now))
+    session.commit()
+    return True
+
+
 @dataclass
 class Candidate:
     posting: JobPosting
@@ -121,12 +148,25 @@ def select_new_matches(
         stats["seen"] += 1
         key = dedupe_key(p.company, p.title)
         ident = (p.portal, p.portal_job_id)
+        if p.invite is not None and ident not in seen_ids and key not in seen_keys:
+            absorbed = absorb_invite(session, p, now)
+            if absorbed is not None:
+                stats["duplicate"] += 1
+                if absorbed:
+                    stats["invites_marked"] = stats.get("invites_marked", 0) + 1
+                continue
         if ident in seen_ids or key in seen_keys or _exists(session, p, key, cutoff):
             stats["duplicate"] += 1
             continue
 
         best: tuple[MatchResult, int] | None = None
         for prof in sorted(profiles, key=lambda x: x.id):
+            if p.invite is not None:  # lowest-id profile that passes the hard rules
+                m = evaluate_hard_rules(p, prof)
+                if m is not None:
+                    best = (m, prof.id)
+                    break
+                continue
             m = evaluate(p, prof, now)
             if m is not None and (best is None or m.score > best[0].score):
                 best = (m, prof.id)
@@ -184,14 +224,13 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
         first_seen_at=now,
     )
     if p.invite is not None:
-        job.invite_kind, job.invite_source = p.invite.kind, p.invite.source
-        job.invite_form_url, job.invite_message = p.invite.form_url, p.invite.message
-        job.invite_reply_to = p.invite.reply_to
+        _apply_invite(job, p)
     # A fallback detail (complete=False) has no external_url, so it may be a company-site job: Review.
     # A Workday redirect queues for the Workday adapter (its own auto-apply decision); any other
     # external kind is Review.
     wanted = {None: auto_apply, "workday": handoff_auto_apply}.get(job.external_kind, False)
-    queued = wanted and detail.complete
+    # Form and mail invites need the owner (a form to fill, a mail to send): always Review.
+    queued = wanted and detail.complete and (p.invite is None or p.invite.kind == "direct")
     if p.portal == "naukri" and job.external_kind == "workday":
         _upsert_workday_company(session, detail.external_url, p.company)
     app = Application(

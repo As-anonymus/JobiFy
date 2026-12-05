@@ -207,3 +207,64 @@ def test_store_match_without_invite_leaves_fields_empty(session):
     j = app.job
     assert (j.invite_kind, j.invite_source, j.invite_form_url, j.invite_message, j.invite_reply_to) == (
         None, None, None, "", None)
+
+
+def _invite(id="I1", kind="direct", **kw):
+    from jobapp.portals.base import InviteInfo
+
+    return posting(id, invite=InviteInfo(kind, "nvite", "https://f.example/x" if kind == "form" else None,
+                                         "Please apply", "hr@acme.in"), **kw)
+
+
+def test_invite_hard_rules_still_apply(session):
+    bad = _invite("I1", title="Intern Data Scientist")
+    far = _invite("I2", company="Other Co", location_text="Delhi", work_mode="onsite")
+    stats = select_new_matches(session, [bad, far], [spec(id=1, block_words=("intern",))], NOW)[1]
+    assert stats["filtered"] == 2 and stats["new"] == 0
+
+
+def test_invite_ignores_keywords_and_picks_lowest_profile(session):
+    p = _invite(title="Plumber", skills=())
+    cands, _ = select_new_matches(session, [p], [spec(id=2), spec(id=1)], NOW)
+    assert [(c.profile_id, c.match.score) for c in cands] == [(1, 100)]
+
+
+def test_invite_for_stored_job_marks_existing(session):
+    from jobapp.models import Application, ApplicationEvent, SeenPosting
+    from sqlalchemy import func, select
+
+    app = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    for inv in (_invite("N1", kind="form"), _invite("I9")):  # by portal id, then by company+title
+        cands, stats = select_new_matches(session, [inv], [spec(id=1)], NOW + timedelta(hours=1))
+        assert cands == []
+    # first call marked; second sees it already marked
+    assert stats["duplicate"] == 1 and "invites_marked" not in stats
+    session.refresh(app)
+    assert app.job.invite_kind == "form" and app.job.invite_form_url == "https://f.example/x"
+    assert [e.kind for e in app.events].count("invited") == 1
+    assert session.scalar(select(func.count()).select_from(Application)) == 1
+    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 0
+
+
+def test_invite_marks_by_dedupe_key_and_counts(session):
+    app = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    _, stats = select_new_matches(session, [_invite("I9")], [spec(id=1)], NOW + timedelta(hours=1))
+    assert stats["invites_marked"] == 1 and stats["duplicate"] == 1
+    assert app.job.invite_message == "Please apply" and app.events[-1].kind == "invited"
+
+
+def test_invite_for_applied_job_is_plain_duplicate(session):
+    app = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    app.status = "applied"
+    session.commit()
+    _, stats = select_new_matches(session, [_invite("N1")], [spec(id=1)], NOW)
+    assert stats["duplicate"] == 1 and "invites_marked" not in stats
+    assert app.job.invite_kind is None and [e.kind for e in app.events] == ["matched"]
+
+
+def test_form_and_mail_invites_never_queued(session):
+    for i, kind in enumerate(("form", "mail", "direct")):
+        c = select_new_matches(session, [_invite(f"I{i}", kind=kind, company=f"Co{i}")], [spec(id=1)], NOW)[0][0]
+        app = store_match(session, c, DETAIL, NOW, auto_apply=True, handoff_auto_apply=True)
+        assert app.job.invite_kind == kind
+        assert app.status == ("queued" if kind == "direct" else "matched")

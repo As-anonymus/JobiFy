@@ -151,3 +151,29 @@ def test_all_stray_locations_mean_no_location_filter():
     p = posting(location_text="Pune")
     r = evaluate(p, spec(locations=("Foreign MNC - Indian MNC - Startup", "Startup"), min_score=1, keywords=("data scientist",)), NOW)
     assert r is not None
+
+
+def _invite_posting(**kw):
+    from jobapp.portals.base import InviteInfo
+
+    return posting("I1", invite=InviteInfo("direct", "nvite", None, "hi", None), **kw)
+
+
+def test_evaluate_hard_rules_skips_keywords_and_recency():
+    from jobapp.matching import evaluate_hard_rules
+
+    p = posting("I1", title="Plumber", skills=(), posted_at=NOW - timedelta(days=60), work_mode="onsite",
+                exp_min=20, exp_max=25)
+    assert evaluate(p, spec(), NOW) is None
+    m = evaluate_hard_rules(p, spec())
+    assert m is not None and m.score == 100 and m.matched_keywords == ()
+
+
+def test_evaluate_hard_rules_applies_block_skip_location_ctc():
+    from jobapp.matching import evaluate_hard_rules
+
+    assert evaluate_hard_rules(posting(title="Intern Data Scientist"), spec(block_words=("intern",))) is None
+    assert evaluate_hard_rules(posting(), spec(skip_companies=("acme",))) is None
+    assert evaluate_hard_rules(posting(location_text="Delhi", work_mode="onsite"), spec()) is None
+    assert evaluate_hard_rules(posting(salary_text="3-5 Lacs PA"), spec(min_ctc_lpa=10)) is None
+    assert evaluate_hard_rules(posting(salary_text="Not disclosed"), spec(min_ctc_lpa=10)) is not None

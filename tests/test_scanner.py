@@ -3,7 +3,7 @@ import random
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from helpers import NOW, FakeAdapter, RecordingBrowser, no_sleep, posting
+from helpers import DETAIL, NOW, FakeAdapter, RecordingBrowser, no_sleep, posting
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -595,3 +595,110 @@ async def test_scan_also_kicks_workday_queue(engine, monkeypatch):
                           random.Random(1), after_scan=after)
     await sched._run("naukri")
     assert kicked == ["naukri", "workday"]  # a failing first kick does not skip the second
+
+
+from jobapp.portals.base import InviteInfo
+from jobapp.models import SeenPosting
+
+
+def _inv(id, kind="direct", **kw):
+    return posting(id, invite=InviteInfo(kind, "nvite", None, "hello", None), **kw)
+
+
+class InviteAdapter(FakeAdapter):
+    def __init__(self, invites=(), invites_raises=None, **kw):
+        super().__init__(**kw)
+        self.invites = list(invites)
+        self.invites_raises = invites_raises
+        self.fetched = []
+
+    async def discover_invites(self):
+        if self.invites_raises is not None:
+            raise self.invites_raises
+        return list(self.invites)
+
+    async def fetch_details(self, p):
+        self.fetched.append(p.portal_job_id)
+        return await super().fetch_details(p)
+
+
+async def test_invite_for_stored_job_marks_existing(session, profile_row):
+    await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
+    stats = await run_scan(session, InviteAdapter(invites=[_inv("N1", "form")]), NOW, no_sleep, no_sleep)
+    assert stats["invites_marked"] == 1
+    app = session.scalars(select(Application)).one()
+    assert app.job.invite_kind == "form" and [e.kind for e in app.events] == ["matched", "invited"]
+    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 0
+
+
+async def test_invite_found_duplicate_after_details_is_marked_not_remembered(session, profile_row, monkeypatch):
+    # stored by another portal's scan between discovery and the detail check
+    from jobapp import ingest
+
+    adapter = InviteAdapter(invites=[_inv("I1")])
+    first = await run_scan(session, FakeAdapter(postings=[posting("N0", company="Zed")]), NOW, no_sleep, no_sleep)
+    assert first["new"] == 1
+    orig = adapter.fetch_details
+
+    async def storing(p):
+        await orig(p)
+        ingest.store_match(session, ingest.Candidate(posting("X1", title=p.title, company=p.company), 1,
+                                                     ingest.MatchResult(100, ())), DETAIL, NOW)
+        return DETAIL
+
+    adapter.fetch_details = storing
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert stats["duplicate"] == 1 and stats["invites_marked"] == 1 and stats["new"] == 0
+    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 0
+
+
+async def test_form_and_mail_invites_never_queued(session, profile_row):
+    from helpers import FakeApplyAdapter
+
+    class Both(FakeApplyAdapter):
+        async def discover_invites(self):
+            return [_inv("I1", "form", company="A"), _inv("I2", "mail", company="B"), _inv("I3", company="C")]
+
+    profile_row.auto_apply = True
+    session.commit()
+    await run_scan(session, Both(), NOW, no_sleep, no_sleep)
+    status = {a.job.portal_job_id: a.status for a in session.scalars(select(Application))}
+    assert status == {"I1": "matched", "I2": "matched", "I3": "queued"}
+
+
+async def test_invites_failure_keeps_search_results(session, profile_row):
+    adapter = InviteAdapter(postings=[posting("N1")], invites_raises=RuntimeError("endpoint moved"))
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert stats["invites_error"] == "endpoint moved" and stats["new"] == 1
+    assert session.get(PortalState, "naukri").health == "ok"
+    assert session.scalar(select(func.count()).select_from(Application)) == 1
+
+
+async def test_invites_login_wall_sets_needs_login(session, profile_row):
+    adapter = InviteAdapter(postings=[posting("N1")], invites_raises=PortalNeedsLogin())
+    assert await run_scan(session, adapter, NOW, no_sleep, no_sleep) == {"error": "needs_login"}
+    assert session.get(PortalState, "naukri").health == "needs_login"
+
+
+async def test_invites_first_within_detail_cap(session, profile_row):
+    postings = [posting(f"N{i}", company=f"Company {i}") for i in range(15)]
+    invites = [_inv(f"I{i}", company=f"Invite Co {i}") for i in range(2)]
+    adapter = InviteAdapter(postings=postings, invites=invites)
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert adapter.fetched[:2] == ["I0", "I1"] and len(adapter.fetched) == 12
+    assert stats["deferred"] == 5
+
+
+async def test_invite_delay_before_discover_invites(session, profile_row):
+    order = []
+
+    async def delay():
+        order.append("delay")
+
+    class A(InviteAdapter):
+        async def discover_invites(self):
+            order.append("invites")
+            return []
+
+    await run_scan(session, A(postings=[posting("N1")]), NOW, no_sleep, delay)
+    assert order == ["delay", "invites"]
