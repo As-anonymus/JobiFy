@@ -1,0 +1,166 @@
+{
+  "url": "https://db.wd3.myworkdayjobs.com/wday/cxs/db/DBWebSite/jobs",
+  "status": 200,
+  "method": "POST",
+  "request_post_data": "{\"appliedFacets\":{},\"limit\":20,\"offset\":0,\"searchText\":\"data+scientist\"}",
+  "body": {
+    "total": 7,
+    "jobPostings": [
+      {
+        "title": "AFC Modelling - Data Scientist (Transaction Monitoring) - Vice President",
+        "externalPath": "/job/New-York-1-Columbus-Circle/Payment-Behavioral-Models-Strat---Vice-President_R0390098-1",
+        "locationsText": "New York, 1 Columbus Circle",
+        "postedOn": "Posted 30 Days Ago",
+        "bulletFields": [
+          "R0390098"
+        ]
+      },
+      {
+        "title": "Business Management Analyst, AVP",
+        "externalPath": "/job/do-not-use-Mumbai-Nirlon-Know-Pk-B4-B5/Business-Management-Analyst--AVP_R0448258",
+        "locationsText": "(do not use) Mumbai Nirlon Know. Pk B4-B5",
+        "postedOn": "Posted 30+ Days Ago",
+        "bulletFields": [
+          "R0448258"
+        ]
+      },
+      {
+        "title": "Business Management Analyst, AS",
+        "externalPath": "/job/do-not-use-Mumbai-Nirlon-Know-Pk-B4-B5/Business-Management-Analyst--AS_R0448262",
+        "locationsText": "(do not use) Mumbai Nirlon Know. Pk B4-B5",
+        "postedOn": "Posted 30+ Days Ago",
+        "bulletFields": [
+          "R0448262"
+        ]
+      },
+      {
+        "title": "Client Insights & Analytics Manager, AVP",
+        "externalPath": "/job/Mumbai-Nirlon-Knowledge-Park/ICM-Product-Management---Teamhead-Client---Market-Insights--CMI--Mumbai_R0422480-1",
+        "locationsText": "Mumbai, Nirlon Knowledge Park",
+        "postedOn": "Posted 4 Days Ago",
+        "bulletFields": [
+          "R0422480"
+        ]
+      },
+      {
+        "title": "\u00a0BigData-Hadoop/Scala Engineer, AVP",
+        "externalPath": "/job/Pune---Business-Bay/XMLNAME--BigData-Hadoop-Scala-Engineer--AVP_R0424309",
+        "locationsText": "Pune - Business Bay",
+        "postedOn": "Posted 30+ Days Ago",
+        "bulletFields": [
+          "R0424309"
+        ]
+      },
+      {
+        "title": "AI Engineer (f/m/x)",
+        "externalPath": "/job/Bucharest-6A-Dimitrie-Pompeiu-Blvd/AI-Engineer--f-m-x-_R0459186",
+        "locationsText": "Bucharest, 6A Dimitrie Pompeiu Blvd",
+        "postedOn": "Posted 9 Days Ago",
+        "bulletFields": [
+          "R0459186"
+        ]
+      },
+      {
+        "title": "AI/ML Ops Engineer (f/m/x)",
+        "externalPath": "/job/Bucharest-6A-Dimitrie-Pompeiu-Blvd/AI-ML-Ops-Engineer--f-m-x-_R0459197",
+        "locationsText": "Bucharest, 6A Dimitrie Pompeiu Blvd",
+        "postedOn": "Posted 9 Days Ago",
+        "bulletFields": [
+          "R0459197"
+        ]
+      }
+    ],
+    "facets": [
+      {
+        "facetParameter": "jobFamilyGroup",
+        "descriptor": "Job Category",
+        "values": [
+          {
+            "descriptor": "Technology",
+            "id": "645e861bc53a0168c673f8fe073b20a8",
+            "count": 3
+          },
+          {
+            "descriptor": "Business Effectiveness",
+            "id": "645e861bc53a01a78a5c17ff073b2ca8",
+            "count": 2
+          },
+          {
+            "descriptor": "Product Management_",
+            "id": "645e861bc53a014c75e2fcfe073b22a8",
+            "count": 1
+          },
+          {
+            "descriptor": "Change Execution",
+            "id": "fac778d2ad6610124521a61920850000",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "facetParameter": "Country",
+        "descriptor": "Country",
+        "values": [
+          {
+            "descriptor": "India",
+            "id": "c4f78be1a8f14da0ab49ce1162348a5e",
+            "count": 4
+          },
+          {
+            "descriptor": "Romania",
+            "id": "f2e609fe92974a55a05fc1cdc2852122",
+            "count": 2
+          },
+          {
+            "descriptor": "United States of America",
+            "id": "bc33aa3152ec42d4995f4791a106ed09",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "facetParameter": "Location",
+        "descriptor": "Location",
+        "values": [
+          {
+            "descriptor": "(do not use) Mumbai Nirlon Know. Pk B4-B5",
+            "id": "b3df871f1f9d0182a64e4c1aa8401a4c",
+            "count": 2
+          },
+          {
+            "descriptor": "Bucharest, 6A Dimitrie Pompeiu Blvd",
+            "id": "b3df871f1f9d01ba670b9c0fa8402030",
+            "count": 2
+          },
+          {
+            "descriptor": "New York, 1 Columbus Circle",
+            "id": "b7fe2a32091201813c6f9f755b0158f6",
+            "count": 1
+          },
+          {
+            "descriptor": "Pune - Business Bay",
+            "id": "b3df871f1f9d01ccaebc2b17a8409644",
+            "count": 1
+          },
+          {
+            "descriptor": "Mumbai, Nirlon Knowledge Park",
+            "id": "ba93c2fca2ad103fdbb8ce636eaa0000",
+            "count": 1
+          }
+        ]
+      },
+      {
+        "facetParameter": "workerSubType",
+        "descriptor": "Job Type",
+        "values": [
+          {
+            "descriptor": "A (Permanent Local Staff)",
+            "id": "645e861bc53a015625eefdaefb3a1909",
+            "count": 7
+          }
+        ]
+      }
+    ],
+    "userAuthenticated": false
+  }
+}
