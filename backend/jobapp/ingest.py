@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from urllib.parse import urlparse
 
@@ -15,6 +15,7 @@ from .portals.base import JobDetail, JobPosting, external_kind
 from .portals.workday.urls import normalise_workday_url, parse_careers_url, workday_requisition
 
 DEDUPE_WINDOW = timedelta(days=30)
+PRO_INVITE_MAX_AGE = timedelta(days=2)  # older Pro invites are dropped; NVites have no age limit
 _NOISE = {"pvt", "private", "ltd", "limited", "inc", "llp", "co"}
 
 
@@ -157,6 +158,14 @@ class Candidate:
     match: MatchResult
 
 
+def _stale_pro_invite(p: JobPosting, now: datetime) -> bool:
+    if p.invite is None or p.invite.source != "pro" or p.posted_at is None:
+        return False
+    at = p.posted_at if p.posted_at.tzinfo else p.posted_at.replace(tzinfo=timezone.utc)
+    ref = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    return at < ref - PRO_INVITE_MAX_AGE
+
+
 def select_new_matches(
     session: Session, postings: list[JobPosting], profiles: list[ProfileSpec], now: datetime
 ) -> tuple[list[Candidate], dict]:
@@ -172,6 +181,9 @@ def select_new_matches(
         stats["seen"] += 1
         key = dedupe_key(p.company, p.title)
         ident = (p.portal, p.portal_job_id)
+        if _stale_pro_invite(p, now):
+            stats["filtered"] += 1
+            continue
         if p.invite is not None and ident not in seen_ids and key not in seen_keys:
             absorbed = absorb_invite(session, p, now)
             if absorbed is not None:

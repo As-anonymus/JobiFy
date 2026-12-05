@@ -323,3 +323,43 @@ def test_absorb_invite_by_dedupe_key_keeps_job_page_path(session):
     assert absorb_invite(session, posting("INVITE-ID", invite=inv), NOW + timedelta(hours=1)) is True
     assert app.job.invite_kind == "direct" and app.job.invite_source == "pro" and app.job.invite_message == "Please apply"
     assert app.job.invite_mail_id is None
+
+
+def _src_invite(source, age_days, id="P1", **kw):
+    from jobapp.portals.base import InviteInfo
+
+    at = None if age_days is None else NOW - timedelta(days=age_days)
+    return posting(id, posted_at=at, invite=InviteInfo("direct", source, None, "Please apply", "hr@acme.in"), **kw)
+
+
+def test_pro_invite_one_day_old_is_stored(session):
+    cands, stats = select_new_matches(session, [_src_invite("pro", 1)], [spec(id=1)], NOW)
+    assert len(cands) == 1 and stats["new"] == 1
+
+
+def test_pro_invite_three_days_old_is_filtered(session):
+    from jobapp.models import Application, SeenPosting
+    from sqlalchemy import func, select
+
+    cands, stats = select_new_matches(session, [_src_invite("pro", 3)], [spec(id=1)], NOW)
+    assert cands == [] and stats["filtered"] == 1 and stats["new"] == 0
+    assert session.scalar(select(func.count()).select_from(SeenPosting)) == 0
+    assert session.scalar(select(func.count()).select_from(Application)) == 0
+
+
+def test_nvite_three_days_old_is_still_stored(session):
+    cands, _ = select_new_matches(session, [_src_invite("nvite", 3)], [spec(id=1)], NOW)
+    assert len(cands) == 1
+
+
+def test_old_pro_invite_does_not_mark_stored_job(session):
+    app = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    _, stats = select_new_matches(session, [_src_invite("pro", 3, id="N1")], [spec(id=1)], NOW + timedelta(hours=1))
+    assert stats["filtered"] == 1 and "invites_marked" not in stats
+    session.refresh(app)
+    assert app.job.invite_kind is None and [e.kind for e in app.events] == ["matched"]
+
+
+def test_pro_invite_without_date_is_kept(session):
+    cands, _ = select_new_matches(session, [_src_invite("pro", None)], [spec(id=1)], NOW)
+    assert len(cands) == 1
