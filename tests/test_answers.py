@@ -77,9 +77,9 @@ def test_record_answer_fills_seeded_entry(session):
 
 
 def test_record_answer_does_not_fill_seed_for_a_question_with_more_in_it(session):
-    # "lakhs" is not covered by the "expected ctc" alias, so the blank seed stays blank.
-    entry = record_answer(session, Question("Expected CTC (in lakhs)?", "number"), "30")
-    assert entry.label == "Expected CTC (in lakhs)?" and entry.aliases == ["expected ctc in lakhs"]
+    # "variable" is not covered by the "expected ctc" alias, so the blank seed stays blank.
+    entry = record_answer(session, Question("Expected CTC variable component?", "number"), "30")
+    assert entry.label == "Expected CTC variable component?" and entry.aliases == ["expected ctc variable component"]
     assert session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Expected CTC")).answer == ""
 
 
@@ -365,3 +365,22 @@ def test_workday_seed_aliases_match_their_own_labels(session):
     ]:
         hit = bank.match(Question(q), include_blank=True)
         assert hit is not None and hit.label == label, (q, hit and hit.label)
+
+
+def test_unit_words_do_not_block_alias_match():
+    bank = AnswerBank([
+        E("Current CTC", "10", ["current ctc", "current salary", "present ctc", "current annual ctc"], "number", id=1),
+        E("Expected CTC", "20", ["expected ctc", "expected salary"], "number", id=2),
+        E("Total experience", "5", ["total experience", "experience"], "number", id=3),
+    ])
+    for text, want in [
+        ("What is your current CTC in Lacs per annum?", "10"),
+        ("Current CTC (LPA)", "10"),
+        ("Current CTC in INR", "10"),
+        ("Expected CTC (in LPA)", "20"),
+        ("Expected CTC in lakhs", "20"),
+        ("What is your expected salary per annum?", "20"),
+    ]:
+        r = bank.resolve(Question(text, "number"))
+        assert r is not None and r.value == want, text
+    assert bank.resolve(Question("How many years of experience do you have in Python?", "number")) is None
