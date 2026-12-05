@@ -298,3 +298,22 @@ async def test_unsupported_pending_question_fails_instead_of_asking_the_owner():
     cb = FakeChatbot([SQL], pending=(SQL, when))
     r = await run_chatbot(cb, bank(), counting_delay()[0])
     assert r.outcome == "failed" and r.reason == "Could not answer 'When can you start?' (unsupported input)"
+
+
+async def test_saved_answer_for_optionless_pending_choice_is_not_asked_again():
+    # Live 2026-12-05: Naukri's questionnaire listed "current CTC" as a choice without options. The
+    # bank cannot map a saved answer to options it does not have, so the owner was asked for CTC on
+    # every chatbot job even though it was saved. A saved answer means "known" for a question the bot
+    # has not asked yet; when the bot does ask, it sends the options and the answer is mapped then.
+    ctc = Question("What is your current CTC in Lacs per annum?", "choice", ())
+    ctc_e = entry(9, ctc.text, "23", [ctc.text.lower().rstrip("?")], "choice")
+    cb = FakeChatbot([SQL], pending=[SQL, ctc])
+    r = await run_chatbot(cb, bank(ctc_e), counting_delay()[0])
+    assert r.outcome == "needs_answer" and r.questions == (SQL,)
+
+
+async def test_blank_entry_for_optionless_pending_choice_is_still_asked():
+    ctc = Question("What is your current CTC in Lacs per annum?", "choice", ())
+    cb = FakeChatbot([SQL], pending=[SQL, ctc])
+    r = await run_chatbot(cb, bank(), counting_delay()[0])
+    assert r.questions == (SQL, ctc)

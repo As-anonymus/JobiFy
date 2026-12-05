@@ -479,6 +479,15 @@ def confirmation_names_job(url: str, job_id: str) -> bool:
     return False
 
 
+def _known(bank: AnswerBank, p: Question) -> bool:
+    """Whether the bank answers a question the bot has not asked yet. The questionnaire often lists a
+    choice without its options (seen live for CTC); a saved answer then counts as known, and is
+    mapped to the options the bot sends when it actually asks."""
+    if bank.resolve(p) is not None:
+        return True
+    return p.kind in ("choice", "multi") and not p.options and bank.match(p) is not None
+
+
 async def _questions_for_owner(cb: ChatbotPage, bank: AnswerBank, q: Question) -> tuple[Question, ...]:
     """The unknown question first (in the questionnaire's wording when it matches one), then every
     other unanswered question the bank cannot answer either."""
@@ -488,7 +497,7 @@ async def _questions_for_owner(cb: ChatbotPage, bank: AnswerBank, q: Question) -
     seen = {norm(q.text), norm(out[0].text)}
     for p in pending:
         k = norm(p.text)
-        if p is match or not k or k in seen or bank.resolve(p) is not None:
+        if p is match or not k or k in seen or _known(bank, p):
             continue
         seen.add(k)
         out.append(p)
