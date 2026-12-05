@@ -17,6 +17,16 @@ FORM_LINKS = [
     ([], "Interested? Apply.\n--\nJane, Talent Team | jane@corp.in", "direct", None, None),
     ([], "Send details", "direct", None, None),  # request but no email
     ([], "", "direct", None, None),
+    ([], "We will email you the details soon. Regards, jane@corp.in", "direct", None, None),
+    ([], "Click to share your resume in the app. jane@corp.in", "direct", None, None),
+    ([], "Please share details to a@x.com, b@y.com", "mail", None, "a@x.com"),
+    ([], "Kindly share your current CTC, notice period to hr@acme.in", "mail", None, "hr@acme.in"),
+    ([], "Interested candidates can revert with updated CV at jobs@acme.in", "mail", None, "jobs@acme.in"),
+    ([], "Our team will send the details to you at jane@corp.in", "direct", None, None),
+    (["https://forms.gle.evil.example/a"], "hello", "direct", None, None),
+    (["https://docs.google.com.evil.example/forms/x"], "hello", "direct", None, None),
+    (["https://forms.gle@evil.example/"], "hello", "direct", None, None),
+    (["forms.gle/abc"], "hello", "direct", None, None),
 ]
 
 
