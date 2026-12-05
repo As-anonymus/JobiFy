@@ -30,7 +30,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     browser = BrowserManager(settings.data_dir)
     adapters = {"naukri": NaukriAdapter(browser),
-                "workday": WorkdayAdapter(browser, lambda: Session(engine))}
+                "workday": WorkdayAdapter(browser, lambda: Session(engine), settings=settings)}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

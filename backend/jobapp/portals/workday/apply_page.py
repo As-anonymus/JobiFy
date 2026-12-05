@@ -1,0 +1,343 @@
+"""The page side of the Workday apply flow: one snapshot of what is on screen, plus named actions.
+
+`PlaywrightApplyPage` is the only code that touches the browser for `WorkdayAdapter.apply`; the
+flow's decisions live in the adapter (and the step engine in form.py), so tests can drive the flow
+with a fake page. Selectors come from selectors.py (docs/workday-apply-notes.md); the ones marked
+"unobserved" there are best guesses, so an unexpected page shows up as an unrecognised state, never
+as a guess.
+
+The account password is passed to `create_account` / `sign_in` only. It is typed and compared, never
+logged, and never put in an exception message (`FlowError` messages are fixed text).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import re
+from dataclasses import dataclass, fields
+from typing import Protocol
+from urllib.parse import urlparse
+
+from playwright.async_api import Error as PlaywrightError
+
+from jobapp.answers import AnswerBank
+from jobapp.portals.naukri.chatbot import ACTION_TIMEOUT_MS, TYPE_DELAY_MS, Delay
+from jobapp.portals.workday import form
+from jobapp.portals.workday import selectors as S
+from jobapp.portals.workday.form import FillOutcome, StepView
+
+log = logging.getLogger(__name__)
+
+NAV_TIMEOUT_MS = 30_000
+UPLOAD_TIMEOUT_MS = 15_000
+SCREENSHOT_TIMEOUT_MS = 10_000
+CLOSE_TIMEOUT_SECONDS = 10
+
+# Text markers, JavaScript-compatible (used in the page) and case-insensitive.
+# R24: unobserved; best-effort wording of an "already applied" job page.
+ALREADY_APPLIED_RE = r"\byou(?:'|’| ha)ve applied\b|\balready applied\b"
+# R22: unobserved; a "verify your email / account" message after sign-up or sign-in. Not
+# "Verify New Password" (the Create Account form's own label, 02_create_account.html).
+VERIFY_RE = (r"\bverify (?:your )?(?:e-?mail|account)\b|\bverification (?:e-?mail|link)\b"
+             r"|\bcheck your (?:e-?mail|inbox)\b|\bactivate your account\b|\bconfirm your (?:e-?mail|account)\b")
+# R21: unobserved; a tenant application limit. Must not match the success modal's reminder "we limit
+# applications to 5 within a 45-day window" (13_success_candidate_home.html).
+LIMIT_RE = (r"\bmaximum (?:number of )?applications\b|\bapplication limit\b"
+            r"|\b(?:reached|exceeded) (?:the|your) (?:maximum|limit)\b|\btoo many applications\b")
+SUCCESS_RE = r"\bsubmitted\b"  # candidateHomeTaskModal h2 "Application Submitted" (§10)
+
+
+class FlowError(Exception):
+    """A page action that could not be done. The message is fixed text for the owner."""
+
+
+@dataclass(frozen=True)
+class PageState:
+    url: str = ""
+    captcha: bool = False
+    applied_marker: bool = False
+    apply_button: bool = False
+    requisition: str = ""
+    popup: bool = False  # "Start Your Application"
+    autofill_link: bool = False
+    auth: str = ""  # "create_account" | "sign_in" | ""
+    auth_error: str = ""  # error text on the sign-in / create-account form
+    consent_label: str = ""  # Create Account privacy checkbox label
+    consent_intro: str = ""  # the privacy notice above it
+    verify: bool = False  # a "verify your email" message
+    signed_in: bool = False
+    container: str = ""  # the step's applyFlow<Name>Page automation id
+    title: str = ""
+    loading: bool = False
+    next_text: str = ""
+    next_enabled: bool = False
+    upload_done: bool = False
+    field_errors: str = ""  # error text outside the sign-in form
+    page_error: str = ""  # a tenant limit message (R21)
+    success: bool = False
+
+
+class ApplyPage(Protocol):
+    async def goto(self, url: str) -> None: ...
+    async def state(self) -> PageState: ...
+    async def click_apply(self) -> None: ...
+    async def choose_autofill(self) -> None: ...
+    async def show_sign_in(self) -> None: ...
+    async def show_create_account(self) -> None: ...
+    async def tick_consent(self) -> None: ...
+    async def create_account(self, email: str, password: str) -> None: ...
+    async def sign_in(self, email: str, password: str) -> None: ...
+    async def upload_resume(self, path: str) -> None: ...
+    async def read_step(self, company: str) -> StepView: ...
+    async def fill_step(self, step: StepView, bank: AnswerBank, delay: Delay, company: str) -> FillOutcome: ...
+    async def click_next(self) -> None: ...
+    async def click_submit(self) -> None: ...
+    async def screenshot(self) -> bytes | None: ...
+    async def close(self) -> None: ...
+
+
+_STATE_JS = r"""
+(s) => {
+  const shown = (e) => {
+    if (!e || e.closest('[hidden]')) return false;
+    const st = getComputedStyle(e);
+    return st.display !== 'none' && st.visibility !== 'hidden' && e.getClientRects().length > 0;
+  };
+  const all = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const first = (sel, root) => all(sel, root).find(shown) || null;
+  const clean = (t) => (t || '').replace(/\s+/g, ' ').trim();
+  const text = (e) => e ? clean(e.innerText || e.textContent) : '';
+  const re = (src) => new RegExp(src, 'i');
+  // Visible page text without the job description (free text that may say anything).
+  const parts = [];
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode())) {
+    const p = n.parentElement;
+    if (!p || p.closest(s.description) || p.closest('script,style,noscript') || !shown(p)) continue;
+    parts.push(n.nodeValue);
+  }
+  const pageText = clean(parts.join(' '));
+  const out = {url: location.href};
+  out.captcha = !!first(s.captcha);
+  out.applied_marker = !!document.querySelector(s.jobPage) && re(s.appliedRe).test(pageText);
+  out.apply_button = !!first(s.applyButton);
+  out.requisition = text(document.querySelector(s.requisition));
+  const popup = first(s.popup);
+  out.popup = !!popup;
+  out.autofill_link = !!first(s.autofill, popup || document);
+  const auth = first(s.signIn);
+  out.auth = ''; out.auth_error = ''; out.consent_label = ''; out.consent_intro = '';
+  if (auth) {
+    if (first(s.email, auth) && first(s.password, auth)) {
+      out.auth = first(s.verifyPassword, auth) ? 'create_account' : 'sign_in';
+    }
+    out.auth_error = [...new Set(all(s.errors, auth).filter(shown).map(text).filter(Boolean))].join(' ');
+    const box = auth.querySelector(s.consentBox);
+    if (box) {
+      const lab = box.id ? document.querySelector('label[for="' + CSS.escape(box.id) + '"]') : null;
+      out.consent_label = text(lab) || clean(box.getAttribute('aria-label'));
+      out.consent_intro = clean(all(s.richText, auth).filter(e => !e.closest(s.passwordRules))
+                                  .map(e => e.textContent).join(' '));
+    }
+  }
+  out.verify = re(s.verifyRe).test(pageText);
+  out.signed_in = !!document.querySelector(s.signedIn);
+  const containers = all(s.containers).filter(e => !s.notContainers.includes(e.getAttribute('data-automation-id')));
+  const c = containers.find(shown) || containers[0];
+  out.container = c ? c.getAttribute('data-automation-id') : '';
+  out.title = text(document.querySelector(s.title));
+  out.loading = !!document.querySelector(s.loading);
+  const next = first(s.next);
+  out.next_text = text(next);
+  out.next_enabled = !!next && !next.disabled && next.getAttribute('aria-disabled') !== 'true';
+  out.upload_done = !!first(s.uploadDone);
+  const errs = all(s.errors).filter(e => shown(e) && !(auth && auth.contains(e))).map(text).filter(Boolean);
+  const invalid = all(s.invalid).filter(e => shown(e) && !(auth && auth.contains(e))).map(e => {
+    const lab = e.id ? document.querySelector('label[for="' + CSS.escape(e.id) + '"]') : null;
+    return lab ? 'Check the field ' + text(lab).replace(/\*$/, '') : '';
+  }).filter(Boolean);
+  out.field_errors = [...new Set([...errs, ...invalid])].join(' ');
+  const messages = all(s.messages + ', ' + s.errors).filter(shown).map(text);
+  out.page_error = messages.find(t => re(s.limitRe).test(t)) || '';
+  const heading = first(s.successHeading);
+  out.success = !!heading && re(s.successRe).test(text(heading));
+  return out;
+}
+"""
+_STATE_ARGS = {
+    "description": S.JOB_DESCRIPTION, "jobPage": S.JOB_POSTING_PAGE, "captcha": S.CAPTCHA,
+    "appliedRe": ALREADY_APPLIED_RE, "verifyRe": VERIFY_RE, "limitRe": LIMIT_RE, "successRe": SUCCESS_RE,
+    "applyButton": S.APPLY_BUTTON, "requisition": S.REQUISITION_ID, "popup": S.START_POPUP,
+    "autofill": S.AUTOFILL_LINK, "signIn": S.SIGN_IN_CONTENT, "email": S.AUTH_EMAIL, "password": S.AUTH_PASSWORD,
+    "verifyPassword": S.AUTH_VERIFY_PASSWORD, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
+    "passwordRules": S.PASSWORD_RULES, "signedIn": S.SIGNED_IN_MENU, "containers": S.STEP_CONTAINER_ANY,
+    "notContainers": list(S.NOT_STEP_CONTAINERS), "title": S.STEP_TITLE, "loading": S.LOADING_PAGE,
+    "next": S.NEXT_BUTTON, "uploadDone": S.UPLOAD_DONE, "errors": S.ERROR_TEXT, "invalid": S.INVALID_FIELD,
+    "messages": S.MESSAGE_CONTAINERS, "successHeading": S.SUCCESS_MODAL_HEADING,
+}
+_STATE_FIELDS = {f.name for f in fields(PageState)}
+
+
+def _first_line(e: Exception) -> str:
+    return (str(e).splitlines() or [type(e).__name__])[0]
+
+
+class PlaywrightApplyPage:
+    def __init__(self, page) -> None:
+        self._page = page
+        self.finalized = False  # POST .../finalize answered 200 (notes §10)
+        page.on("response", self._on_response)
+
+    def _on_response(self, response) -> None:
+        try:
+            if (response.request.method == "POST" and response.status == 200
+                    and urlparse(response.url).path.endswith(S.FINALIZE_PATH_SUFFIX)):
+                self.finalized = True
+        except Exception:  # a listener must never raise into Playwright
+            pass
+
+    async def goto(self, url: str) -> None:
+        try:
+            await self._page.goto(url, wait_until="domcontentloaded", timeout=NAV_TIMEOUT_MS)
+        except PlaywrightError as e:
+            # The URL (e.g. a verification link's token) is left out of the reason.
+            raise FlowError(f"Could not open the Workday page: {_first_line(e).split(' at ')[0]}") from None
+
+    async def state(self) -> PageState:
+        try:
+            data = await self._page.evaluate(_STATE_JS, _STATE_ARGS)
+        except PlaywrightError:  # mid-navigation: nothing to read yet
+            return PageState(url=self._page.url, success=self.finalized)
+        data = {k: v for k, v in data.items() if k in _STATE_FIELDS}
+        data["success"] = bool(data.get("success")) or self.finalized
+        return PageState(**data)
+
+    async def _click(self, selector: str, what: str, root: str = "") -> None:
+        target = self._page.locator(f"{root} {selector}".strip() if root else selector).filter(visible=True).first
+        try:
+            await target.click(timeout=ACTION_TIMEOUT_MS)
+        except PlaywrightError:
+            raise FlowError(f"Could not click {what}") from None
+
+    async def click_apply(self) -> None:
+        await self._click(S.APPLY_BUTTON, "Apply")
+
+    async def choose_autofill(self) -> None:
+        await self._click(S.AUTOFILL_LINK, "Autofill with Resume")
+
+    async def show_sign_in(self) -> None:
+        await self._click(S.SIGN_IN_LINK, "Sign In")
+
+    async def show_create_account(self) -> None:
+        await self._click(S.CREATE_ACCOUNT_LINK, "Create Account")
+
+    async def tick_consent(self) -> None:
+        box = self._page.locator(f"{S.SIGN_IN_CONTENT} {S.CREATE_ACCOUNT_CHECKBOX}").first
+        try:
+            if not await box.is_checked(timeout=ACTION_TIMEOUT_MS):
+                await box.click(timeout=ACTION_TIMEOUT_MS)
+            ok = await box.evaluate("e => e.checked || e.getAttribute('aria-checked') === 'true'")
+        except PlaywrightError:
+            raise FlowError("Could not tick the Create Account privacy checkbox") from None
+        if not ok:
+            raise FlowError("The Create Account privacy checkbox did not stay ticked")
+
+    async def _type(self, selector: str, value: str, what: str) -> None:
+        """Type into a sign-in form box and check it holds exactly `value`. Errors never carry the value."""
+        box = self._page.locator(f"{S.SIGN_IN_CONTENT} {selector}").filter(visible=True).first
+        try:
+            await box.click(timeout=ACTION_TIMEOUT_MS)
+            await box.fill("", timeout=ACTION_TIMEOUT_MS)
+            await box.press_sequentially(value, delay=random.randint(*TYPE_DELAY_MS),
+                                         timeout=ACTION_TIMEOUT_MS + len(value) * TYPE_DELAY_MS[1])
+            same = await box.evaluate("(e, v) => e.value === v", value)
+        except PlaywrightError:
+            raise FlowError(f"Could not type the {what}") from None
+        if not same:
+            raise FlowError(f"The {what} box did not take what was typed")
+
+    async def create_account(self, email: str, password: str) -> None:
+        # The beecatcher honeypot (§2) is never touched; only the named boxes are typed into.
+        await self._type(S.AUTH_EMAIL, email, "email address")
+        await self._type(S.AUTH_PASSWORD, password, "password")
+        await self._type(S.AUTH_VERIFY_PASSWORD, password, "password confirmation")
+        await self._click(S.CREATE_ACCOUNT_SUBMIT, "Create Account", S.SIGN_IN_CONTENT)
+
+    async def sign_in(self, email: str, password: str) -> None:
+        await self._type(S.AUTH_EMAIL, email, "email address")
+        await self._type(S.AUTH_PASSWORD, password, "password")
+        await self._click(S.SIGN_IN_SUBMIT, "Sign In", S.SIGN_IN_CONTENT)
+
+    async def upload_resume(self, path: str) -> None:
+        try:
+            await self._page.locator(S.RESUME_FILE_INPUT).first.set_input_files(path, timeout=UPLOAD_TIMEOUT_MS)
+        except PlaywrightError:
+            raise FlowError("Could not attach the resume on Autofill with Resume") from None
+
+    async def read_step(self, company: str) -> StepView:
+        return await form.read_step(self._page, company=company)
+
+    async def fill_step(self, step: StepView, bank: AnswerBank, delay: Delay, company: str) -> FillOutcome:
+        return await form.fill_step(self._page, step, bank, delay, company=company)
+
+    async def _next_button(self):
+        button = self._page.locator(S.NEXT_BUTTON).filter(visible=True).first
+        try:
+            return button, (await button.inner_text(timeout=ACTION_TIMEOUT_MS)).strip()
+        except PlaywrightError:
+            raise FlowError("The Continue button is not on the page") from None
+
+    async def click_next(self) -> None:
+        button, text = await self._next_button()
+        if text.lower() == S.SUBMIT_TEXT.lower():  # R20: Submit is clicked by click_submit only
+            raise FlowError("Refusing to click Submit outside the Review step")
+        try:
+            await button.click(timeout=ACTION_TIMEOUT_MS)
+        except PlaywrightError:
+            raise FlowError(f"Could not click {text or 'Continue'}") from None
+
+    async def click_submit(self) -> None:
+        button, text = await self._next_button()
+        on_review = await self._page.locator(S.REVIEW_PAGE).count() > 0
+        if not on_review or text.lower() != S.SUBMIT_TEXT.lower():  # R20, checked again on the page
+            raise FlowError("Refusing to submit: the page is not the Review step")
+        try:
+            await button.click(timeout=ACTION_TIMEOUT_MS)
+        except PlaywrightError:
+            raise FlowError("Could not click Submit") from None
+
+    async def screenshot(self) -> bytes | None:
+        try:
+            return await self._page.screenshot(timeout=SCREENSHOT_TIMEOUT_MS)
+        except PlaywrightError:
+            return None
+
+    async def close(self) -> None:
+        try:
+            self._page.remove_listener("response", self._on_response)
+        except Exception:
+            pass
+        try:
+            await asyncio.wait_for(self._page.close(), timeout=CLOSE_TIMEOUT_SECONDS)
+        except (PlaywrightError, TimeoutError):
+            pass
+
+
+def requisition_of(url: str) -> str:
+    """The id after the last '_' of a Workday job URL's last path segment, lowercased ('' if none)."""
+    last = urlparse(url or "").path.rstrip("/").rsplit("/", 1)[-1]
+    return last.rsplit("_", 1)[1].lower() if "_" in last else ""
+
+
+def same_requisition(expected: set[str], found: str) -> bool:
+    """The page's requisition id is the job's. The URL id carries a posting suffix the page's
+    `requisitionId` does not ('R-111579-1' vs 'R-111579', notes §1)."""
+    f = (found or "").strip().lower()
+    if not f:
+        return False
+    for e in expected:
+        if e == f or re.fullmatch(re.escape(f) + r"-\d+", e) or re.fullmatch(re.escape(e) + r"-\d+", f):
+            return True
+    return False

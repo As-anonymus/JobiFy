@@ -1,4 +1,4 @@
-"""Workday apply-flow selectors, all observed in one recorded apply (Expedia, 2026-12-05).
+"""Workday apply-flow selectors, observed in one recorded apply (Expedia, 2026-12-05) unless marked.
 
 Sources: docs/workday-apply-notes.md (section numbers below) and the scrubbed snapshots in
 tests/fixtures/workday/apply/ (file names below). Anything marked "unobserved" is an assumption.
@@ -101,3 +101,70 @@ MY_EXPERIENCE_PAGE = '[data-automation-id="applyFlowMyExpPage"]'
 EDUCATION_SECTION = '[role="group"][aria-labelledby="Education-section"]'
 ADD_BUTTON = 'button[data-automation-id="add-button"]'  # "Add" when a section is empty (§6)
 QUESTIONS_PAGE = '[data-automation-id="applyFlowPrimaryQuestionsPage"]'
+
+# --- Apply flow around the steps (Task 7) ---
+# Job page (notes §1; 01_job_start_application_popup.html).
+JOB_POSTING_PAGE = '[data-automation-id="jobPostingPage"]'
+JOB_DESCRIPTION = '[data-automation-id="jobPostingDescription"]'  # never scanned for markers (free text)
+REQUISITION_ID = '[data-automation-id="requisitionId"] dd'  # "R-111579"; the URL slug ends "_R-111579-1"
+APPLY_BUTTON = 'a[data-automation-id="adventureButton"]'  # text "Apply", role=button (#41)
+# "Start Your Application" popup (§1, #42) and its mode links.
+START_POPUP = '[data-automation-id="wd-popup-frame"][role="dialog"]'
+AUTOFILL_LINK = 'a[data-automation-id="autofillWithResume"]'
+# Already-applied marker: UNOBSERVED (§11, §13). Best-effort text match on the job page outside the
+# description (R24); the regex lives in the adapter.
+
+# Create Account / Sign In (§2; 02_create_account.html).
+SIGN_IN_CONTENT = '[data-automation-id="signInContent"]'
+AUTH_TITLE = "h3#authViewTitle"  # "Create Account" (observed); "Sign In" is unobserved
+AUTH_EMAIL = 'input[data-automation-id="email"]'
+AUTH_PASSWORD = 'input[data-automation-id="password"]'
+AUTH_VERIFY_PASSWORD = 'input[data-automation-id="verifyPassword"]'  # only on Create Account
+CREATE_ACCOUNT_CHECKBOX = 'input[data-automation-id="createAccountCheckbox"]'
+CREATE_ACCOUNT_CHECKBOX_ID = "createAccountCheckbox"
+# The privacy notice above the consent box (02: richText inside the expandable notice), not the
+# password rules (`passwordRulesList` also holds a richText).
+PASSWORD_RULES = '[data-automation-id="passwordRulesList"]'
+RICH_TEXT = '[data-automation-id="richText"]'
+# Create Account submits by clicking the overlay; the real `createAccountSubmitButton` is
+# tabindex=-2 aria-hidden under it and is never clicked (§2, 02).
+CREATE_ACCOUNT_SUBMIT = '[data-automation-id="click_filter"][aria-label="Create Account"]'
+# Sign In submit: UNOBSERVED. Assumed to follow the same click-filter pattern, else the named button.
+SIGN_IN_SUBMIT = ('[data-automation-id="click_filter"][aria-label="Sign In"], '
+                  'button[data-automation-id="signInSubmitButton"]')
+SIGN_IN_LINK = 'button[data-automation-id="signInLink"]'  # "Already have an account? Sign In" (02)
+CREATE_ACCOUNT_LINK = 'button[data-automation-id="createAccountLink"]'  # UNOBSERVED (sign-in form's way back)
+SIGNED_IN_MENU = '[data-automation-id="utilityButtonAccountTasksMenu"]'  # §2, signed-in header (03-12)
+
+# Autofill with Resume (§3; 03/04_autofill_resume_*.html).
+AUTOFILL_PAGE_ID = "applyFlowAutoFillPage"
+RESUME_UPLOAD = '[data-automation-id="resumeUpload"]'
+RESUME_FILE_INPUT = '[data-automation-id="resumeUpload"] input[data-automation-id="file-upload-input-ref"]'
+UPLOAD_DONE = '[data-automation-id="resumeUpload"] [data-automation-id="file-upload-successful"]'  # (#133)
+
+# Steps: any `applyFlow<Name>Page` under the flow root is a step container (§0 lists the six seen);
+# the root and the loading overlay share the prefix and are excluded.
+STEP_CONTAINER_ANY = '[data-automation-id^="applyFlow"][data-automation-id$="Page"]'
+NOT_STEP_CONTAINERS = ("applyFlowPage", "applyFlowLoadingPage")
+REVIEW_PAGE_ID = "applyFlowReviewPage"
+REVIEW_TITLE = "Review"  # the first h3 on the Review step (§9)
+SUBMIT_TEXT = "Submit"  # pageFooterNextButton's text on Review only (§0, §9)
+
+# Errors: UNOBSERVED (§4 "Inline errors are unobserved", §13). Assumed from Workday's naming next to
+# the observed alerts (`alertHeading` / `inputAlert`, 05): `errorHeading` / `inputError`, plus the
+# common `errorMessage` / `errorBanner`. `[role="alert"]` is NOT an error: Workday uses it for
+# "page is loaded" and "successfully uploaded" (01, 04, 07, 12).
+ERROR_TEXT = ('[data-automation-id="errorMessage"], [data-automation-id="errorBanner"], '
+              '[data-automation-id="errorHeading"], [data-automation-id="inputError"]')
+INVALID_FIELD = '[aria-invalid="true"]'  # UNOBSERVED as true; "false" is on every observed input (02)
+# Where a tenant limit or page-level message may show (dialogs observed: 01 popup, 13 modal).
+MESSAGE_CONTAINERS = '[role="dialog"], [role="alert"], [role="alertdialog"]'
+
+# CAPTCHA: none observed (§11, `noCaptchaWrapper` held only the click filter). Common widget frames.
+CAPTCHA = ('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="captcha"], '
+           'iframe[src*="arkoselabs"], iframe[title*="captcha" i], .g-recaptcha, .h-captcha')
+
+# Success (§10; 13_success_candidate_home.html).
+CANDIDATE_HOME = '[data-automation-id="CandidateHomePage"]'
+SUCCESS_MODAL_HEADING = '[data-automation-id="candidateHomeTaskModal"] h2'  # "Application Submitted"
+FINALIZE_PATH_SUFFIX = "/finalize"  # POST .../jobapplication/<appId>/finalize → 200 (#310)

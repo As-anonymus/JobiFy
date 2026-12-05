@@ -165,7 +165,7 @@ async def test_fetch_details(engine):
     d = await ad.fetch_details(posting)
     assert d.complete and d.description
     assert pages.calls[0][1:] == ("/wday/cxs/db/DBWebSite/job/", "GET")
-    assert not supports_apply(ad)
+    assert supports_apply(ad)  # Task 7: apply exists
 
 
 async def test_later_profile_failure_does_not_discard_earlier_success(engine):

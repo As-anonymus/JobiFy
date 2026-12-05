@@ -1,0 +1,274 @@
+"""Browser tests for WorkdayAdapter.apply: a throwaway headless Chrome over the scrubbed fixtures.
+
+Every request is answered by `context.route` from tests/fixtures/workday/apply; anything else is
+aborted, and Chrome also runs behind the dead proxy 127.0.0.1:9 (with the R27 flags), so nothing
+reaches a live Workday site. The persistent profile in data/browser/workday is not used.
+
+The fixtures have no scripts, so each served page gets a small stand-in for Workday's own:
+- job page (01): the "Start Your Application" popup is taken out and shown again when Apply is clicked;
+- Create Account (02): the click filter posts what the form holds to a test endpoint, then goes on;
+- Autofill with Resume (03): choosing a file posts its bytes to a test endpoint, then shows 04;
+- Continue / Submit move to the next fixture (Submit first posts to .../finalize, like Workday).
+Form steps (05) also get the step engine's widget stand-in from test_form_browser.py.
+"""
+import json
+import logging
+
+import pytest
+from playwright.async_api import async_playwright
+
+from jobapp.answers import AnswerBank
+from jobapp.models import AnswerEntry
+from jobapp.portals.workday import accounts
+from jobapp.portals.workday.adapter import WorkdayAdapter
+from jobapp.portals.workday.form import FieldView, StepView, consent_text
+from helpers import FIXTURES, no_sleep
+from workday.test_form_browser import OPTIONS, PROMPTS, SHIM_JS
+
+pytestmark = pytest.mark.browser
+
+APPLY_DIR = FIXTURES / "workday" / "apply"
+HOST = "https://expedia.wd108.myworkdayjobs.com"
+JOB_URL = f"{HOST}/en-US/search/job/India---Bangalore/Data-Scientist-III---Loyalty-Analytics_R-111579-1"
+COMPANY = "Expedia Group"
+PASSWORD = "Bq4!browser-Pw#7x"
+
+PAGES = {
+    "/flow/autofill": "03_autofill_resume_empty.html",
+    "/flow/autofill-done": "04_autofill_resume_uploaded.html",
+    "/flow/myinfo": "05_my_information.html",
+    "/flow/review": "12_review.html",
+    "/flow/home": "13_success_candidate_home.html",
+}
+
+FLOW_JS = """
+(() => {
+const post = (path, body) => fetch(path, {method: 'POST', body});
+const go = (path) => setTimeout(() => { location.href = path; }, 50);
+const css = document.createElement('style');
+// The fixtures carry no CSS: give the Create Account click filter its real size so it is clickable.
+css.textContent = '[data-automation-id="click_filter"]{display:block;width:240px;height:40px}';
+document.head.appendChild(css);
+const glass = document.querySelector('[data-automation-id="wd-popup-glass"]');
+if (glass) {  // job page: the popup appears only after Apply
+  glass.remove();
+  document.querySelector('[data-automation-id="adventureButton"]').addEventListener('click', (e) => {
+    e.preventDefault();
+    document.body.appendChild(glass);
+  });
+}
+window.__hiddenSubmitClicks = 0;
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-automation-id="createAccountSubmitButton"]')) { window.__hiddenSubmitClicks++; return; }
+  const filter = e.target.closest('[data-automation-id="click_filter"]');
+  if (filter) {
+    const v = (id) => { const el = document.querySelector('[data-automation-id="' + id + '"]'); return el ? el.value : null; };
+    const box = document.querySelector('[data-automation-id="createAccountCheckbox"]');
+    await post('/test/' + filter.getAttribute('aria-label').replace(' ', ''), JSON.stringify({
+      email: v('email'), password: v('password'), verify: v('verifyPassword'), honeypot: v('beecatcher'),
+      consent: box ? box.checked : null, hiddenSubmitClicks: window.__hiddenSubmitClicks}));
+    if (window.__SIGN_IN_ERROR) {
+      const err = document.createElement('div');
+      err.setAttribute('data-automation-id', 'errorMessage');
+      err.textContent = 'Wrong email address or password.';
+      document.querySelector('[data-automation-id="signInContent"]').appendChild(err);
+      return;
+    }
+    go('/flow/autofill');
+    return;
+  }
+  if (e.target.closest('[data-automation-id="signInLink"]')) { go('/flow/signin'); return; }
+  const next = e.target.closest('[data-automation-id="pageFooterNextButton"]');
+  if (next) {
+    const text = next.textContent.trim();
+    if (text === 'Submit') {
+      await post('/wday/cxs/expedia/jobapplication/app-1/finalize', '{}');
+      go('/flow/home');
+    } else if (text === 'Continue') {
+      go(window.__AFTER_AUTOFILL);
+    }
+  }
+});
+document.addEventListener('change', async (e) => {
+  const input = e.target.closest('[data-automation-id="resumeUpload"] input[type="file"]');
+  if (!input) return;
+  await post('/test/upload', input.files[0]);
+  go('/flow/autofill-done');
+});
+})();
+"""
+
+
+def fixture(name: str) -> str:
+    return (APPLY_DIR / name).read_text()
+
+
+def sign_in_page() -> str:
+    """Create Account (02) reshaped into the unobserved Sign In form: no confirmation box, no
+    privacy checkbox, a "Sign In" click filter."""
+    html = fixture("02_create_account.html")
+    start = html.index('<div data-automation-id="formField-verifyPassword">')
+    end = html.index('<div><div><div data-automation-id="noCaptchaWrapper">')
+    html = html[:start] + html[end:]
+    return (html.replace('aria-label="Create Account"', 'aria-label="Sign In"')
+                .replace('>Create Account</h3>', '>Sign In</h3>'))
+
+
+class FakeWorkday:
+    def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False):
+        self.setup = (f"window.__AFTER_AUTOFILL = {json.dumps(after_autofill)};"
+                      f"window.__SIGN_IN_ERROR = {json.dumps(sign_in_error)};"
+                      f"window.__OPTIONS = {json.dumps(OPTIONS)}; window.__PROMPTS = {json.dumps(PROMPTS)};")
+        self.posts: dict[str, list] = {}
+        self.served: list[str] = []
+
+    def page(self, html: str, form_shim: bool = False) -> str:
+        scripts = f"<script>{self.setup}</script><script>{FLOW_JS}</script>"
+        if form_shim:
+            scripts += f"<script>{SHIM_JS}</script>"
+        return html.replace("</body>", scripts + "</body>")
+
+    async def handle(self, route):
+        req = route.request
+        url = req.url.split("?")[0]
+        path = url[len(HOST):] if url.startswith(HOST) else None
+        if req.method == "POST" and path is not None and (path.startswith("/test/") or path.endswith("/finalize")):
+            self.posts.setdefault(path, []).append(req.post_data_buffer)
+            await route.fulfill(status=200, content_type="application/json", body="{}")
+            return
+        if req.method != "GET" or req.resource_type != "document" or path is None:
+            await route.abort()
+            return
+        self.served.append(path)
+        if url == JOB_URL:
+            html = self.page(fixture("01_job_start_application_popup.html"))
+        elif url == JOB_URL + "/apply/autofillWithResume":
+            html = self.page(fixture("02_create_account.html"))
+        elif path == "/flow/signin":
+            html = self.page(sign_in_page())
+        elif path in PAGES:
+            html = self.page(fixture(PAGES[path]), form_shim=path == "/flow/myinfo")
+        else:
+            await route.abort()
+            return
+        await route.fulfill(status=200, content_type="text/html", body=html)
+
+
+@pytest.fixture
+async def context():
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            channel="chrome",
+            headless=True,
+            # Safety net: anything not served by context.route dies here instead of reaching the internet.
+            proxy={"server": "http://127.0.0.1:9"},
+            # Same as jobapp/browser.py (R27): this Mac's MDM kills Chrome when extensions are disabled.
+            ignore_default_args=["--disable-extensions", "--disable-component-extensions-with-background-pages"],
+        )
+        ctx = await browser.new_context()
+        try:
+            yield ctx
+        finally:
+            await ctx.close()
+            await browser.close()
+
+
+class OneContext:
+    """Stands in for BrowserManager: hands out the throwaway context."""
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    async def context(self, portal):
+        assert portal == "workday"
+        return self.ctx
+
+
+@pytest.fixture
+def resume(tmp_path):
+    p = tmp_path / "Resume_Person.pdf"
+    p.write_bytes(b"%PDF-1.7\n" + bytes(range(256)) * 40 + b"\n%%EOF\n")
+    return p
+
+
+@pytest.fixture
+def adapter(context, settings_factory, resume, fake_keyring):
+    async def no_link(host, since):
+        raise AssertionError("no verification email is needed on this tenant")
+
+    settings = settings_factory(resume_path=resume)
+    return WorkdayAdapter(OneContext(context), None, settings=settings, apply_delay=no_sleep,
+                          verification_link=no_link)
+
+
+def job():
+    from types import SimpleNamespace
+    return SimpleNamespace(id=1, portal="naukri", portal_job_id="041226011455", company=COMPANY,
+                           url="https://www.naukri.com/job-listings-x", external_url=JOB_URL,
+                           title="Data Scientist III – Loyalty Analytics")
+
+
+CONSENT_LABEL = "I have read the Expedia Group Global Staffing Privacy Policy."
+
+
+async def consent_entry(context) -> AnswerEntry:
+    """The bank entry for the Create Account consent, keyed by the page's own wording (R17)."""
+    p = await context.new_page()
+    try:
+        await p.set_content(fixture("02_create_account.html"))
+        intro = " ".join((await p.eval_on_selector(
+            '[data-automation-id="signInContent"] [id="z6621"] [data-automation-id="richText"]',
+            "e => e.textContent")).split())
+    finally:
+        await p.close()
+    box = FieldView("createAccountCheckbox", CONSENT_LABEL, "checkbox", (), True, "")
+    text = consent_text(box, StepView("Create Account", (box,), False, intro, COMPANY), COMPANY)
+    return AnswerEntry(id=50, label=text, answer="Yes", aliases=[], kind="choice")
+
+
+async def test_resume_uploaded_byte_for_byte(adapter, context, resume):
+    site = FakeWorkday(after_autofill="/flow/myinfo")
+    await context.route("**/*", site.handle)
+    r = await adapter.apply(job(), AnswerBank([await consent_entry(context)]))
+
+    assert site.posts["/test/upload"] == [resume.read_bytes()]
+    # Account created with the owner's email and the Keychain password; honeypot untouched; the
+    # hidden real submit button never clicked (the click filter is).
+    created = json.loads(site.posts["/test/CreateAccount"][0])
+    assert created["email"] == "owner@example.com"
+    assert created["password"] == created["verify"] == accounts.get_or_create_password("expedia")[0]
+    assert created["honeypot"] == "" and created["consent"] is True and created["hiddenSubmitClicks"] == 0
+    # My Information needs "How did you hear about us?": asked, and Save and Continue never clicked.
+    assert r.outcome == "needs_answer", r.reason
+    assert any("hear about us" in q.text.lower() for q in r.questions)
+    assert r.used_entry_ids == (50,)
+    assert site.served == ["/en-US/search/job/India---Bangalore/Data-Scientist-III---Loyalty-Analytics_R-111579-1",
+                           "/en-US/search/job/India---Bangalore/Data-Scientist-III---Loyalty-Analytics_R-111579-1"
+                           "/apply/autofillWithResume", "/flow/autofill", "/flow/autofill-done", "/flow/myinfo"]
+    assert "/wday/cxs/expedia/jobapplication/app-1/finalize" not in site.posts
+    assert context.pages == []  # the apply page was closed
+
+
+async def test_review_step_submits_and_sees_confirmation(adapter, context):
+    site = FakeWorkday(after_autofill="/flow/review")
+    await context.route("**/*", site.handle)
+    r = await adapter.apply(job(), AnswerBank([await consent_entry(context)]))
+    assert r.outcome == "applied", r.reason
+    assert site.posts["/wday/cxs/expedia/jobapplication/app-1/finalize"] == [b"{}"]
+    assert site.served[-2:] == ["/flow/review", "/flow/home"]
+
+
+async def test_sign_in_failure_reports_without_the_password(adapter, context, caplog):
+    accounts.set_secret("workday_password:expedia", PASSWORD)
+    caplog.set_level(logging.DEBUG)
+    site = FakeWorkday(sign_in_error=True)
+    await context.route("**/*", site.handle)
+    r = await adapter.apply(job(), AnswerBank([]))
+
+    assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}"
+    assert r.screenshot  # the form, password masked
+    assert "/test/CreateAccount" not in site.posts  # R22: never falls back to Create Account
+    signed = json.loads(site.posts["/test/SignIn"][0])
+    assert signed["email"] == "owner@example.com" and signed["password"] == PASSWORD
+    assert PASSWORD not in caplog.text and PASSWORD not in repr(r)
+    assert site.served[-1] == "/flow/signin"
