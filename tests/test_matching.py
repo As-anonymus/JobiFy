@@ -177,3 +177,34 @@ def test_evaluate_hard_rules_applies_block_skip_location_ctc():
     assert evaluate_hard_rules(posting(location_text="Delhi", work_mode="onsite"), spec()) is None
     assert evaluate_hard_rules(posting(salary_text="3-5 Lacs PA"), spec(min_ctc_lpa=10)) is None
     assert evaluate_hard_rules(posting(salary_text="Not disclosed"), spec(min_ctc_lpa=10)) is not None
+
+
+def _loc_match(profile_loc: str, text: str) -> bool:
+    return evaluate(posting(location_text=text, work_mode=None), spec(locations=(profile_loc,)), NOW) is not None
+
+
+def test_bangalore_profile_matches_bengaluru_text():
+    assert _loc_match("bangalore", "Hyderabad, Bengaluru")
+
+
+def test_bengaluru_profile_matches_bangalore_text():
+    assert _loc_match("bengaluru", "Bangalore")
+
+
+def test_city_aliases_gurgaon_delhi_mumbai():
+    assert _loc_match("gurgaon", "Gurugram")
+    assert _loc_match("delhi", "Delhi / NCR")
+    assert _loc_match("Mumbai", "Bombay")
+
+
+def test_city_alias_does_not_match_inside_other_words():
+    assert not _loc_match("pune", "Punediff Tech Park, Chennai")
+    assert not _loc_match("delhi", "Newdelhi Heights")
+    assert not _loc_match("bangalore", "Chennai")
+
+
+def test_hard_rules_use_city_aliases():
+    from jobapp.matching import evaluate_hard_rules
+
+    assert evaluate_hard_rules(posting(location_text="Bengaluru", work_mode=None), spec(locations=("Bangalore",))) is not None
+    assert evaluate_hard_rules(posting(location_text="Chennai", work_mode=None), spec(locations=("Bangalore",))) is None

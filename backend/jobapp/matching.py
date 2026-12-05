@@ -54,6 +54,31 @@ def is_stray_location(loc: str) -> bool:
     return " - " in loc or loc.strip().lower() in COMPANY_TYPE_LABELS
 
 
+# Groups of names Naukri and users use interchangeably for the same city.
+CITY_ALIAS_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"bangalore", "bengaluru", "bengalore"}),
+    frozenset({"gurgaon", "gurugram"}),
+    frozenset({"mumbai", "bombay"}),
+    frozenset({"delhi", "new delhi", "delhi / ncr", "ncr"}),
+    frozenset({"chennai", "madras"}),
+    frozenset({"kolkata", "calcutta"}),
+    frozenset({"hyderabad", "secunderabad"}),
+    frozenset({"noida", "greater noida"}),
+    frozenset({"thiruvananthapuram", "trivandrum"}),
+    frozenset({"kochi", "cochin"}),
+    frozenset({"mysore", "mysuru"}),
+    frozenset({"vadodara", "baroda"}),
+)
+
+
+def _city_names(loc: str) -> frozenset[str]:
+    loc = loc.strip().lower()
+    for group in CITY_ALIAS_GROUPS:
+        if loc in group:
+            return group
+    return frozenset({loc})
+
+
 def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     locations = tuple(loc for loc in locations if not is_stray_location(loc))
     if not locations:
@@ -64,7 +89,7 @@ def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     text = posting.location_text.lower()
     if not text.strip():
         return True
-    return any(loc != "remote" and loc in text for loc in lowered)
+    return any(loc != "remote" and any(_has_word(text, name) for name in _city_names(loc)) for loc in lowered)
 
 
 def _experience_ok(posting: JobPosting, profile: ProfileSpec) -> bool:
