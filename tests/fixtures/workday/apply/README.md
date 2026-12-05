@@ -25,12 +25,16 @@ Observations and selectors are in `docs/workday-apply-notes.md`. The `#NN` numbe
 | `11_voluntary_disclosures.html` | #279 | Voluntary Disclosures, unanswered: `gender` dropdown and required `acceptTermsAndAgreements` checkbox |
 | `12_review.html` | #306 | Review step: all values replaced, Submit button |
 | `13_success_candidate_home.html` | #385 | Candidate Home after Submit: `candidateHomeTaskModal` "Application Submitted", applications table row |
+| `14_sign_in_chooser.html` | Haleon #105 | **Second tenant** (Haleon, `gsknch.wd3.myworkdayjobs.com`): after Apply → Autofill with Resume, a sign-in chooser in `signInContent`: `AppleSignInButton`, `GoogleSignInButton`, `LinkedInSignInButton`, "OR", `SignInWithEmailButton`. Not seen on Expedia. |
+| `15_sign_in_email.html` | Haleon #106 | The email Sign In form after "Sign in with email": `email`, `password`, the `click_filter[aria-label="Submit"]` overlay over the hidden `signInSubmitButton` (tabindex -2, aria-hidden), `createAccountLink`, `forgotPasswordLink`, `beecatcher` |
 
 ### Processing applied to every snapshot
 
 - Removed: `<script>`, `<style>`, `<noscript>`, `<link>`, `<meta>`, comments, `style=""` attributes, and the hashed `css-*` class tokens.
 - Collapsed: SVG bodies to `<svg></svg>`. Inline `data:` image URIs became `data:,`. The third-party tracking images inside `pixelTracking` were dropped.
 - Kept intact: every `data-automation-id`, `data-fkit-id`, `id`, `name`, `for`, `aria-*`, `role`, `value` structure, plus Workday reference ids. The reference ids are 32-hex option ids such as the Country, Phone Device Type and answer ids, which are tenant metadata.
+
+Fixtures 14 and 15 come from a second, passive recording (2026-12-05) of the owner creating a Haleon account by email. Haleon's Create Account form (#107–#126) matched `02_create_account.html` except that it had **no privacy checkbox**. Haleon needed no email verification: the next page was `applyFlowAutoFillPage` (#130). Both snapshots were taken signed out, before anything was typed. They were scrubbed the same way as below, and the honeypot's per-render uuid became `<uuid>`. A leak grep for the owner's name, email, phone and city found nothing.
 
 ## JSON responses (recorder wrapper `{url, method, status, request_post_data, body}`)
 

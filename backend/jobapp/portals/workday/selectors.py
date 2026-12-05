@@ -114,9 +114,16 @@ AUTOFILL_LINK = 'a[data-automation-id="autofillWithResume"]'
 # Already-applied marker: UNOBSERVED (§11, §13). Best-effort text match inside JOB_HEADER's parent only,
 # and only when no enabled Apply button shows (R24); the regex lives in apply_page.py.
 
-# Create Account / Sign In (§2; 02_create_account.html).
+# Create Account / Sign In (§2; 02_create_account.html, Expedia). Haleon (gsknch, recorded 2026-12-05):
+# 14_sign_in_chooser.html (#105) and 15_sign_in_email.html (#106); its Create Account (#107-#126) matched
+# 02 except that it had no privacy checkbox.
 SIGN_IN_CONTENT = '[data-automation-id="signInContent"]'
-AUTH_TITLE = "h3#authViewTitle"  # "Create Account" (observed); "Sign In" is unobserved
+AUTH_TITLE = "#authViewTitle"  # h3 "Create Account" (02) / h3 "Sign In" (15); h2 "Sign In" on the chooser (14)
+# Sign-in chooser (14): Apple / Google / LinkedIn buttons, "OR", then "Sign in with email". Only the
+# email button is ever clicked; the social / SSO buttons below are listed so tests can prove that.
+EMAIL_SIGN_IN = 'button[data-automation-id="SignInWithEmailButton"]'
+SOCIAL_SIGN_IN = ('[data-automation-id="AppleSignInButton"], [data-automation-id="GoogleSignInButton"], '
+                  '[data-automation-id="LinkedInSignInButton"]')  # NEVER clicked
 AUTH_EMAIL = 'input[data-automation-id="email"]'
 AUTH_PASSWORD = 'input[data-automation-id="password"]'
 AUTH_VERIFY_PASSWORD = 'input[data-automation-id="verifyPassword"]'  # only on Create Account
@@ -129,11 +136,12 @@ RICH_TEXT = '[data-automation-id="richText"]'
 # Create Account submits by clicking the overlay; the real `createAccountSubmitButton` is
 # tabindex=-2 aria-hidden under it and is never clicked (§2, 02).
 CREATE_ACCOUNT_SUBMIT = '[data-automation-id="click_filter"][aria-label="Create Account"]'
-# Sign In submit: UNOBSERVED. Assumed to follow the same click-filter pattern, else the named button.
-SIGN_IN_SUBMIT = ('[data-automation-id="click_filter"][aria-label="Sign In"], '
-                  'button[data-automation-id="signInSubmitButton"]')
-SIGN_IN_LINK = 'button[data-automation-id="signInLink"]'  # "Already have an account? Sign In" (02)
-CREATE_ACCOUNT_LINK = 'button[data-automation-id="createAccountLink"]'  # UNOBSERVED (sign-in form's way back)
+# Sign In submit (15): the same pattern as Create Account. The overlay
+# `click_filter[aria-label="Submit"]` inside `noCaptchaWrapper` is clicked; the real
+# `signInSubmitButton` ("Sign In") is tabindex=-2 aria-hidden under it and is never clicked.
+SIGN_IN_SUBMIT = '[data-automation-id="noCaptchaWrapper"] [data-automation-id="click_filter"]'
+SIGN_IN_LINK = 'button[data-automation-id="signInLink"]'  # "Already have an account? Sign In" (02, Haleon #107)
+CREATE_ACCOUNT_LINK = 'button[data-automation-id="createAccountLink"]'  # "Don't have an account yet?" (15)
 SIGNED_IN_MENU = '[data-automation-id="utilityButtonAccountTasksMenu"]'  # §2, signed-in header (03-12)
 
 # Autofill with Resume (§3; 03/04_autofill_resume_*.html).

@@ -81,7 +81,8 @@ class FakeSite:
                  steps=STEPS, sign_in_ok=True, after_create="flow", after_apply="popup", stuck_at=None,
                  field_error="", no_confirmation=False, read_error_at=None, unsupported_at=None,
                  next_text=None, loaded=True, applied_button=False, verify_on_form=False, create_error="",
-                 upload_name="", landing_error="", job_urls=(JOB_URL,)):
+                 upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False):
+        self.chooser = chooser
         self.auth, self.requisition, self.captcha, self.applied = auth, requisition, captcha, applied
         self.steps, self.sign_in_ok, self.after_create, self.after_apply = list(steps), sign_in_ok, after_create, after_apply
         self.stuck_at, self.field_error, self.no_confirmation = stuck_at, field_error, no_confirmation
@@ -122,6 +123,8 @@ class FakeSite:
                              verify=self.verify_on_form,
                              consent_label=CONSENT_LABEL if auth == "create_account" else "",
                              consent_intro=CONSENT_INTRO if auth == "create_account" else "")
+        if s == "chooser":  # Haleon: social buttons + "Sign in with email", no form yet
+            return PageState(url=JOB_URL + "/apply/autofillWithResume", auth="chooser")
         if s == "verify":
             return PageState(url=JOB_URL + "/apply", verify=True)
         if s == "verified":
@@ -153,7 +156,11 @@ class FakeSite:
 
     async def choose_autofill(self):
         self.actions.append(("autofill",))
-        self.screen = "flow" if self.signed_in else self.auth
+        self.screen = "flow" if self.signed_in else "chooser" if self.chooser else self.auth
+
+    async def choose_email_sign_in(self):
+        self.actions.append(("choose_email",))
+        self.screen = "sign_in"  # Haleon's email form is the Sign In form (15_sign_in_email.html)
 
     async def show_sign_in(self):
         self.actions.append(("show_sign_in",))
@@ -703,3 +710,31 @@ async def test_url_without_requisition_skips_the_check(make):
     handoff = job(portal="naukri", portal_job_id="041226011455", url="https://www.naukri.com/x", external_url=bare)
     r = await make(site).apply(handoff, full_bank())
     assert r.outcome == "applied"
+
+
+# --- Round 2: the sign-in chooser (Haleon) ---
+
+async def test_chooser_with_password_signs_in_by_email(make):
+    store_password()
+    site = FakeSite(chooser=True)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason
+    assert names(site)[:5] == ["goto", "apply", "autofill", "choose_email", "sign_in"]
+    assert "create" not in names(site) and "show_sign_in" not in names(site)
+    assert site.typed_passwords == [PASSWORD]
+
+
+async def test_chooser_without_password_creates_account_by_email(make):
+    site = FakeSite(chooser=True)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason
+    assert names(site)[:6] == ["goto", "apply", "autofill", "choose_email", "show_create_account", "tick_consent"]
+    assert ("create", "owner@example.com") in site.actions and "sign_in" not in names(site)
+
+
+async def test_chooser_sign_in_error_never_creates(make):
+    store_password()
+    site = FakeSite(chooser=True, sign_in_ok=False)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}"
+    assert "create" not in names(site) and "show_create_account" not in names(site)

@@ -8,7 +8,9 @@ The fixtures have no scripts, so each served page gets a small stand-in for Work
 - job page (01): the "Start Your Application" popup is taken out and shown again when Apply is clicked;
 - Create Account (02): the click filter posts what the form holds to a test endpoint, then goes on;
 - Autofill with Resume (03): choosing a file posts its bytes to a test endpoint, then shows 04;
-- Continue / Submit move to the next fixture (Submit first posts to .../finalize, like Workday).
+- Continue / Submit move to the next fixture (Submit first posts to .../finalize, like Workday);
+- the sign-in chooser (14, Haleon): "Sign in with email" opens the email form (15); a social button
+  only reports that it was clicked (it must never be).
 Form steps (05) also get the step engine's widget stand-in from test_form_browser.py.
 """
 import json
@@ -60,7 +62,14 @@ if (glass) {  // job page: the popup appears only after Apply
 }
 window.__hiddenSubmitClicks = 0;
 document.addEventListener('click', async (e) => {
-  if (e.target.closest('[data-automation-id="createAccountSubmitButton"]')) { window.__hiddenSubmitClicks++; return; }
+  if (e.target.closest('[data-automation-id="createAccountSubmitButton"], [data-automation-id="signInSubmitButton"]')) {
+    window.__hiddenSubmitClicks++; return;
+  }
+  const social = e.target.closest('[data-automation-id="AppleSignInButton"], [data-automation-id="GoogleSignInButton"], '
+                                  + '[data-automation-id="LinkedInSignInButton"]');
+  if (social) { await post('/test/social', social.getAttribute('data-automation-id')); return; }
+  if (e.target.closest('[data-automation-id="SignInWithEmailButton"]')) { go('/flow/signin'); return; }
+  if (e.target.closest('[data-automation-id="createAccountLink"]')) { go('/flow/create'); return; }
   const filter = e.target.closest('[data-automation-id="click_filter"]');
   if (filter) {
     const v = (id) => { const el = document.querySelector('[data-automation-id="' + id + '"]'); return el ? el.value : null; };
@@ -104,20 +113,9 @@ def fixture(name: str) -> str:
     return (APPLY_DIR / name).read_text()
 
 
-def sign_in_page() -> str:
-    """Create Account (02) reshaped into the unobserved Sign In form: no confirmation box, no
-    privacy checkbox, a "Sign In" click filter."""
-    html = fixture("02_create_account.html")
-    start = html.index('<div data-automation-id="formField-verifyPassword">')
-    end = html.index('<div><div><div data-automation-id="noCaptchaWrapper">')
-    html = html[:start] + html[end:]
-    return (html.replace('aria-label="Create Account"', 'aria-label="Sign In"')
-                .replace('>Create Account</h3>', '>Sign In</h3>'))
-
-
 class FakeWorkday:
-    def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False, job_html=None):
-        self.job_html = job_html
+    def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False, job_html=None, chooser=False):
+        self.job_html, self.chooser = job_html, chooser
         self.setup = (f"window.__AFTER_AUTOFILL = {json.dumps(after_autofill)};"
                       f"window.__SIGN_IN_ERROR = {json.dumps(sign_in_error)};"
                       f"window.__OPTIONS = {json.dumps(OPTIONS)}; window.__PROMPTS = {json.dumps(PROMPTS)};")
@@ -145,9 +143,11 @@ class FakeWorkday:
         if url == JOB_URL:
             html = self.page(self.job_html or fixture("01_job_start_application_popup.html"))
         elif url == JOB_URL + "/apply/autofillWithResume":
-            html = self.page(fixture("02_create_account.html"))
+            html = self.page(fixture("14_sign_in_chooser.html" if self.chooser else "02_create_account.html"))
         elif path == "/flow/signin":
-            html = self.page(sign_in_page())
+            html = self.page(fixture("15_sign_in_email.html"))
+        elif path == "/flow/create":
+            html = self.page(fixture("02_create_account.html"))
         elif path in PAGES:
             html = self.page(fixture(PAGES[path]), form_shim=path == "/flow/myinfo")
         else:
@@ -270,7 +270,7 @@ async def test_sign_in_failure_reports_without_the_password(adapter, context, ca
     assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}"
     assert r.screenshot  # the form, password masked
     assert "/test/CreateAccount" not in site.posts  # R22: never falls back to Create Account
-    signed = json.loads(site.posts["/test/SignIn"][0])
+    signed = json.loads(site.posts["/test/Submit"][0])  # 15's click filter is labelled "Submit"
     assert signed["email"] == "owner@example.com" and signed["password"] == PASSWORD
     assert PASSWORD not in caplog.text and PASSWORD not in repr(r)
     assert site.served[-1] == "/flow/signin"
@@ -319,3 +319,35 @@ async def test_applied_marker_only_in_header_without_apply_button(context):
     applied = html[:start] + "<span>You've applied for this job</span>" + html[end:]
     st = await state_of(context, applied)
     assert st.applied_marker and not st.apply_button
+
+
+async def test_chooser_email_sign_in_never_clicks_social(adapter, context):
+    accounts.set_secret("workday_password:expedia", PASSWORD)
+    site = FakeWorkday(after_autofill="/flow/review", chooser=True)
+    await context.route("**/*", site.handle)
+    r = await adapter.apply(job(), AnswerBank([]))
+    assert r.outcome == "applied", r.reason
+    assert "/test/social" not in site.posts  # Apple / Google / LinkedIn never clicked
+    signed = json.loads(site.posts["/test/Submit"][0])
+    assert signed == {"email": "owner@example.com", "password": PASSWORD, "verify": None, "honeypot": "",
+                      "consent": None, "hiddenSubmitClicks": 0}
+    assert "/test/CreateAccount" not in site.posts
+    assert site.served[1:4] == [JOB_URL[len(HOST):] + "/apply/autofillWithResume", "/flow/signin", "/flow/autofill"]
+
+
+async def test_chooser_without_password_creates_account_by_email(adapter, context):
+    site = FakeWorkday(after_autofill="/flow/review", chooser=True)
+    await context.route("**/*", site.handle)
+    r = await adapter.apply(job(), AnswerBank([await consent_entry(context)]))
+    assert r.outcome == "applied", r.reason
+    assert "/test/social" not in site.posts and "/test/Submit" not in site.posts
+    created = json.loads(site.posts["/test/CreateAccount"][0])
+    assert created["password"] == created["verify"] == accounts.get_or_create_password("expedia")[0]
+    assert "/flow/signin" in site.served and "/flow/create" in site.served
+
+
+async def test_chooser_state_and_social_buttons(context):
+    st = await state_of(context, fixture("14_sign_in_chooser.html"))
+    assert st.auth == "chooser" and not st.verify and not st.container
+    st = await state_of(context, fixture("15_sign_in_email.html"))
+    assert st.auth == "sign_in" and not st.auth_error

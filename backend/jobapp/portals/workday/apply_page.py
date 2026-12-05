@@ -64,7 +64,7 @@ class PageState:
     requisition: str = ""
     popup: bool = False  # "Start Your Application"
     autofill_link: bool = False
-    auth: str = ""  # "create_account" | "sign_in" | ""
+    auth: str = ""  # "create_account" | "sign_in" | "chooser" (social buttons + "Sign in with email") | ""
     auth_error: str = ""  # error text on the sign-in / create-account form
     consent_label: str = ""  # Create Account privacy checkbox label
     consent_intro: str = ""  # the privacy notice above it
@@ -87,6 +87,7 @@ class ApplyPage(Protocol):
     async def state(self) -> PageState: ...
     async def click_apply(self) -> None: ...
     async def choose_autofill(self) -> None: ...
+    async def choose_email_sign_in(self) -> None: ...
     async def show_sign_in(self) -> None: ...
     async def show_create_account(self) -> None: ...
     async def tick_consent(self) -> None: ...
@@ -150,6 +151,8 @@ _STATE_JS = r"""
   if (auth) {
     if (first(s.email, auth) && first(s.password, auth)) {
       out.auth = first(s.verifyPassword, auth) ? 'create_account' : 'sign_in';
+    } else if (first(s.emailChoice, auth)) {
+      out.auth = 'chooser';
     }
     out.auth_error = [...new Set(all(s.errors, auth).filter(shown).map(text).filter(Boolean))].join(' ');
     const box = auth.querySelector(s.consentBox);
@@ -190,7 +193,7 @@ _STATE_ARGS = {
     "appliedRe": ALREADY_APPLIED_RE, "verifyRe": VERIFY_RE, "limitRe": LIMIT_RE, "successRe": SUCCESS_RE,
     "applyButton": S.APPLY_BUTTON, "requisition": S.REQUISITION_ID, "popup": S.START_POPUP,
     "autofill": S.AUTOFILL_LINK, "signIn": S.SIGN_IN_CONTENT, "email": S.AUTH_EMAIL, "password": S.AUTH_PASSWORD,
-    "verifyPassword": S.AUTH_VERIFY_PASSWORD, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
+    "verifyPassword": S.AUTH_VERIFY_PASSWORD, "emailChoice": S.EMAIL_SIGN_IN, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
     "passwordRules": S.PASSWORD_RULES, "signedIn": S.SIGNED_IN_MENU, "containers": S.STEP_CONTAINER_ANY,
     "notContainers": list(S.NOT_STEP_CONTAINERS), "title": S.STEP_TITLE, "loading": S.LOADING_PAGE,
     "next": S.NEXT_BUTTON, "uploadDone": S.UPLOAD_DONE, "errors": S.ERROR_TEXT, "invalid": S.INVALID_FIELD,
@@ -245,6 +248,10 @@ class PlaywrightApplyPage:
 
     async def choose_autofill(self) -> None:
         await self._click(S.AUTOFILL_LINK, "Autofill with Resume")
+
+    async def choose_email_sign_in(self) -> None:
+        # The chooser's only button this app clicks; never Apple / Google / LinkedIn (S.SOCIAL_SIGN_IN).
+        await self._click(S.EMAIL_SIGN_IN, "Sign in with email", S.SIGN_IN_CONTENT)
 
     async def show_sign_in(self) -> None:
         await self._click(S.SIGN_IN_LINK, "Sign In")

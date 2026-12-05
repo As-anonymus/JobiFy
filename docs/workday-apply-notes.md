@@ -62,6 +62,13 @@ Container: `[data-automation-id="signInContent"]`, `h3#authViewTitle` = `Create 
 - The **Sign In form** (existing account) is unobserved. Expect the same `email` / `password` automation ids, but verify.
 - Signed-in header: `[data-automation-id="utilityButtonAccountTasksMenu"] button` shows the account email. `utilityButtonSignIn` (signed out) disappears. This is a usable "signed in" marker.
 
+### 2a. Second tenant: Haleon sign-in chooser (observed 2026-12-05, `gsknch.wd3.myworkdayjobs.com`)
+
+- After Apply → Autofill with Resume, Haleon shows a **chooser** inside `signInContent` (`h2#authViewTitle` "Sign In"). It has `AppleSignInButton`, `GoogleSignInButton` and `LinkedInSignInButton`, then "OR" and `button[data-automation-id="SignInWithEmailButton"]` (fixture `14_sign_in_chooser.html`). The app clicks only the email button.
+- The **email Sign In form** (`15_sign_in_email.html`) is `signInFormo` with `email`, `password` (`autocomplete=current-password`) and no `verifyPassword`. Its submit is the `click_filter[aria-label="Submit"]` overlay inside `noCaptchaWrapper`. The real `signInSubmitButton` is `tabindex=-2 aria-hidden` underneath, the same pattern as Create Account. "Don't have an account yet?" is `button[data-automation-id="createAccountLink"]`.
+- Haleon's Create Account matched §2 except that it had **no privacy checkbox**. No email verification was needed: the next page was `applyFlowAutoFillPage`.
+- The sign-in error and the verify-email page are still unobserved.
+
 ## 3. Autofill with Resume (step 1 of 6 once signed in)
 
 Container `applyFlowAutoFillPage` (#129):
@@ -245,7 +252,7 @@ Paths are under `https://<host>`. `<appId>` is the job-application id. `cxs` = `
 
 ## 13. Not observed (Task 6/7 must not assume these)
 
-- Sign-in with an existing account, wrong-password message, forgot-password flow.
+- Wrong-password message, forgot-password flow. The email Sign In form itself was seen on Haleon (§2a).
 - Email verification (not required on Expedia; other tenants unknown).
 - Apply Manually, Use My Last Application.
 - Inline validation errors, and whether "Alerts" block Save and Continue.

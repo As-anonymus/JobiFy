@@ -464,13 +464,11 @@ class _ApplyRun:
             now = self.ad._now()
             return await self._verify(now, verified, fallback=now - VERIFY_LOOKBACK)
         if accounts.has_password(tenant):
+            st = await self._open_form(st, "sign_in")
+            if st.container:
+                return st
             if st.auth != "sign_in":
-                await self.page.show_sign_in()
-                st = await self._until(lambda s: s.auth == "sign_in" or s.container, STATE_TIMEOUT_S)
-                if st.container:
-                    return st
-                if st.auth != "sign_in":
-                    return self._fail(f"Workday Sign In form not found for {self.company}")
+                return self._fail(f"Workday Sign In form not found for {self.company}")
             self._password = accounts.get_or_create_password(tenant)[0]
             log.info("Workday apply for %s: signing in", self.company)
             before = await self.page.state()
@@ -488,11 +486,11 @@ class _ApplyRun:
             # R22: an error, or no way forward: never fall back to Create Account.
             return self._fail(f"Workday sign-in failed for {self.company}")
 
+        st = await self._open_form(st, "create_account")
+        if st.container:
+            return st
         if st.auth != "create_account":
-            await self.page.show_create_account()
-            st = await self._until(lambda s: s.auth == "create_account", STATE_TIMEOUT_S)
-            if st.auth != "create_account":
-                return self._fail(f"Workday Create Account form not found for {self.company}")
+            return self._fail(f"Workday Create Account form not found for {self.company}")
         # The privacy consent is asked (R17) before any password exists.
         if st.consent_label:
             box = FieldView(S.CREATE_ACCOUNT_CHECKBOX_ID, st.consent_label, "checkbox", (), True, "")
@@ -525,6 +523,22 @@ class _ApplyRun:
                                   "\u2014 save its password via the app")
             return self._fail(f"Workday account creation failed for {self.company}: {st.auth_error}")
         return self._fail(st.page_error or f"Workday account creation did not finish for {self.company}")
+
+    async def _open_form(self, st: PageState, want: str) -> PageState:
+        """Get to the email Sign In or Create Account form. A sign-in chooser (Haleon: Apple / Google /
+        LinkedIn, then "Sign in with email") is passed by choosing email, never a social account."""
+        for _ in range(3):
+            if st.auth == want or st.container:
+                return st
+            if st.auth == "chooser":
+                await self.page.choose_email_sign_in()
+            elif want == "sign_in":
+                await self.page.show_sign_in()
+            else:
+                await self.page.show_create_account()
+            prev = st.auth
+            st = await self._until(lambda s: s.container or (s.auth and s.auth != prev), STATE_TIMEOUT_S)
+        return st
 
     async def _after_auth_click(self, before: PageState) -> PageState:
         """What Sign In / Create Account led to. A verify message counts only once the sign-in form
