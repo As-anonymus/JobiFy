@@ -52,7 +52,7 @@ async def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     out = args.out or data_dir() / "probe" / f"invites-{datetime.now():%Y%m%d-%H%M%S}"
     out.mkdir(parents=True, exist_ok=True)
-    browser = BrowserManager(data_dir(), headless=False)
+    browser = BrowserManager(data_dir(), headless=False, fit_window=True)
     try:
         try:
             ctx = await browser.context("naukri")

@@ -58,27 +58,23 @@ NOW_ = datetime(2026, 12, 5, 6, 0, tzinfo=timezone.utc)
 
 
 def inbox_fixture() -> dict:
-    # The fixture scrubs ids to placeholders and addresses to the literal "<email>" (which strip_html would
-    # drop as a tag): give each item a distinct job/mail id and a real-looking address, as live data has.
+    # The fixture scrubs addresses to the literal "<email>" (which strip_html would drop as a tag): give
+    # it a real-looking address, as live data has. Ids and dates are the fixture's own.
     raw = (FIXTURES / "naukri" / "invites" / "inbox_list.json").read_text().replace("<email>", "hr@example.com")
-    body = json.loads(raw)["body"]
-    for n, item in enumerate(body["successResponse"]["inbox"]):
-        item["jobDetails"]["applyUrlData"]["jobId"] = f"03122602500{n}"
-        item["mailId"] = f"{n:032x}"
-    return body
+    return json.loads(raw)["body"]
 
 
 def test_parse_invites_fixture_fields():
     # The fixture has 5 items, 2 of them applied ([0] and [3], the "Kindly share cvs" one): 3 postings.
     posts = parse_invites(inbox_fixture(), NOW_)
-    assert [p.portal_job_id for p in posts] == ["031226025001", "031226025002", "031226025004"]
+    assert [p.portal_job_id for p in posts] == ["301126801744", "181126835597", "121126834239"]
     pro, form, profile = posts
     assert all(p.portal == "naukri" and p.url == "https://www.naukri.com/mnjuser/inbox" for p in posts)
     assert pro.title == "Junior Data Governance"
     assert pro.company == "Undisclosed company"  # no companyDetails / clientName
     assert pro.salary_text == "Not disclosed"  # hidesalary
     assert pro.invite.source == "pro" and pro.invite.kind == "mail" and pro.invite.reply_to == "hr@example.com"  # R6
-    assert pro.invite.mail_id == "00000000000000000000000000000001" and pro.invite.message == pro.description
+    assert pro.invite.mail_id == "02" * 24 and pro.invite.message == pro.description
     assert (pro.exp_min, pro.exp_max) == (1, 4)
     assert pro.skills[:2] == ("Data Governance", "collibra")
     assert form.company == "Indium Software" and form.salary_text == "Not disclosed"
@@ -94,7 +90,7 @@ def test_parse_invites_fixture_fields():
 def test_parse_invites_kindly_share_cvs_is_mail():
     body = inbox_fixture()
     body["successResponse"]["inbox"][3]["isApplied"] = False  # the "Kindly share cvs to <email>" invite
-    cv = next(p for p in parse_invites(body, NOW_) if p.portal_job_id == "031226025003")
+    cv = next(p for p in parse_invites(body, NOW_) if p.portal_job_id == "171126818929")
     assert cv.invite.kind == "mail" and cv.invite.reply_to == "hr@example.com" and cv.invite.source == "nvite"
     assert cv.company == "Undisclosed company" and cv.salary_text == "16.0 lacs - 27.5 lacs"
 
@@ -102,7 +98,6 @@ def test_parse_invites_kindly_share_cvs_is_mail():
 def test_parse_invites_dates_and_robustness():
     body = inbox_fixture()
     items = body["successResponse"]["inbox"]
-    items[1]["dateTime"] = "2026-12-05T09:00:04+0530"
     items[2]["dateTime"] = "garbage"
     bad = [{"messageType": "recruiterMail", "jobDetails": {"jobTitle": 5}}, "not a dict",
            {**items[2], "messageType": "other"}]
@@ -110,8 +105,8 @@ def test_parse_invites_dates_and_robustness():
     posts = parse_invites(body, NOW_)
     assert len(posts) == 3
     by = {p.portal_job_id: p for p in posts}
-    assert by["031226025001"].posted_at == datetime(2026, 12, 5, 3, 30, 4, tzinfo=timezone.utc)
-    assert by["031226025002"].posted_at is None
+    assert by["301126801744"].posted_at == datetime(2026, 12, 1, 3, 30, 4, tzinfo=timezone.utc)
+    assert by["181126835597"].posted_at is None
     assert parse_invites({}, NOW_) == [] and parse_invites({"successResponse": {"inbox": None}}, NOW_) == []
 
 
@@ -125,7 +120,7 @@ def test_parse_invites_salary_fallback_and_links():
     del items[1]["jobDetails"]["jobCtc"]
     items[1]["jobDetails"]["miscJobDetails"]["hidesalary"] = False
     posts = {p.portal_job_id: p for p in parse_invites(body, NOW_)}
-    redington, malaysia = posts["031226025004"], posts["031226025001"]
+    redington, malaysia = posts["121126834239"], posts["301126801744"]
     assert redington.salary_text == "15-30 Lacs PA" and redington.company == "Client Co"
     assert redington.invite.kind == "form" and redington.invite.form_url == "https://forms.gle/Z1"
     assert malaysia.salary_text == "Not disclosed"  # no jobCtc

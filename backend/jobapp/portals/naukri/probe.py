@@ -34,7 +34,7 @@ def find_clusters(node, path: str = "") -> list[str]:
 async def main(keyword: str, location: str) -> None:
     use_system_trust()
     spec = ProfileSpec(id=None, name="probe", keywords=(keyword,), locations=(location,))
-    browser = BrowserManager(data_dir(), headless=False)
+    browser = BrowserManager(data_dir(), headless=False, fit_window=True)
     try:
         adapter = NaukriAdapter(browser, max_pages=1)
         page = await (await browser.context("naukri")).new_page()

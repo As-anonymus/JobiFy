@@ -1,3 +1,4 @@
+import pytest
 import asyncio
 
 import jobapp.browser as browser_mod
@@ -128,16 +129,25 @@ async def test_drop_gives_up_on_hung_close(monkeypatch, tmp_path):
     assert "naukri" not in m._contexts
 
 
-async def test_headed_window_has_no_fixed_viewport(monkeypatch, tmp_path):
+@pytest.mark.parametrize("headless", [False, True])
+async def test_default_keeps_fixed_viewport(monkeypatch, tmp_path, headless):
+    # Production (main.py) is headed by default and must keep the fixed viewport.
     pw = FakePw([])
     _patch(monkeypatch, pw, [])
-    await BrowserManager(tmp_path, headless=False).context("naukri")
+    await BrowserManager(tmp_path, headless=headless).context("naukri")
+    assert pw.kwargs["viewport"] == {"width": 1366, "height": 860}
+    assert "no_viewport" not in pw.kwargs and pw.kwargs["headless"] is headless
+
+
+async def test_fit_window_uses_no_viewport_when_headed(monkeypatch, tmp_path):
+    pw = FakePw([])
+    _patch(monkeypatch, pw, [])
+    await BrowserManager(tmp_path, headless=False, fit_window=True).context("naukri")
     assert pw.kwargs["no_viewport"] is True and "viewport" not in pw.kwargs and pw.kwargs["headless"] is False
 
 
-async def test_headless_keeps_fixed_viewport(monkeypatch, tmp_path):
+async def test_fit_window_ignored_when_headless(monkeypatch, tmp_path):
     pw = FakePw([])
     _patch(monkeypatch, pw, [])
-    await BrowserManager(tmp_path, headless=True).context("naukri")
-    assert pw.kwargs["viewport"] == {"width": 1366, "height": 860}
-    assert "no_viewport" not in pw.kwargs and pw.kwargs["headless"] is True
+    await BrowserManager(tmp_path, headless=True, fit_window=True).context("naukri")
+    assert pw.kwargs["viewport"] == {"width": 1366, "height": 860} and "no_viewport" not in pw.kwargs

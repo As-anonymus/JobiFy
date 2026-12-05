@@ -94,10 +94,10 @@ INBOX_URL = "https://www.naukri.com/mnjuser/inbox"
 # The inbox page POSTs this on load; its JSON lists the invites.
 INVITES_MARKER = "ni-inboxusermails-svc-tmpl"
 # Each invite is a card div[id="<mailId>"] (hex id) of this class; clicking it fills the details pane.
-INVITE_CARD_CLASS = "inbox-company-card"
 INVITE_CARDS = "div.inbox-company-card"
 INVITE_APPLIED_TAG = ".apply.tag"
-INVITE_PANE = "section.card-details-container"
-INVITE_ACTIONS = "section.card-details-container .action-panel"
-# The pane's Apply button; posts the same apply endpoint as job pages, then the same chatbot drawer.
+# The pane's own heading: what it is showing. Checked against the invite before anything is read or clicked.
+INVITE_PANE_TITLE = "section.card-details-container .job-right-section .job-head-section span.title"
+INVITE_PANE_COMPANY = "section.card-details-container .job-right-section .job-head-section span.company-name"
+# The pane's Apply button (inside the pane); posts the same apply endpoint as job pages, then the same chatbot.
 INVITE_APPLY_BUTTON = "section.card-details-container .action-panel button.apply-btn"

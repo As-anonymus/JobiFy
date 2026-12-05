@@ -28,14 +28,20 @@ INBOX_JS = (SIMULATOR_JS.replace("} else if (body.applyStatus) {",
                      "btn.addEventListener('click', async (e) => { if (!e.target.closest('button.apply-btn')) return;"))
 
 
-def inbox_page(cards=(MAIL_ID,), button="Apply", tag="", pane=True) -> str:
+def pane_html(title="Data Scientist", company="Acme Health", button="Apply") -> str:
+    return (f'<section class="card-details-container"><div class="job-right-section"><div class="job-head-section">'
+            f'<span class="title">{title}</span><span class="company-name">{company}</span></div></div>'
+            f'<div class="action-panel"><button class="apply-btn">{button}</button>'
+            f'<button class="not-interested">Not interested</button></div></section>')
+
+
+def inbox_page(cards=(MAIL_ID,), button="Apply", tag="", pane=None, stale=None) -> str:
+    """`pane` is what clicking a card shows (default: this job's); `stale` is a pane already on the page."""
     card_html = "".join(f'<div id="{c}" class="inbox-company-card" onclick="openPane()">{tag}Title</div>' for c in cards)
-    pane_html = (f'<section class="card-details-container"><div class="action-panel">'
-                 f'<button class="apply-btn">{button}</button><button class="not-interested">Not interested</button>'
-                 f'</div></section>') if pane else ""
+    shown = pane if pane is not None else pane_html(button=button)
     return (f"<html><body><div class='inbox-card-wrapper'>{card_html}</div>"
-            f"<div id='slot'></div>"
-            f"<script>function openPane() {{ document.getElementById('slot').innerHTML = {json.dumps(pane_html)}; }}</script>"
+            f"<div id='slot'>{stale or ''}</div>"
+            f"<script>function openPane() {{ document.getElementById('slot').innerHTML = {json.dumps(shown)}; }}</script>"
             f"<template id='drawer'>{fixture('chatbot_drawer_1_loading.html')}</template>"
             f"<script>{INBOX_JS}</script></body></html>")
 
@@ -55,7 +61,8 @@ class FakeInbox(FakeNaukri):
 
 
 def invite_job(job_id, mail_id=MAIL_ID):
-    return SimpleNamespace(url=S.INBOX_URL, portal_job_id=job_id, title="Data Scientist", invite_mail_id=mail_id)
+    return SimpleNamespace(url=S.INBOX_URL, portal_job_id=job_id, title="Data Scientist", company="Acme Health",
+                           invite_mail_id=mail_id)
 
 
 async def test_invite_applied_through_chatbot(context):
@@ -129,3 +136,35 @@ async def test_job_without_mail_id_still_uses_the_job_page(context):
                           portal_job_id=INSTANT_JOB_ID, title="Data Scientist", invite_mail_id=None)
     r = await adapter(context).apply(job, AnswerBank([]))
     assert r.outcome == "applied" and site.apply_posts == 1
+
+
+async def test_stale_pane_for_another_job_fails_without_click_or_post(context, monkeypatch):
+    monkeypatch.setattr(adapter_mod, "TIMEOUT_MS", 1_500)
+    other = pane_html(title="Plumber", company="Other Co")
+    # A pane for another job is already showing and clicking the card never changes it.
+    site = FakeInbox(CHATBOT_JOB_ID, inbox_page(stale=other, pane=other), apply_body=fixture_body("apply_chatbot.json"))
+    await site.install(context)
+    r = await adapter(context).apply(invite_job(CHATBOT_JOB_ID), AnswerBank([]))
+    assert r.outcome == "failed" and r.reason == "Invite pane did not show this job"
+    assert site.apply_posts == 0
+
+
+async def test_pane_updating_to_this_job_after_the_click_proceeds(context):
+    site = FakeInbox(INSTANT_JOB_ID, inbox_page(stale=pane_html(title="Plumber", company="Other Co")),
+                     apply_body=fixture_body("apply_instant.json"))
+    await site.install(context)
+    r = await adapter(context).apply(invite_job(INSTANT_JOB_ID), AnswerBank([]))
+    assert r.outcome == "applied" and site.apply_posts == 1, r.reason
+
+
+async def test_pane_company_must_match_unless_undisclosed(context, monkeypatch):
+    monkeypatch.setattr(adapter_mod, "TIMEOUT_MS", 1_500)
+    wrong = pane_html(company="Someone Else")
+    site = FakeInbox(INSTANT_JOB_ID, inbox_page(pane=wrong), apply_body=fixture_body("apply_instant.json"))
+    await site.install(context)
+    r = await adapter(context).apply(invite_job(INSTANT_JOB_ID), AnswerBank([]))
+    assert r.outcome == "failed" and r.reason == "Invite pane did not show this job" and site.apply_posts == 0
+    job = invite_job(INSTANT_JOB_ID)
+    job.company = "Undisclosed company"
+    r = await adapter(context).apply(job, AnswerBank([]))
+    assert r.outcome == "applied" and site.apply_posts == 1, r.reason

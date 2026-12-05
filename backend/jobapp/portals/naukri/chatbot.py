@@ -33,6 +33,7 @@ POLL_SECONDS = 0.2
 SUPPORTED_KINDS = frozenset({"text", "number", "choice", "multi"})
 
 Delay = Callable[[], Awaitable[None]]
+UNREADABLE_FINAL = "Naukri's final apply response could not be read"
 Outcome = Literal["applied", "pending", "error"]
 
 
@@ -136,7 +137,8 @@ class ApplyTraffic:
     def __init__(self, job_id: str) -> None:
         self.job_id = str(job_id)
         self.apply_status: int | None = None
-        self.apply_body: dict | None = None
+        self.apply_body: dict | None = None  # the latest READABLE apply body (the chatbot start, else a later one)
+        self.apply_posts: list[tuple[int, bool]] = []  # per apply POST: (HTTP status, body was readable)
         self.http_errors: list[tuple[str, int]] = []
         self._turns: list[dict] = []
         self._respond_turns: list[dict] = []
@@ -168,6 +170,7 @@ class ApplyTraffic:
             self.http_errors.append((kind, status))
         if kind == "apply":
             self.apply_status = status
+            self.apply_posts.append((status, isinstance(body, dict)))
         if not isinstance(body, dict):
             return
         if kind == "apply":
@@ -197,8 +200,12 @@ class ApplyTraffic:
     def names_this_job(self) -> bool:
         return bool(self._job())
 
+    def final_unreadable(self) -> bool:
+        """The LATEST apply POST answered with a body we could not read (or not a JSON object)."""
+        return bool(self.apply_posts) and not self.apply_posts[-1][1]
+
     def instant_applied(self) -> bool:
-        if self.rejection() is not None:
+        if self.rejection() is not None or self.final_unreadable():
             return False
         body = self.apply_body or {}
         status = (body.get("applyStatus") or {}).get(self.job_id)
@@ -208,13 +215,16 @@ class ApplyTraffic:
         """Why Naukri rejected the LATEST apply response for this job, or None. A rejection is a
         per-job applyStatus other than 200 (seen live: 406 with a mandatory-field validationError) or a
         non-empty validationError; it overrides a committed chatbot or a confirmation page."""
+        http = self.apply_posts[-1][0] if self.apply_posts else None
         body = self.apply_body or {}
         statuses = body.get("applyStatus")
         status = statuses.get(self.job_id) if isinstance(statuses, dict) else None
         errors = self._job().get("validationError")
         messages = [clean_text(str(e.get("message") or "")) for e in errors if isinstance(e, dict)] \
             if isinstance(errors, list) else []
-        if status in (None, 200) and not errors:
+        if http is not None and http >= 400:
+            status = status if status not in (None, 200) else http
+        elif status in (None, 200) and not errors:
             return None
         code = f" ({status})" if status not in (None, 200) else ""
         detail = "; ".join(m for m in dict.fromkeys(messages) if m)
@@ -455,7 +465,9 @@ class PlaywrightChatbotPage:
         t = self._traffic
         if t is not None and t.rejection() is not None:
             return "error"
-        json_ok = t is not None and (t.committed() or t.instant_applied())
+        # A final apply response we could not read proves nothing: only the confirmation page then does.
+        unreadable = t is not None and t.final_unreadable()
+        json_ok = t is not None and not unreadable and (t.committed() or t.instant_applied())
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._confirm_timeout
         while not await self.confirmed():
@@ -464,13 +476,19 @@ class PlaywrightChatbotPage:
             if loop.time() >= deadline:
                 if json_ok:
                     return "applied"
-                return "error" if t is not None and t.http_errors else "pending"
+                # A committed chatbot whose final response was lost is an error; with nothing committed it is
+                # still just pending (e.g. an instant apply whose body was lost to the navigation).
+                return "error" if (unreadable and t.committed()) or (t is not None and t.http_errors) else "pending"
             await asyncio.sleep(POLL_SECONDS)
         # A rejection can arrive while the confirmation page is already up: it still wins.
         return "error" if t is not None and t.rejection() is not None else "applied"
 
-    def rejection(self) -> str | None:
-        return self._traffic.rejection() if self._traffic is not None else None
+    def failure_reason(self) -> str | None:
+        """Why outcome() said "error", when known."""
+        t = self._traffic
+        if t is None:
+            return None
+        return t.rejection() or (UNREADABLE_FINAL if t.final_unreadable() else None)
 
     async def unanswered_questions(self) -> tuple[Question, ...]:
         return self._traffic.unanswered_questions() if self._traffic is not None else ()
@@ -545,7 +563,7 @@ async def run_chatbot(cb: ChatbotPage, bank: AnswerBank, delay: Delay, max_quest
                 state = await cb.outcome()
                 if state == "applied":
                     return ApplyResult("applied", used_entry_ids=tuple(used))
-                rejected = getattr(cb, "rejection", lambda: None)() if state == "error" else None
+                rejected = getattr(cb, "failure_reason", lambda: None)() if state == "error" else None
                 reason = (rejected or "Chatbot reported an error") if state == "error" \
                     else "Chatbot ended without a confirmation"
                 return ApplyResult("failed", reason=reason)

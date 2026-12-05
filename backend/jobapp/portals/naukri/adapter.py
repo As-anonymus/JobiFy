@@ -40,6 +40,8 @@ CLICK_TIMEOUT_MS = 5_000
 SCREENSHOT_TIMEOUT_MS = 10_000
 CLOSE_TIMEOUT_SECONDS = 10
 INVITE_NOT_FOUND = "Invite not found in the Naukri inbox"
+PANE_NOT_THIS_JOB = "Invite pane did not show this job"
+UNDISCLOSED = "undisclosed company"
 NOT_THIS_JOB = "Page is not this job (redirected?)"
 # Inbox mail ids are hex; the card selector is built from one, so anything else is refused.
 _MAIL_ID = re.compile(r"[0-9a-f]{16,64}")
@@ -234,20 +236,21 @@ class NaukriAdapter:
         if _is_login_wall(response.status if response else 200, page.url):
             raise PortalNeedsLogin("Naukri login required")
         await self._raise_if_challenge(page)
-        card = page.locator(f'div[id="{mail_id}"]')
+        # Wait for the card list once; then the invite is either in it or gone (older than page 1, deleted).
         try:
-            await card.first.wait_for(state="attached", timeout=TIMEOUT_MS)
+            await page.locator(S.INVITE_CARDS).first.wait_for(state="attached", timeout=TIMEOUT_MS)
         except PlaywrightTimeout:
             if _is_login_wall(200, page.url):
                 raise PortalNeedsLogin("Naukri login required")
             await self._raise_if_challenge(page)
             return ApplyResult("failed", reason=INVITE_NOT_FOUND)
+        card = page.locator(f'{S.INVITE_CARDS}[id="{mail_id}"]')
+        if not await card.count():
+            return ApplyResult("failed", reason=INVITE_NOT_FOUND)
         await card.first.click(timeout=CLICK_TIMEOUT_MS)
-        try:
-            await page.locator(S.INVITE_ACTIONS).first.wait_for(state="attached", timeout=TIMEOUT_MS)
-        except PlaywrightTimeout:
+        if not await _wait_for_async(lambda: self._pane_shows(page, job), TIMEOUT_MS):
             await self._raise_if_challenge(page)
-            return ApplyResult("failed", reason="Invite details did not open")
+            return ApplyResult("failed", reason=PANE_NOT_THIS_JOB)
         tag = card.first.locator(S.INVITE_APPLIED_TAG)
         if await tag.count() and S.APPLIED_TEXT_RE.match(" ".join((await tag.first.inner_text(timeout=CLICK_TIMEOUT_MS)).split())):
             return ApplyResult("applied")
@@ -260,8 +263,29 @@ class NaukriAdapter:
             return ApplyResult("applied")
         if text.lower() != S.APPLY_TEXT:
             return ApplyResult("failed", reason=f"Apply button says '{text}'")
+        if not await self._pane_shows(page, job):  # re-checked right before clicking, like _is_this_job
+            return ApplyResult("failed", reason=PANE_NOT_THIS_JOB)
         await button.first.click(timeout=CLICK_TIMEOUT_MS)
         return await self._after_apply_click(page, job, bank, traffic)
+
+    @staticmethod
+    async def _pane_shows(page: Page, job: Job) -> bool:
+        """The details pane's heading is this invite's job: the title matches, and so does the company
+        (containment either way) unless the company was undisclosed."""
+        try:
+            titles = page.locator(S.INVITE_PANE_TITLE)
+            if not await titles.count() or _norm(await titles.first.inner_text(timeout=CLICK_TIMEOUT_MS)) != _norm(job.title):
+                return False
+            company = _norm(getattr(job, "company", ""))
+            if not company or company == UNDISCLOSED:
+                return True
+            companies = page.locator(S.INVITE_PANE_COMPANY)
+            if not await companies.count():
+                return False
+            shown = _norm(await companies.first.inner_text(timeout=CLICK_TIMEOUT_MS))
+            return bool(shown) and (company in shown or shown in company)
+        except PlaywrightError:
+            return False
 
     async def _after_apply_click(self, page: Page, job: Job, bank: AnswerBank, traffic: ApplyTraffic) -> ApplyResult:
         """Everything after the Apply click, shared by job pages and inbox invites: the apply response,
@@ -283,7 +307,8 @@ class NaukriAdapter:
         if not traffic.names_this_job():
             return ApplyResult("failed", reason="Unexpected apply response (not this job)")
         if traffic.instant_applied():
-            await chatbot.outcome()  # lets the page reach its confirmation before we close it
+            if await chatbot.outcome() == "error":  # lets the page reach its confirmation before we close it
+                return ApplyResult("failed", reason=chatbot.failure_reason() or "Chatbot reported an error")
             return ApplyResult("applied")
         if (failure := traffic.apply_failure()) is not None:
             return ApplyResult("failed", reason=failure)
@@ -344,6 +369,20 @@ class NaukriAdapter:
                 await asyncio.wait_for(close(), timeout=CLOSE_TIMEOUT_SECONDS)
             except (PlaywrightError, TimeoutError):
                 pass
+
+
+def _norm(text: str) -> str:
+    return " ".join(str(text or "").split()).lower()
+
+
+async def _wait_for_async(condition, timeout_ms: int, poll: float = 0.2) -> bool:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_ms / 1000
+    while not await condition():
+        if loop.time() >= deadline:
+            return False
+        await asyncio.sleep(poll)
+    return True
 
 
 async def _wait_for(condition, timeout_ms: int, poll: float = 0.2) -> bool:

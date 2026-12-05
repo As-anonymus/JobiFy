@@ -37,7 +37,7 @@ async def wait_for_login(ctx, poll: float = POLL_SECONDS, timeout: float = TIMEO
 
 async def main() -> int:
     use_system_trust()
-    browser = BrowserManager(data_dir(), headless=False)
+    browser = BrowserManager(data_dir(), headless=False, fit_window=True)
     try:
         ctx = await browser.context("naukri")
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()

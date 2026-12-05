@@ -42,7 +42,7 @@ async def main(argv: list[str] | None = None) -> int:
     site = parse_careers_url(args.job_url)
     out = args.out or data_dir() / "recordings" / f"workday-apply-{datetime.now():%Y%m%d-%H%M%S}"
     out.mkdir(parents=True, exist_ok=True)
-    browser = BrowserManager(data_dir(), headless=False)
+    browser = BrowserManager(data_dir(), headless=False, fit_window=True)
     try:
         try:
             ctx = await browser.context("workday")

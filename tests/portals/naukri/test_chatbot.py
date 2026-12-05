@@ -401,3 +401,56 @@ async def test_run_chatbot_fails_with_the_rejection_reason():
 
     r = await run_chatbot(cb, AnswerBank([]), no_delay)
     assert r.outcome == "failed" and r.reason == "Naukri rejected the application (406): The field is mandatory."
+
+
+# --- a lost or odd final apply response never ends "applied" on committed() alone ---
+
+class _UnconfirmedPage(_Page):
+    url = "https://www.naukri.com/mnjuser/inbox"
+
+    async def count(self):
+        return 0
+
+
+def _committed_traffic():
+    t = ApplyTraffic("021226023317")
+    t.record("apply", 200, body("apply_chatbot.json"))
+    t.record("respond", 200, body("respond_done.json"))
+    return t
+
+
+async def test_committed_with_readable_final_apply_is_applied():
+    from jobapp.portals.naukri.chatbot import PlaywrightChatbotPage
+
+    t = _committed_traffic()
+    t.record("apply", 200, {"applyStatus": {"021226023317": 200}, "jobs": [{"jobId": "021226023317", "status": 200}]})
+    assert await PlaywrightChatbotPage(_UnconfirmedPage(), t, confirm_timeout_ms=300).outcome() == "applied"
+    assert await PlaywrightChatbotPage(_UnconfirmedPage(), _committed_traffic(), confirm_timeout_ms=300).outcome() == "applied"
+
+
+async def test_body_lost_after_commit_is_not_applied_without_confirmation():
+    from jobapp.portals.naukri.chatbot import UNREADABLE_FINAL, PlaywrightChatbotPage
+
+    t = _committed_traffic()
+    t.record("apply", 200, None)  # the final apply POST's body could not be read
+    assert t.committed() and t.final_unreadable()
+    cb = PlaywrightChatbotPage(_UnconfirmedPage(), t, confirm_timeout_ms=300)
+    assert await cb.outcome() == "error" and cb.failure_reason() == UNREADABLE_FINAL
+    r = await run_chatbot(cb, AnswerBank([]), _no_delay)
+    assert r.outcome == "failed" and r.reason == UNREADABLE_FINAL
+    # the confirmation page naming the job is still proof
+    assert await PlaywrightChatbotPage(_Page(), t, confirm_timeout_ms=300).outcome() == "applied"
+
+
+async def test_http_406_with_odd_body_is_a_rejection():
+    from jobapp.portals.naukri.chatbot import PlaywrightChatbotPage
+
+    for odd in (None, ["x"], {"unexpected": True}):
+        t = _committed_traffic()
+        t.record("apply", 406, odd)
+        assert t.rejection() == "Naukri rejected the application (406)"
+        assert await PlaywrightChatbotPage(_Page(), t, confirm_timeout_ms=300).outcome() == "error"
+
+
+async def _no_delay():
+    return None

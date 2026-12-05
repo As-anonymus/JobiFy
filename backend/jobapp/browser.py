@@ -11,9 +11,10 @@ CLOSE_TIMEOUT_SECONDS = 10
 class BrowserManager:
     """Lazily starts Playwright and keeps one persistent Chrome context per portal."""
 
-    def __init__(self, data_dir: Path, headless: bool = False) -> None:
+    def __init__(self, data_dir: Path, headless: bool = False, fit_window: bool = False) -> None:
         self._data_dir = Path(data_dir)
         self._headless = headless
+        self._fit_window = fit_window and not headless
         self._pw: Playwright | None = None
         self._contexts: dict[str, BrowserContext] = {}
         self._lock = asyncio.Lock()
@@ -26,9 +27,10 @@ class BrowserManager:
                 self._pw = await async_playwright().start()
             user_data_dir = self._data_dir / "browser" / portal
             user_data_dir.mkdir(parents=True, exist_ok=True)
-            # Headed windows (login, recorders) are used by hand: let the page fill the real window so
-            # nothing (e.g. the chat's Save button) is cut off. Headless needs a fixed size.
-            screen = {"viewport": {"width": 1366, "height": 860}} if self._headless else {"no_viewport": True}
+            # Owner-driven headed tools (login, recorders, probes) pass fit_window so the page fills the
+            # real window and nothing (e.g. the chat's Save button) is cut off. Everything else, the app
+            # included, keeps the fixed size.
+            screen = {"no_viewport": True} if self._fit_window else {"viewport": {"width": 1366, "height": 860}}
             ctx = await self._pw.chromium.launch_persistent_context(
                 str(user_data_dir),
                 channel="chrome",
