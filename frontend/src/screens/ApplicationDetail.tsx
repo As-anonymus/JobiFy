@@ -85,9 +85,11 @@ export default function ApplicationDetail() {
           <>
             <div className="chips">{data.chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}</div>
             <div className="btns">
-              <a className="btn" href={data.job.external_url ?? data.job.url} target="_blank" rel="noopener noreferrer">
-                Open job
-              </a>
+              {(!data.invite || data.job.external_url) && (
+                <a className="btn" href={data.job.external_url ?? data.job.url} target="_blank" rel="noopener noreferrer">
+                  Open job
+                </a>
+              )}
               {SETTABLE.includes(data.status) && (
                 <button type="button" className="btn" onClick={() => setMenu((m) => !m)} disabled={setStatus.isPending}>
                   Set status

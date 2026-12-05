@@ -47,3 +47,23 @@ describe("ApplicationDetail failed", () => {
     expect(await screen.findByText(`Queued — on hold: ${msg}`)).toBeInTheDocument();
   });
 });
+
+describe("ApplicationDetail invite", () => {
+  const invite = { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null };
+
+  test("invite without external url has no Open job link", async () => {
+    mockFetch({
+      "/api/me": { email: "a@b.c" },
+      "/api/applications/9": { ...DETAIL_FAILED, invite, job: { ...DETAIL_FAILED.job, url: "https://www.naukri.com/mnjuser/inbox", external_url: null } },
+    });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Apply button not found")).toBeInTheDocument();
+    expect(screen.queryByText("Open job")).toBeNull();
+  });
+
+  test("non-invite keeps Open job", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/applications/9": DETAIL_FAILED });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Open job")).toBeInTheDocument();
+  });
+});

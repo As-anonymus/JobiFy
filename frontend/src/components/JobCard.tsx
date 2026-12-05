@@ -35,9 +35,13 @@ export function JobCard({ card, actions }: { card: ApplicationCard; actions?: Re
         </div>
         <div className="who">
           <div className="t">
-            <a href={job.url} target="_blank" rel="noopener">
-              {job.title}<span className="ext" aria-hidden="true">↗</span>
-            </a>
+            {card.invite && !job.external_url ? (
+              job.title
+            ) : (
+              <a href={job.url} target="_blank" rel="noopener">
+                {job.title}<span className="ext" aria-hidden="true">↗</span>
+              </a>
+            )}
           </div>
           <div className="muted sm">
             {job.company} · {job.location_text}
