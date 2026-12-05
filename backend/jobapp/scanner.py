@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .browser import BrowserManager
-from .ingest import select_new_matches, store_match, workday_duplicate
+from .ingest import already_stored, remember_seen, select_new_matches, store_match
 from .locks import PortalLocks
 from .models import AppSettings, PortalSettings, PortalState, Profile
 from .pacing import is_active, next_scan_delay, seconds_until_active
@@ -103,7 +103,10 @@ async def run_scan(
         for c in candidates:
             await detail_delay()
             detail = await _details(adapter, c.posting)
-            if workday_duplicate(session, detail.external_url):
+            # No await between this check and store_match: another portal's scan cannot interleave.
+            reason = already_stored(session, c.posting, detail, now)
+            if reason:
+                remember_seen(session, c.posting, reason, now)
                 stats["duplicate"] += 1
                 stats["new"] -= 1
                 continue
@@ -254,10 +257,13 @@ class ScanScheduler:
             if scanned and self._after_scan is not None:
                 try:
                     self._after_scan(portal)
-                    if portal != "workday" and "workday" in self._adapters:
-                        self._after_scan("workday")  # a scan can queue jobs handed off to Workday
                 except Exception:
                     log.exception("after-scan hook for %s failed", portal)
+                if portal != "workday" and "workday" in self._adapters:
+                    try:  # a scan can queue jobs handed off to Workday
+                        self._after_scan("workday")
+                    except Exception:
+                        log.exception("after-scan hook for workday failed")
             try:
                 self._reschedule(session, portal)
             except Exception:

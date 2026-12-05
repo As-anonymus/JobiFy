@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -30,6 +30,9 @@ def create_company(body: WorkdayCompanyIn, session: Session = Depends(get_sessio
         site = parse_careers_url(body.careers_url)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    if session.scalar(select(WorkdayCompany.id).where(func.lower(WorkdayCompany.host) == site.host.lower(),
+                                                      func.lower(WorkdayCompany.site) == site.site.lower())):
+        raise HTTPException(status_code=409, detail="Company already added")
     company = WorkdayCompany(name=body.name, careers_url=f"{site.base_url}/{site.site}", host=site.host,
                              tenant=site.tenant, site=site.site, source="owner")
     session.add(company)

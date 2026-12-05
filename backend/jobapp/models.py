@@ -253,6 +253,18 @@ def ensure_defaults(session: Session) -> None:
     session.commit()
 
 
+class SeenPosting(Base):
+    """A posting dropped as a cross-portal duplicate, so later scans skip it without a detail fetch."""
+    __tablename__ = "seen_postings"
+    __table_args__ = (UniqueConstraint("portal", "portal_job_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portal: Mapped[str]
+    portal_job_id: Mapped[str]
+    reason: Mapped[str] = mapped_column(default="")
+    seen_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+
 class WorkdayCompany(Base):
     __tablename__ = "workday_companies"
     __table_args__ = (UniqueConstraint("host", "site"),)

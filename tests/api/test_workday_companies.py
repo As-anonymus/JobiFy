@@ -38,3 +38,11 @@ def test_same_site_different_urls_is_409_and_canonical(owner_client):
     for other in ("https://db.wd3.myworkdayjobs.com/DBWebSite/job/Pune/X_R1", "https://db.wd3.myworkdayjobs.com/DBWebSite"):
         assert owner_client.post("/api/workday/companies", json={"name": "DB2", "careers_url": other}).status_code == 409
     assert len(owner_client.get("/api/workday/companies").json()) == 1
+
+
+def test_site_case_difference_is_409(owner_client):
+    assert owner_client.post("/api/workday/companies", json={
+        "name": "DB", "careers_url": "https://db.wd3.myworkdayjobs.com/DBWebSite"}).status_code == 201
+    r = owner_client.post("/api/workday/companies", json={
+        "name": "DB2", "careers_url": "https://db.wd3.myworkdayjobs.com/en-US/dbwebsite"})
+    assert r.status_code == 409

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .answers import AnswerBank
@@ -18,7 +18,7 @@ from .locks import PortalLocks
 from .models import (AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
                      PortalState)
 from .pacing import is_active, seconds_until_active
-from .portals.base import ApplyResult, PortalAdapter, PortalNeedsLogin, supports_apply
+from .portals.base import ApplyResult, PortalAdapter, PortalNeedsLogin, routed_to, supports_apply
 from .scanner import DROP_TIMEOUT_SECONDS, NEEDS_LOGIN_MESSAGE, STOPPED_PREFIX
 from .timeutil import local_day_bounds, now_utc
 
@@ -45,14 +45,6 @@ def is_portal_failure(reason: str) -> bool:
     """A failure that points at the portal or the browser (Chrome launch failures surface as
     "Unexpected error: ..."), not at the job."""
     return reason.startswith(PORTAL_FAILURE_PREFIXES)
-
-
-def routed_to(portal: str):
-    """Jobs the portal's queue applies: a Naukri job redirecting to Workday belongs to Workday's
-    queue (adapter, lock, cap, gap, hours, breaker), not Naukri's."""
-    if portal == "workday":
-        return or_(Job.portal == "workday", Job.external_kind == "workday")
-    return and_(Job.portal == portal, or_(Job.external_kind.is_(None), Job.external_kind != "workday"))
 
 
 def _needs_login(portal: str) -> str:

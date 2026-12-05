@@ -498,3 +498,100 @@ async def test_run_after_stop_does_nothing(engine, monkeypatch):
     await sched.stop()
     await sched._run("naukri")
     assert called == [] and "naukri" not in sched._running
+
+
+
+WD_REDIRECT = "https://acme.wd3.myworkdayjobs.com/en-US/Careers/job/Pune/Data-Scientist_JR123?x=1"
+
+
+class DetailAdapter(FakeAdapter):
+    def __init__(self, *a, external_url=None, on_fetch=None, **k):
+        super().__init__(*a, **k)
+        self.external_url, self.on_fetch, self.fetched = external_url, on_fetch, []
+
+    async def fetch_details(self, posting):
+        from jobapp.portals.base import JobDetail
+        self.fetched.append(posting.portal_job_id)
+        if self.on_fetch:
+            self.on_fetch()
+        await asyncio.sleep(0)
+        return JobDetail(description="x", external_url=self.external_url)
+
+
+def _wd_posting():
+    return posting("acme:JR123", portal="workday", company="Acme Health", title="Sr Data Scientist",
+                   url="https://acme.wd3.myworkdayjobs.com/Careers/job/Pune/Data-Scientist_JR123")
+
+
+async def test_workday_posting_rechecked_right_before_store(engine, session, profile_row):
+    """A Naukri scan stores the redirect while the Workday scan awaits detail fetches."""
+    from jobapp.ingest import select_new_matches, store_match
+    from jobapp.portals.base import JobDetail
+
+    def naukri_stores_redirect():
+        with Session(engine) as other:
+            c = select_new_matches(other, [posting("N1", company="Zed")], [profile_row.to_spec()], NOW)[0][0]
+            store_match(other, c, JobDetail(description="x", external_url=WD_REDIRECT), NOW)
+
+    adapter = DetailAdapter(postings=[_wd_posting()], name="workday", on_fetch=naukri_stores_redirect)
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert session.scalar(select(func.count()).select_from(Application)) == 1
+    assert stats["duplicate"] == 1 and stats["new"] == 0
+
+
+async def test_dropped_naukri_duplicate_is_remembered_and_not_refetched(session, profile_row):
+    from jobapp.ingest import select_new_matches, store_match
+    from jobapp.models import SeenPosting
+    from jobapp.portals.base import JobDetail
+
+    c = select_new_matches(session, [_wd_posting()], [profile_row.to_spec()], NOW)[0][0]
+    store_match(session, c, JobDetail(description="x"), NOW)
+    adapter = DetailAdapter(postings=[posting("N1", company="Zed")], external_url=WD_REDIRECT)
+    first = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert first["duplicate"] == 1 and first["new"] == 0 and adapter.fetched == ["N1"]
+    [seen] = session.scalars(select(SeenPosting)).all()
+    assert (seen.portal, seen.portal_job_id) == ("naukri", "N1") and seen.reason
+    second = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert adapter.fetched == ["N1"] and second["duplicate"] == 1 and second["new"] == 0
+    assert session.scalar(select(func.count()).select_from(Application)) == 1
+
+
+async def test_handoff_auto_queue_needs_workday_adapter_and_profile_setting(session, profile_row):
+    profile_row.portal_auto_apply = {"workday": True}
+    session.commit()
+
+    def run(**kw):
+        url = WD_REDIRECT.replace("JR123", "JR" + kw["pid"])
+        adapter = DetailAdapter(postings=[posting(kw.pop("pid"), company=kw["pid2"])], external_url=url)
+        return run_scan(session, adapter, NOW, no_sleep, no_sleep, handoff_can_apply=kw["can"])
+
+    await run(pid="N1", pid2="A", can=True)
+    await run(pid="N2", pid2="B", can=False)
+    statuses = dict(session.execute(select(Job.portal_job_id, Application.status).join(Application)).all())
+    assert statuses == {"N1": "queued", "N2": "matched"}
+
+
+async def test_scan_also_kicks_workday_queue(engine, monkeypatch):
+    monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
+
+    async def fake_run_scan(*a, **k):
+        assert k["handoff_can_apply"] is True
+        return {}
+
+    monkeypatch.setattr(scanner, "run_scan", fake_run_scan)
+    kicked = []
+
+    class WorkdayApplier(FakeAdapter):
+        async def apply(self, job, bank):
+            pass
+
+    def after(portal):
+        kicked.append(portal)
+        if portal == "naukri":
+            raise RuntimeError("boom")
+
+    sched = ScanScheduler(lambda: Session(engine),
+                          {"naukri": FakeAdapter(), "workday": WorkdayApplier(name="workday")},
+                          random.Random(1), after_scan=after)
+    await sched._run("naukri")
+    assert kicked == ["naukri", "workday"]  # a failing first kick does not skip the second

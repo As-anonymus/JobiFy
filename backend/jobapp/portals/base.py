@@ -92,3 +92,14 @@ def portal_label(job: Job) -> str:
     if job.portal == "naukri" and job.external_kind is not None:
         return "Naukri \u2192 company site"
     return job.portal.capitalize()
+
+
+def routed_to(portal: str):
+    """SQL clause: the jobs the portal's apply queue handles (see apply_portal)."""
+    from sqlalchemy import and_, or_
+
+    from jobapp.models import Job as JobRow
+
+    if portal == "workday":
+        return or_(JobRow.portal == "workday", JobRow.external_kind == "workday")
+    return and_(JobRow.portal == portal, or_(JobRow.external_kind.is_(None), JobRow.external_kind != "workday"))

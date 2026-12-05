@@ -144,7 +144,10 @@ def test_workday_handoff_auto_queues_but_other_external_does_not(session):
 
 
 def test_naukri_redirect_and_watch_dedupe(session):
-    from jobapp.ingest import workday_duplicate
+    from jobapp.ingest import already_stored
+
+    def workday_duplicate(sess, url):
+        return already_stored(sess, posting("N9", company="Other Co"), JobDetail(description="x", external_url=url), NOW)
 
     # A Workday job from the watch list is already stored: a Naukri redirect to it is a duplicate
     # (differing locale, query and trailing slash), and so is one matching only by requisition id.
@@ -165,3 +168,25 @@ def test_workday_posting_matching_naukri_redirect_is_duplicate(session):
     other = posting("acme:JR777", portal="workday", url="https://acme.wd3.myworkdayjobs.com/Careers/job/x/DS_JR777")
     cands, _ = select_new_matches(session, [other], [spec(id=1)], NOW)
     assert len(cands) == 1
+
+
+def test_site_identity_is_case_insensitive_for_naukri_upsert(session):
+    from sqlalchemy import select
+
+    from jobapp.models import WorkdayCompany
+
+    session.add(WorkdayCompany(name="Mine", careers_url="https://db.wd3.myworkdayjobs.com/DBWebSite",
+                               host="db.wd3.myworkdayjobs.com", tenant="db", site="DBWebSite", source="owner"))
+    session.commit()
+    c = select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0]
+    store_match(session, c, JobDetail(description="x",
+                                      external_url="https://DB.wd3.myworkdayjobs.com/en-US/dbwebsite/job/x/DS_R1"), NOW)
+    assert len(session.scalars(select(WorkdayCompany)).all()) == 1
+
+
+def test_urls_helpers_are_the_single_definition():
+    from jobapp.portals.workday.urls import normalise_workday_url, workday_requisition
+    assert normalise_workday_url("HTTPS://A.wd3.myworkdayjobs.com/en-US/S/job/x_R1/?q=1#f") == \
+        "https://a.wd3.myworkdayjobs.com/S/job/x_R1"
+    assert workday_requisition("https://a.wd3.myworkdayjobs.com/S/job/x/Title_JR-9") == ("a", "jr-9")
+    assert normalise_workday_url("nonsense") is None and workday_requisition("https://example.com/a_b") is None
