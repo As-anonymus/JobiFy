@@ -14,10 +14,10 @@
    "unseenOthersMailPresent": 0,
    "inbox": [
     {
-     "mailId": "<mailId>",
+     "mailId": "010101010101010101010101010101010101010101010101",
      "messageId": "<messageId>",
      "conversationId": "<conversationId>",
-     "dateTime": "<phone>T14:29:03+0530",
+     "dateTime": "2026-12-03T14:29:03+0530",
      "isRead": 1,
      "messageType": "recruiterMail",
      "titleText": "We are looking for a talented <strong>Enterprise Technology Engineer</strong> to join us at our <strong>Pune</strong> location, bringing in <strong>3-5 years of experience</strong>. You seem like an excellent match for this role.",
@@ -76,8 +76,8 @@
       "workMode": "In office",
       "applyUrlData": {
        "messageId": 31226025057,
-       "rdxMsgId": "<phone>",
-       "jobId": "<phone>",
+       "rdxMsgId": "031226025057",
+       "jobId": "031226025057",
        "type": "saje-broadcast"
       },
       "applyUrl": null,
@@ -120,15 +120,15 @@
       }
      },
      "isApplied": true,
-     "appliedDate": "<phone>:38:40",
+     "appliedDate": "2026-12-03 14:38:40",
      "interested": true,
      "uniqueId": "<uniqueId>"
     },
     {
-     "mailId": "<mailId>",
+     "mailId": "020202020202020202020202020202020202020202020202",
      "messageId": "<messageId>",
      "conversationId": "<conversationId>",
-     "dateTime": "<phone>T09:00:04+0530",
+     "dateTime": "2026-12-01T09:00:04+0530",
      "isRead": 1,
      "messageType": "recruiterMail",
      "titleText": "Hey, I’m reaching out regarding the <strong>Junior Data Governance</strong> role in <strong>Malaysia</strong> requiring <strong>1-4 years of experience</strong>. Let me know if you’re interested—we’d love to connect!",
@@ -187,8 +187,8 @@
       "workMode": "In office",
       "applyUrlData": {
        "messageId": 301126801744,
-       "rdxMsgId": "<phone>",
-       "jobId": "<phone>",
+       "rdxMsgId": "301126801744",
+       "jobId": "301126801744",
        "type": "NVITE"
       },
       "applyUrl": null,
@@ -217,10 +217,10 @@
      "uniqueId": "<uniqueId>"
     },
     {
-     "mailId": "<mailId>",
+     "mailId": "030303030303030303030303030303030303030303030303",
      "messageId": "<messageId>",
      "conversationId": "<conversationId>",
-     "dateTime": "<phone>T09:25:16+0530",
+     "dateTime": "2026-11-19T09:25:16+0530",
      "isRead": 1,
      "messageType": "recruiterMail",
      "titleText": "We feel you could be an excellent addition to our team, we’re looking for a <strong>Data Scientist</strong> in <strong>Hyderabad, Bengaluru</strong> with experience of <strong>2-6 years</strong>.",
@@ -279,8 +279,8 @@
       "workMode": "Hybrid",
       "applyUrlData": {
        "messageId": 181126835597,
-       "rdxMsgId": "<phone>",
-       "jobId": "<phone>",
+       "rdxMsgId": "181126835597",
+       "jobId": "181126835597",
        "type": "NVITE"
       },
       "applyUrl": null,
@@ -323,10 +323,10 @@
      "uniqueId": "<uniqueId>"
     },
     {
-     "mailId": "<mailId>",
+     "mailId": "040404040404040404040404040404040404040404040404",
      "messageId": "<messageId>",
      "conversationId": "<conversationId>",
-     "dateTime": "<phone>T12:57:46+0530",
+     "dateTime": "2026-11-17T12:57:46+0530",
      "isRead": 1,
      "messageType": "recruiterMail",
      "titleText": "Hi, We’re seeking a <strong>Fraud Data Scientist</strong> in <strong>Hyderabad, Bengaluru, Delhi / NCR</strong> with <strong>3-7 years of experience</strong>. We think you’re a good fit for the role.",
@@ -387,8 +387,8 @@
       "workMode": "In office",
       "applyUrlData": {
        "messageId": 171126818929,
-       "rdxMsgId": "<phone>",
-       "jobId": "<phone>",
+       "rdxMsgId": "171126818929",
+       "jobId": "171126818929",
        "type": "NVITE"
       },
       "applyUrl": null,
@@ -414,15 +414,15 @@
      },
      "companyDetails": null,
      "isApplied": true,
-     "appliedDate": "<phone>:44:22",
+     "appliedDate": "2026-11-18 22:44:22",
      "interested": true,
      "uniqueId": "<uniqueId>"
     },
     {
-     "mailId": "<mailId>",
+     "mailId": "050505050505050505050505050505050505050505050505",
      "messageId": "<messageId>",
      "conversationId": "<conversationId>",
-     "dateTime": "<phone>T09:20:29+0530",
+     "dateTime": "2026-11-13T09:20:29+0530",
      "isRead": 1,
      "messageType": "recruiterMail",
      "titleText": "We feel you could be an excellent addition to our team, we’re looking for a <strong>AI Solution Consultant</strong> in <strong>Bengaluru, Delhi / NCR, Mumbai (All Areas)</strong> with experience of <strong>3-8 years</strong>.",
@@ -481,8 +481,8 @@
       "workMode": "In office",
       "applyUrlData": {
        "messageId": 121126834239,
-       "rdxMsgId": "<phone>",
-       "jobId": "<phone>",
+       "rdxMsgId": "121126834239",
+       "jobId": "121126834239",
        "type": "NVITE"
       },
       "applyUrl": null,

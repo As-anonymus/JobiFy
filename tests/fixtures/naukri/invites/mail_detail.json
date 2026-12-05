@@ -6,7 +6,7 @@
    "mailId": "<mailId>",
    "messageId": "<messageId>",
    "conversationId": "<conversationId>",
-   "dateTime": "<phone>T09:00:04+0530",
+   "dateTime": "2026-12-01T09:00:04+0530",
    "isRead": 1,
    "messageType": "recruiterMail",
    "titleText": "Hey, I’m reaching out regarding the <strong>Junior Data Governance</strong> role in <strong>Malaysia</strong> requiring <strong>1-4 years of experience</strong>. Let me know if you’re interested—we’d love to connect!",
@@ -51,8 +51,8 @@
     "workMode": "In office",
     "applyUrlData": {
      "messageId": 301126801744,
-     "rdxMsgId": "<phone>",
-     "jobId": "<phone>",
+     "rdxMsgId": "301126801744",
+     "jobId": "301126801744",
      "type": "NVITE"
     },
     "miscJobDetails": {
@@ -87,14 +87,14 @@
    },
    "mailBody": {
     "body": "<p> </p><p>Dear Candidate,</p><p>I hope you are doing well.</p><p>We are currently hiring for a <strong>Junior Data Governance Analyst  Collibra</strong> position with a leading organization in Malaysia.</p><p><strong>Position: Junior Data Governance Analyst  Collibra</strong> </p><p><strong>Location:</strong> Malaysia</p><p>12 Months Contract</p><br /><p><strong>Target experience: 12 years Job responsibilities 1. Assist in maintaining data classification and data cataloguing within Collibra.</strong></p><p><strong>2. Support data lineage documentation and mapping between source and target systems.</strong></p><p><strong>3. Assist with metadata management and business glossary updates.</strong></p><p><strong>4. Support data governance policies, standards and procedures.</strong></p><p><strong>5. Work with Data Stewards and Data Owners to ensure data accuracy.</strong></p><p><strong>6. Assist in monitoring data quality and resolving data discrepancies.</strong></p><p><strong>7. Support Collibra workflows and reporting.</strong></p><br /><p><strong>Requirements</strong></p><p><strong>- 1–2 years of experience in Data Governance, Data Management or Data Analytics.</strong></p><p><strong>- Basic knowledge of Collibra Data Governance Centre (DGC).</strong></p><p><strong>- Understanding of Data Classification, Data Lineage and Metadata Management.</strong></p><p><strong>- Basic SQL knowledge.</strong></p><p><strong>- Familiarity with Excel and data documentation.</strong></p><p><strong>- Good communication skills.</strong></p><p><strong>- Fresh graduates with relevant Collibra training or certification may be considered, subject to client requirements.</strong></p><br /><p>If you are interested in exploring this opportunity, please share the following details along with your updated resume:</p><ul><li>Current      Location:</li><li>Current      Salary:</li><li>Expected      Salary:</li><li>Notice      Period:</li><li>Nationality:</li><li>Reason      for Job Change:</li></ul><br /><p>Kindly feel free to refer suitable candidates from your network as well.</p><p>Best Regards,<signature><br /> <email></p>",
-    "attachJobId": "<phone>",
+    "attachJobId": "301126801744",
     "subject": "Job | Junior Data Governance in Malaysia"
    },
    "isApplied": false,
    "appliedDate": null,
    "interested": true,
    "uniqueId": "<uniqueId>",
-   "APPLYURL": "<link><phone>&mid=<id>&rdxMsgId=<id>&messageId=<id>&utmSource=power_nvite_view_jd&type=powerNvite&utmMedium=email&src=power_nvite&applySrc=powerProfilePro-MAILER&landingSrc=powerProfilePro-MAILER&uId=<id>&vCardId=<id>&pVCardId=<id>&utm_campaign=broadcast_rmj&utm_medium=email&utm_source=applyNow"
+   "APPLYURL": "<link><phone>&mid=<id>&rdxMsgId=<phone>&messageId=<id>&utmSource=power_nvite_view_jd&type=powerNvite&utmMedium=email&src=power_nvite&applySrc=powerProfilePro-MAILER&landingSrc=powerProfilePro-MAILER&uId=<id>&vCardId=<id>&pVCardId=<id>&utm_campaign=broadcast_rmj&utm_medium=email&utm_source=applyNow"
   }
  }
 }
