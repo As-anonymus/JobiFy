@@ -29,6 +29,13 @@ def with_relations():
     return (selectinload(Application.job), selectinload(Application.events), selectinload(Application.profile))
 
 
+def _invite(job: Job) -> dict | None:
+    if not job.invite_kind:
+        return None
+    return {"kind": job.invite_kind, "source": job.invite_source, "form_url": job.invite_form_url,
+            "message": job.invite_message or "", "reply_to": job.invite_reply_to}
+
+
 def card(app: Application) -> ApplicationCard:
     return ApplicationCard.model_validate({
         "id": app.id,
@@ -43,6 +50,7 @@ def card(app: Application) -> ApplicationCard:
         "last_error": app.last_error or "",
         "has_screenshot": bool(app.screenshot_path),
         "portal_label": portal_label(app.job),
+        "invite": _invite(app.job),
     }, from_attributes=True)
 
 

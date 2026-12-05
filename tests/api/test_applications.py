@@ -268,3 +268,18 @@ def test_answers_to_the_fixture_skill_questions_are_separate_entries_in_one_comm
     bank = AnswerBank(session.query(AnswerEntry).all())
     assert [bank.resolve(Question(t)).value for t in texts] == ["3", "2", "1"]
     assert bank.resolve(Question("How many years of experience do you have in Kubernetes?")) is None
+
+
+def test_invite_fields_in_card_and_detail(owner_client, make_application, session):
+    a = make_application(status="matched")
+    plain = make_application(status="matched")
+    a.job.invite_kind, a.job.invite_source = "mail", "nvite"
+    a.job.invite_message, a.job.invite_reply_to = "Please reply", "hr@x.com"
+    a.job.invite_mail_id = "secret-id"
+    session.commit()
+    ready = {c["id"]: c for c in owner_client.get("/api/review").json()["ready"]}
+    assert ready[a.id]["invite"] == {"kind": "mail", "source": "nvite", "form_url": None,
+                                     "message": "Please reply", "reply_to": "hr@x.com"}
+    assert ready[plain.id]["invite"] is None
+    d = owner_client.get(f"/api/applications/{a.id}").json()
+    assert d["invite"]["kind"] == "mail" and "secret-id" not in str(d)

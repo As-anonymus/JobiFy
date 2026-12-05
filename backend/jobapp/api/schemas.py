@@ -156,6 +156,14 @@ class PendingQuestionOut(BaseModel):
     options: list[str] = Field(default_factory=list)
 
 
+class InviteOut(BaseModel):
+    kind: str
+    source: str | None
+    form_url: str | None
+    message: str
+    reply_to: str | None
+
+
 class ApplicationCard(BaseModel):
     id: int
     status: str
@@ -169,6 +177,7 @@ class ApplicationCard(BaseModel):
     last_error: str = ""
     has_screenshot: bool = False
     portal_label: str = ""
+    invite: InviteOut | None = None
 
 
 class EventOut(BaseModel):
