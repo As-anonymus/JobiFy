@@ -1,0 +1,136 @@
+"""Read-only Gmail access, used to pick up Workday account-verification links."""
+import asyncio
+import base64
+import html
+import re
+import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+import httpx
+
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+API = "https://gmail.googleapis.com/gmail/v1/users/me"
+VERIFY_QUERY = "from:(myworkday.com OR myworkdayjobs.com OR workday.com) newer_than:1d"
+VERIFY_WORDS = ("verify", "activate", "confirm", "validate")
+
+
+class GmailNotConnected(Exception):
+    """No usable Gmail refresh token (never connected, expired, or access revoked)."""
+
+
+class GmailClient:
+    def __init__(self, client_id: str, client_secret_getter: Callable[[], str],
+                 refresh_token_getter: Callable[[], str], http: httpx.AsyncClient,
+                 on_invalid_grant: Callable[[], None] | None = None):
+        self._client_id = client_id
+        self._secret = client_secret_getter
+        self._refresh = refresh_token_getter
+        self._http = http
+        self._on_invalid_grant = on_invalid_grant
+        self._token: str | None = None
+        self._expires_at = 0.0
+        self._messages: dict[str, dict] = {}
+
+    async def _access_token(self) -> str:
+        if self._token and time.monotonic() < self._expires_at - 60:
+            return self._token
+        try:
+            refresh_token = self._refresh()
+        except RuntimeError as exc:
+            raise GmailNotConnected("Gmail is not connected") from exc
+        r = await self._http.post(TOKEN_URL, data={
+            "grant_type": "refresh_token", "refresh_token": refresh_token,
+            "client_id": self._client_id, "client_secret": self._secret()})
+        if r.status_code == 400 and _error(r) == "invalid_grant":
+            self._token = None
+            if self._on_invalid_grant:
+                self._on_invalid_grant()
+            raise GmailNotConnected("Gmail access expired or was revoked; connect Gmail again")
+        r.raise_for_status()
+        data = r.json()
+        self._token = data["access_token"]
+        self._expires_at = time.monotonic() + float(data.get("expires_in", 3600))
+        return self._token
+
+    async def _get(self, path: str, params: dict) -> dict:
+        token = await self._access_token()
+        r = await self._http.get(f"{API}{path}", params=params, headers={"Authorization": f"Bearer {token}"})
+        r.raise_for_status()
+        return r.json()
+
+    async def search(self, q: str, max_results: int = 10) -> list[str]:
+        data = await self._get("/messages", {"q": q, "maxResults": max_results})
+        return [m["id"] for m in data.get("messages", [])]
+
+    async def _message(self, msg_id: str) -> dict:
+        if msg_id not in self._messages:
+            self._messages[msg_id] = await self._get(f"/messages/{msg_id}", {"format": "full"})
+        return self._messages[msg_id]
+
+    async def get_text(self, msg_id: str) -> tuple[str, str, str]:
+        payload = (await self._message(msg_id)).get("payload", {})
+        headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
+        chunks: list[str] = []
+        _collect(payload, chunks)
+        return headers.get("from", ""), headers.get("subject", ""), "\n".join(chunks)
+
+    async def internal_date(self, msg_id: str) -> datetime:
+        ms = int((await self._message(msg_id)).get("internalDate", 0))
+        return datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
+
+
+def _error(r: httpx.Response) -> str:
+    try:
+        return str(r.json().get("error", ""))
+    except ValueError:
+        return ""
+
+
+def _collect(part: dict, out: list[str]) -> None:
+    if part.get("mimeType") in ("text/plain", "text/html"):
+        data = (part.get("body") or {}).get("data")
+        if data:
+            out.append(base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace"))
+    for sub in part.get("parts", []) or []:
+        _collect(sub, out)
+
+
+_URL = re.compile(r"https?://[^\s<>\"'\\)\]]+")
+
+
+def extract_workday_links(body: str, host: str) -> list[str]:
+    host = host.lower()
+    seen: list[str] = []
+    for raw in _URL.findall(html.unescape(body)):
+        url = raw.rstrip(".,;:!?")
+        parts = urlsplit(url)
+        h = (parts.hostname or "").lower()
+        if parts.scheme != "https":
+            continue
+        if h == host or h.endswith(".myworkdayjobs.com") or h.endswith(".myworkday.com"):
+            if url not in seen:
+                seen.append(url)
+    return seen
+
+
+async def find_verification_link(client, host: str, since: datetime, timeout_s: float = 180,
+                                 poll_s: float = 10, sleep=asyncio.sleep) -> str | None:
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    waited = 0.0
+    while True:
+        for msg_id in await client.search(VERIFY_QUERY):
+            if await client.internal_date(msg_id) < since:
+                continue
+            _, _, body = await client.get_text(msg_id)
+            for link in extract_workday_links(body, host):
+                parts = urlsplit(link)
+                if any(w in f"{parts.path}?{parts.query}".lower() for w in VERIFY_WORDS):
+                    return link
+        if waited >= timeout_s:
+            return None
+        await sleep(poll_s)
+        waited += poll_s

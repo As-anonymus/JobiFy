@@ -54,3 +54,23 @@ def get_secret(name: str) -> str:
     if value:
         return value
     raise RuntimeError(f"Secret {name!r} not found in keyring or JOBAPP_{name.upper()}")
+
+
+def has_secret(name: str) -> bool:
+    try:
+        get_secret(name)
+    except RuntimeError:
+        return False
+    return True
+
+
+def set_secret(name: str, value: str) -> None:
+    keyring.set_password(KEYRING_SERVICE, name, value)
+
+
+def delete_secret(name: str) -> None:
+    """Remove a secret from the keyring; a missing secret is a no-op."""
+    try:
+        keyring.delete_password(KEYRING_SERVICE, name)
+    except keyring.errors.PasswordDeleteError:
+        pass

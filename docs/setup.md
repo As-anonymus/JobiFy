@@ -92,6 +92,17 @@ On a managed Mac where the Tailscale app can't be installed, build Tailscale int
 4. Open Credentials, then Create credentials, then OAuth client ID. Type: **Web application**. Leave **Authorised JavaScript origins** empty. Under **Authorised redirect URIs** add `<ts URL>/auth/callback`, and for testing on this Mac also `http://127.0.0.1:8000/auth/callback`. When testing locally, `JOBAPP_PUBLIC_BASE_URL` must be `http://127.0.0.1:8000` (the default) so the redirect URI matches.
 5. Note the Client ID and Client secret.
 
+### 4b. Gmail (reads Workday verification emails)
+
+The app can read your Gmail, read-only, to pick up the verification link Workday emails when it creates an account for you.
+
+1. In Google Cloud, open APIs & Services, then Library, and enable the **Gmail API**.
+2. Open OAuth consent screen, then Data access, and add the `https://www.googleapis.com/auth/gmail.readonly` scope. Testing mode with your own account as a test user is fine.
+3. Under Credentials, add `<ts URL>/auth/gmail/callback` (and `http://127.0.0.1:8000/auth/gmail/callback` for the Mac) to the OAuth client's **Authorised redirect URIs**.
+4. On the phone: More, then Connections, then **Connect Gmail**, and approve read-only access.
+
+In Testing mode Google expires Gmail access after 7 days; the app then shows **Connect Gmail** again and you repeat step 4.
+
 ## 5. Secrets
 
 Each command asks for the value without showing it, and saves it in the Mac keychain.

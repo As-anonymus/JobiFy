@@ -127,3 +127,22 @@ def make_application(session, make_job):
         return app
 
     return make
+
+
+@pytest.fixture
+def fake_keyring(monkeypatch):
+    """In-memory keyring so tests never touch the real Keychain."""
+    import keyring
+    import keyring.errors
+
+    store: dict[tuple[str, str], str] = {}
+
+    def delete_password(service, name):
+        if (service, name) not in store:
+            raise keyring.errors.PasswordDeleteError("missing")
+        del store[(service, name)]
+
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: store.get((service, name)))
+    monkeypatch.setattr(keyring, "set_password", lambda service, name, value: store.__setitem__((service, name), value))
+    monkeypatch.setattr(keyring, "delete_password", delete_password)
+    return store

@@ -2,7 +2,8 @@ from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
-from jobapp.config import Settings, get_secret
+from jobapp.config import Settings, get_secret, set_secret
+from jobapp.gmail import GMAIL_SCOPE
 
 GOOGLE_METADATA_URL = "https://accounts.google.com/.well-known/openid-configuration"
 
@@ -14,6 +15,13 @@ oauth.register(
     client_kwargs={"scope": "openid email profile"},
 )
 
+# Separate client so normal sign-in never asks for Gmail access.
+oauth.register(
+    name="gmail",
+    server_metadata_url=GOOGLE_METADATA_URL,
+    client_kwargs={"scope": "openid email " + GMAIL_SCOPE},
+)
+
 router = APIRouter()
 api_router = APIRouter()
 
@@ -21,6 +29,8 @@ api_router = APIRouter()
 def configure_oauth(settings: Settings) -> None:
     oauth.google.client_id = settings.google_client_id
     oauth.google.client_secret = get_secret("google_client_secret")
+    oauth.gmail.client_id = settings.google_client_id
+    oauth.gmail.client_secret = oauth.google.client_secret
 
 
 def require_owner(request: Request) -> str:
@@ -64,6 +74,32 @@ async def callback(request: Request):
         return PlainTextResponse("Not allowed", status_code=403)
     request.session["user"] = email
     return RedirectResponse("/", status_code=302)
+
+
+@router.get("/auth/gmail/connect")
+async def gmail_connect(request: Request, email: str = Depends(require_owner)):
+    redirect_uri = f"{callback_base(request)}/auth/gmail/callback"
+    return await oauth.gmail.authorize_redirect(
+        request, redirect_uri, access_type="offline", prompt="consent",
+        include_granted_scopes="true", login_hint=email)
+
+
+@router.get("/auth/gmail/callback")
+async def gmail_callback(request: Request, _: str = Depends(require_owner)):
+    settings: Settings = request.app.state.settings
+    try:
+        token = await oauth.gmail.authorize_access_token(request)
+    except OAuthError:
+        return PlainTextResponse("Gmail connection did not complete. Go back to the app and try again.", status_code=400)
+    info = token.get("userinfo") or {}
+    email = (info.get("email") or "").strip()
+    if not info.get("email_verified") or email.lower() != settings.owner_email.strip().lower():
+        return PlainTextResponse("Not allowed", status_code=403)
+    refresh = token.get("refresh_token")
+    if not refresh:
+        return PlainTextResponse("Google did not return a refresh token. Try connecting again.", status_code=400)
+    set_secret("gmail_refresh_token", refresh)
+    return RedirectResponse("/more", status_code=302)
 
 
 @router.post("/auth/logout")
