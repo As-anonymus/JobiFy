@@ -1,11 +1,13 @@
 """Passive recorder: the owner applies by hand while this saves Workday's apply-flow /wday/ JSON and DOM.
 
 It never clicks, types or navigates (apart from the single initial goto) and never closes dialogs.
-Before opening it prints the tenant's generated account password, once, for the owner's Create Account.
+Before opening it copies the tenant's generated account password to the clipboard (never printed) for the
+owner's Create Account.
 Usage: python -m jobapp.portals.workday.apply_recorder <job_url> [--out DIR]
 """
 import argparse
 import asyncio
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +19,11 @@ from jobapp.portals.naukri.apply_recorder import MAX_SECONDS, PROFILE_BUSY, Reco
 from jobapp.portals.workday.accounts import get_or_create_password
 from jobapp.portals.workday.urls import parse_careers_url
 from jobapp.tls import use_system_trust
+
+
+def copy_to_clipboard(text: str) -> None:
+    """macOS clipboard via pbcopy; the secret goes over stdin, never argv."""
+    subprocess.run(["pbcopy"], input=text.encode(), check=True)
 
 
 def wanted(url: str) -> bool:
@@ -50,8 +57,9 @@ async def main(argv: list[str] | None = None) -> int:
             print(PROFILE_BUSY)
             return 2
         password, created = get_or_create_password(site.tenant)
-        print(f"Workday password for {site.tenant} ({'new' if created else 'existing'}): {password}")
-        print("Use this exact password when you click Create Account.")
+        copy_to_clipboard(password)  # never printed: terminal output can end up in logs or transcripts
+        print(f"Workday password for {site.tenant} ({'new' if created else 'existing'}) copied to the clipboard.")
+        print("Paste it (Cmd+V) into both password boxes when you click Create Account.")
         print(f"Recording to {out}")
         rec = WorkdayRecorder(out)
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
