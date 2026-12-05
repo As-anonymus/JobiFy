@@ -75,3 +75,18 @@ Every value below became a `<...>` placeholder. In text nodes the placeholder is
 - **Not present**: no cookies, tokens or CSRF values. The session token sat only in `<script>` tags, and those were removed.
 
 Kept on purpose: all question texts, option lists, labels, automation ids, and Expedia's public text (privacy notices, including `privacy@expedia.com`, "Our email domain is @expediagroup.com"). Also kept: the country "India" and phone code "India (+91)". These are the tenant's reference values for the job's country, and the step structure needs them.
+
+## 16_haleon_my_information_source.html (Haleon, 2026-12-06)
+
+Copied from the DOM saved by the live Haleon failure. It contains three fields:
+- `formField-source`, the "How Did You Hear About Us?" prompt;
+- `formField-candidateIsPreviousWorker`, a fieldset/legend radio group with aria-required on the group;
+- `formField-legalName--firstName`.
+
+Scrubbing:
+- **Removed:** classes, styles, svg bodies, and closing tags left without a match.
+- **Replaced:** uuids became `haleonSourcePrompt` or `<id>`.
+- **Emptied:** the source pill "Haleon Careers Site" was taken out, so the prompt starts empty.
+- **Placeholder:** the given-name value is now `<firstName>`.
+
+The leak grep (ownerid, asha, rao, gmail.com, 84050, pune) found 0 hits.

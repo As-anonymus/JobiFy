@@ -361,7 +361,7 @@ class _ConsentDriver:
     async def _only_checkbox(self, *_a) -> None:
         raise FillError("Create Account has only the privacy checkbox to fill")
 
-    type_text = clear_text = choose_option = choose_prompt = set_date = _only_checkbox
+    type_text = clear_text = choose_option = choose_prompt = set_date = remove_pill = _only_checkbox
 
     async def prompt_options(self, field: FieldView, search: str) -> tuple[str, ...]:
         raise FillError("Create Account has only the privacy checkbox to fill")

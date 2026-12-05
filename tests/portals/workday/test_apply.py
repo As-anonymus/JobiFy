@@ -21,7 +21,7 @@ from jobapp.portals.workday import adapter as adapter_mod
 from jobapp.portals.workday import accounts
 from jobapp.portals.workday.adapter import WorkdayAdapter
 from jobapp.portals.workday.apply_page import PageState
-from jobapp.portals.workday.form import FieldView, FillError, StepView, consent_text, fill_step
+from jobapp.portals.workday.form import AutoChosen, FieldView, FillError, StepView, consent_text, fill_step
 from helpers import no_sleep
 
 COMPANY = "Expedia Group"
@@ -72,8 +72,13 @@ class FieldDriver:
     async def type_text(self, f, v): self.site.actions.append(("type", f.automation_id, v))
     async def clear_text(self, f): self.site.actions.append(("clear", f.automation_id))
     async def choose_option(self, f, v): self.site.actions.append(("choose", f.automation_id, v))
-    async def prompt_options(self, f, s): return ()
+    async def prompt_options(self, f, s):
+        if (hit := self.site.auto_pick.get(s)) is not None:  # round 5: chooses its single hit on Enter
+            self.site.actions.append(("auto", f.automation_id, hit))
+            raise AutoChosen(f.label, hit)
+        return ()
     async def choose_prompt(self, f, s, label): self.site.actions.append(("pick", f.automation_id, label))
+    async def remove_pill(self, f, label): self.site.actions.append(("unpick", f.automation_id, label))
     async def check(self, f): self.site.actions.append(("check", f.automation_id))
     async def set_date(self, f, d, m, y): self.site.actions.append(("date", f.automation_id))
 
@@ -84,7 +89,8 @@ class FakeSite:
                  field_error="", no_confirmation=False, read_error_at=None, unsupported_at=None,
                  next_text=None, loaded=True, applied_button=False, verify_on_form=False, create_error="",
                  upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False, unread_controls_at=None,
-                 fields_after=None, fields_never_at=None):
+                 fields_after=None, fields_never_at=None, auto_pick=None):
+        self.auto_pick = dict(auto_pick or {})
         self.unread_controls_at = unread_controls_at
         # Round 4: step title -> how many state() reads show its container before its fields render
         self.fields_after = dict(fields_after or {})
@@ -839,3 +845,31 @@ async def test_step_whose_fields_never_render_fails_without_next(make):
     assert r.outcome == "failed" and r.reason == f"{COMPANY}: the My Information step showed no fields"
     assert ("next", "My Information") not in site.actions and ("read", "My Information", COMPANY) not in site.actions
     assert r.screenshot and r.page_html
+
+
+# --- Round 5 (live Haleon): a prompt that chooses its single search hit by itself ---
+
+PROMPT_SOURCE = FieldView("source--source", "How Did You Hear About Us?", "choice", (), True, "")
+HALEON_INFO = ("applyFlowMyInfoPage", StepView("My Information", (PROMPT_SOURCE, JOB_TITLE), False))
+
+
+async def test_prompt_auto_choice_matching_rule_b_is_kept_and_the_flow_continues(make):
+    store_password()
+    site = FakeSite(steps=[HALEON_INFO, REVIEW], auto_pick={"Career Site": "Haleon Careers Site"})
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason
+    assert ("auto", "source--source", "Haleon Careers Site") in site.actions
+    assert not [a for a in site.actions if a[0] in ("unpick", "pick")]
+    assert ("next", "My Information") in site.actions
+
+
+async def test_prompt_wrong_auto_choice_is_undone_and_asked_without_next(make):
+    store_password()
+    site = FakeSite(steps=[HALEON_INFO, REVIEW], auto_pick={s: "Agency Referral" for s in (
+        "Career Site", "Careers", "Company Website", "Advert", "Job Board", "Job Portal", "Job Site", "Naukri",
+        "LinkedIn")})
+    bank = AnswerBank([WORKED_A, CONSENT_A])  # no saved source answer
+    r = await make(site).apply(job(), bank)
+    assert r.outcome == "needs_answer" and [q.text for q in r.questions] == ["How did you hear about us"]
+    assert ("unpick", "source--source", "Agency Referral") in site.actions
+    assert ("next", "My Information") not in site.actions

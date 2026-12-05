@@ -10,7 +10,7 @@ import pytest
 from jobapp.answers import AnswerBank, Question
 from jobapp.models import AnswerEntry
 from jobapp.portals.workday.form import (
-    FieldView, FillOutcome, StepView, fill_step, national_number, parse_date,
+    AutoChosen, FieldView, FillError, FillOutcome, StepView, fill_step, national_number, parse_date,
 )
 from helpers import no_sleep
 
@@ -66,6 +66,9 @@ class FakeDriver:
 
     async def choose_prompt(self, field, search, label):
         self.calls.append(("pick", field.automation_id, label))
+
+    async def remove_pill(self, field, label):
+        self.calls.append(("unpick", field.automation_id, label))
 
     async def check(self, field):
         self.calls.append(("check", field.automation_id))
@@ -693,3 +696,83 @@ async def test_how_did_you_hear_prompt_without_a_group_match_uses_the_bank_then_
     out, _ = await run([f], [], driver=driver)
     assert [c for c in driver.calls if c[0] == "pick"] == [] and [q.text for q in out.unknown] == \
         ["How did you hear about us"]
+
+
+# --- Round 5 (live Haleon): a prompt that picks its single search hit on Enter ---
+
+class AutoDriver(FakeDriver):
+    """A prompt whose search auto-selects its one hit (Haleon "How Did You Hear About Us?")."""
+
+    def __init__(self, auto, prompt_results=None, undo_ok=True):
+        super().__init__(prompt_results)
+        self.auto, self.undo_ok, self.pills = auto, undo_ok, {}
+
+    async def prompt_options(self, field, search):
+        self.calls.append(("search", field.automation_id, search))
+        hit = self.auto.get(field.automation_id, {}).get(search)
+        if hit is not None:
+            self.pills[field.automation_id] = hit
+            raise AutoChosen(field.label, hit)
+        return tuple(self.prompt_results.get(field.automation_id, ()))
+
+    async def remove_pill(self, field, label):
+        self.calls.append(("unpick", field.automation_id, label))
+        if not self.undo_ok:
+            raise FillError(f"Could not undo an automatic choice in '{field.label}'")
+        self.pills.pop(field.automation_id, None)
+
+
+HALEON_SOURCE = F("source--source", "How Did You Hear About Us?", "choice", (), True)
+GIVEN = F("legalName--firstName", "Given Name(s)", required=True, value="ASHA")
+
+
+async def test_auto_selected_source_matching_rule_b_is_accepted_and_the_rest_filled():
+    driver = AutoDriver({"source--source": {"Career Site": "Haleon Careers Site"}})
+    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Asha", ["given name s"], id=1)], driver=driver)
+    assert out.unknown == () and out.unsupported is None and out.filled == (1,)
+    assert driver.pills == {"source--source": "Haleon Careers Site"}
+    assert ("unpick", "source--source", "Haleon Careers Site") not in driver.calls
+    assert not [c for c in driver.calls if c[0] == "pick"]  # nothing re-searched or re-picked
+    assert ("type", "legalName--firstName", "Asha") in driver.calls
+
+
+async def test_auto_selected_wrong_source_is_undone_and_search_goes_on():
+    driver = AutoDriver({"source--source": {"Career Site": "Agency Referral"}},
+                        prompt_results={"source--source": ("Job Board - Naukri",)})
+    out, _ = await run([HALEON_SOURCE], [], driver=driver)
+    assert ("unpick", "source--source", "Agency Referral") in driver.calls and driver.pills == {}
+    assert [c for c in driver.calls if c[0] == "pick"] == [("pick", "source--source", "Job Board - Naukri")]
+
+
+async def test_auto_selected_wrong_source_with_nothing_else_is_asked():
+    driver = AutoDriver({"source--source": {"Career Site": "Agency Referral"}})
+    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Asha", ["given name s"], id=1)], driver=driver)
+    assert driver.pills == {} and [q.text for q in out.unknown] == ["How did you hear about us"]
+    assert out.filled == () and not driver.fills()[1:]  # only the undo: nothing typed
+
+
+async def test_failed_undo_is_unsupported():
+    driver = AutoDriver({"source--source": {"Career Site": "Agency Referral"}}, undo_ok=False)
+    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Asha", ["given name s"], id=1)], driver=driver)
+    assert out.unsupported == "Could not undo an automatic choice in 'How Did You Hear About Us?'"
+    assert not [c for c in driver.calls if c[0] == "type"]
+
+
+async def test_auto_selected_bank_answer_is_accepted_wrong_one_undone():
+    study = F("education-1--fieldOfStudy", "Field of Study", "choice", required=True)
+    entry = E("Field of study", "Computer Science", ["field of study"], "choice", id=2)
+    driver = AutoDriver({study.automation_id: {"Computer Science": "Computer Science"}})
+    out, _ = await run([study], [entry], driver=driver)
+    assert out.filled == (2,) and out.unknown == () and not [c for c in driver.calls if c[0] in ("pick", "unpick")]
+
+    driver = AutoDriver({study.automation_id: {"Computer Science": "Computer Engineering"}})
+    out, _ = await run([study], [entry], driver=driver)
+    assert ("unpick", study.automation_id, "Computer Engineering") in driver.calls and driver.pills == {}
+    assert [q.text for q in out.unknown] == ["Field of study"] and out.filled == ()
+
+
+async def test_existing_source_pill_is_left_alone():
+    f = F("source--source", "How Did You Hear About Us?", "choice", (), True, "Haleon Careers Site")
+    driver = AutoDriver({"source--source": {"Career Site": "Haleon Careers Site"}})
+    out, _ = await run([f], [], driver=driver)
+    assert driver.calls == [] and out == FillOutcome((), (), None)

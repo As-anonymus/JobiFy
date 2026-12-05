@@ -97,7 +97,11 @@ function showPrompt(input, search) {
   const key = input.id.split('--').pop();
   const all = PROMPTS[key] || [];
   const q = (input.value || '').toLowerCase();
-  const items = search ? all.filter(o => o.toLowerCase().includes(q)) : all.slice(0, 2);
+  // Word-prefix search, like Workday's server search ("Career Site" finds "Haleon Careers Site");
+  // __SEARCH_ALL: every search returns the whole list (a prompt that ignores the text).
+  const words = q.split(/\s+/).filter(Boolean);
+  const hit = o => words.every(w => o.toLowerCase().split(/[^a-z0-9+]+/).some(x => x.startsWith(w)));
+  const items = search ? (window.__SEARCH_ALL ? all : all.filter(hit)) : all.slice(0, 2);
   const prompt = el('div', {'data-associated-widget': container.id, 'data-automation-id': 'responsiveMonikerPrompt',
                             'data-automation-type': 'singleSelectPrompt', 'aria-busy': 'true'});
   const popper = el('div', {'data-behavior-click-outside-close': 'topmost', 'data-popper-placement': 'bottom'});
@@ -136,7 +140,10 @@ function pickPrompt(item) {
   }
   ul.innerHTML = '';
   const li = el('li', {role: 'presentation', 'data-automation-id': 'menuItem'});
-  const pill = el('div', {role: 'option', 'data-automation-id': 'selectedItem'});
+  const pill = el('div', {role: 'option', 'data-automation-id': 'selectedItem',
+                          'aria-label': label + ', press delete to clear value.'});
+  pill.appendChild(el('div', {'data-automation-id': 'DELETE_charm', role: 'presentation', 'aria-hidden': 'true',
+                              style: 'display:inline-block;width:12px;height:12px'}));  // an icon, no text
   pill.appendChild(el('p', {'data-automation-id': 'promptOption', 'data-automation-label': label}, label));
   li.appendChild(pill);
   ul.appendChild(li);
@@ -158,6 +165,14 @@ document.addEventListener('click', (e) => {
     btn.setAttribute('value', li.dataset.value);
     btn.nextElementSibling.value = li.dataset.value;
     closeListbox();
+    return;
+  }
+  const charm = e.target.closest('[data-automation-id="selectedItemList"] [data-automation-id="DELETE_charm"]');
+  if (charm) {
+    const container = charm.closest('[data-automation-id="multiSelectContainer"]');
+    charm.closest('li').remove();
+    container.querySelector('[data-automation-id="promptAriaInstruction"]').textContent = '';
+    window.__pillsRemoved = (window.__pillsRemoved || 0) + 1;
     return;
   }
   const item = e.target.closest('[data-automation-id="responsiveMonikerPrompt"] [data-automation-id="menuItem"]');
@@ -377,14 +392,17 @@ async def test_text_read_and_write_target_the_same_control(page):
     assert await value(page, "#t1") == "" and await value(page, "#t0") == ""
 
 
-async def test_reading_options_that_select_a_value_is_unsupported(page):
-    # A prompt that selects the unique search result by itself on Enter
+async def test_prompt_choosing_the_wanted_value_by_itself_is_accepted(page):
+    # A prompt that selects the unique search result by itself on Enter (round 5: accepted when wanted)
     await load(page, "07_my_experience.html", "window.__AUTO_PICK_PROMPT = true")
     bank = AnswerBank([E(1, "Degree", "Bachelors", ["degree"], "choice"),
                        E(2, "Field of study", "Biology", ["field of study"], "choice")])
     out = await fill_step(page, await read(page), bank, no_sleep)
-    assert out.unsupported == "Reading options changed 'Field of Study'" and out.filled == ()
-    assert await text(page, "#education-191--degree") == "Select One"
+    assert out.unsupported is None and out.unknown == () and set(out.filled) == {1, 2}
+    pills = page.locator('[data-automation-id="formField-fieldOfStudy"] [data-automation-id="selectedItemList"] '
+                         '[data-automation-id="promptOption"]')
+    assert await pills.evaluate_all("els => els.map(e => e.dataset.automationLabel)") == ["Biology"]
+    assert await text(page, "#education-191--degree") == "Bachelors"
 
     # A dropdown that selects an option when opened: read_step refuses the step
     await load(page, "09_application_questions.html", "window.__AUTO_PICK_LISTBOX = true")
@@ -595,3 +613,48 @@ async def test_round3_radio_filled_by_clicking_the_option(page):
     assert await page.is_checked("#rel-0") and await page.is_checked("#sh-1")
     assert not await page.is_checked("#nl-0") and not await page.is_checked("#nl-1")  # optional: untouched
     assert 70 in out.filled
+
+
+
+# --- Round 5 (live Haleon): the source prompt picks its single hit on Enter ---
+
+HALEON_SOURCES = ["Haleon Careers Site", "Agency Referral", "Employee Referral"]
+
+
+async def haleon(page, extra: str = "") -> None:
+    await load(page, "16_haleon_my_information_source.html",
+               f"window.__PROMPTS.source = {json.dumps(HALEON_SOURCES)}; window.__AUTO_PICK_PROMPT = true;"
+               "document.getElementById('name--legalName--firstName').value = 'JANE';" + extra)
+
+
+async def source_pills(page) -> list[str]:
+    return await page.locator('[data-automation-id="formField-source"] [data-automation-id="selectedItemList"] '
+                              '[data-automation-id="promptOption"]').evaluate_all(
+        "els => els.map(e => e.getAttribute('data-automation-label'))")
+
+
+async def test_haleon_auto_chosen_source_is_accepted_and_the_step_filled(page):
+    await haleon(page)
+    step = await read(page, company="Haleon")
+    f = by_key(step)
+    assert (f["source"].kind, f["source"].required) == ("choice", True)
+    assert (f["candidateIsPreviousWorker"].options, f["candidateIsPreviousWorker"].required) == (("Yes", "No"), True)
+    prev = E(70, "Previously worked for this company", "No", ["previously worked for this company"], "choice")
+    out = await fill_step(page, step, AnswerBank([*NAMES, prev]), no_sleep, company="Haleon")
+    assert out.unsupported is None and out.unknown == (), out
+    assert await source_pills(page) == ["Haleon Careers Site"]
+    assert await value(page, "#name--legalName--firstName") == "Jane"
+    assert await page.is_checked('input[name="candidateIsPreviousWorker"][value="false"]')
+    assert set(out.filled) == {1, 70}
+
+
+async def test_haleon_wrong_auto_choice_is_removed_and_asked(page):
+    await haleon(page, "window.__PROMPTS.source = ['Agency Referral']; window.__SEARCH_ALL = true;")
+    prev = E(70, "Previously worked for this company", "No", ["previously worked for this company"], "choice")
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([*NAMES, prev]), no_sleep,
+                          company="Haleon")
+    assert out.unsupported is None and [q.text for q in out.unknown] == ["How did you hear about us"]
+    assert await source_pills(page) == [] and await page.evaluate("window.__pillsRemoved") >= 1
+    assert await value(page, "#name--legalName--firstName") == "JANE"  # nothing filled
+    assert not await page.is_checked('input[name="candidateIsPreviousWorker"][value="false"]')
+    assert await page.evaluate("window.__nextClicks") == 0

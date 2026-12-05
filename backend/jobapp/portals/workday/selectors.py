@@ -58,6 +58,12 @@ LISTBOX_OPTION = 'li[role="option"]'  # placeholder "Select One" has data-value=
 PROMPT_CONTAINER = '[data-automation-id="multiSelectContainer"]'
 PROMPT_INPUT = 'input[placeholder="Search"]'  # no type attribute; its value is the search text
 PROMPT_PILL = '[data-automation-id="selectedItemList"] [data-automation-id="promptOption"]'  # data-automation-label
+# Round 5 (Haleon DOM, 2026-12-06): a pill is `selectedItem` (aria-label "<label>, press delete to clear
+# value.") holding a `DELETE_charm` and the `promptOption`. Haleon's source prompt picks a unique search hit
+# on Enter by itself (no "Search Results" list).
+PROMPT_SELECTED_ITEM = '[data-automation-id="selectedItemList"] [data-automation-id="selectedItem"]'
+PROMPT_DELETE = '[data-automation-id="DELETE_charm"]'
+PROMPT_OPTION_ANY = '[data-automation-id="promptOption"]'
 # Opened popper (08_my_experience_field_of_study_search.html): associated with the container's id.
 PROMPT_POPUP = '[data-automation-id="responsiveMonikerPrompt"][data-associated-widget={id}]'  # quoted id
 PROMPT_BUSY_ATTR = "aria-busy"  # "true" while loading (#203)

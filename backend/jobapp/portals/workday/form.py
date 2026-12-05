@@ -81,6 +81,15 @@ class FillError(Exception):
     """A DOM action did not take effect; the message is the reason for the caller."""
 
 
+class AutoChosen(FillError):
+    """A prompt chose a value by itself on a search (round 5, Haleon: its single hit on Enter). `label` is
+    the new pill. The caller accepts it when it is the intended value, else removes it (remove_pill)."""
+
+    def __init__(self, field_label: str, label: str):
+        super().__init__(f"'{field_label}' chose '{label}' by itself")
+        self.label = label
+
+
 # --- Which bank question a field is ---
 
 # Standard field keys (§5, §6) → the seeded bank entry's label, so answers land in the seeds.
@@ -511,6 +520,8 @@ class StepDriver(Protocol):
 
     async def choose_prompt(self, field: FieldView, search: str, label: str) -> None: ...
 
+    async def remove_pill(self, field: FieldView, label: str) -> None: ...
+
     async def check(self, field: FieldView) -> None: ...
 
     async def set_date(self, field: FieldView, day: int, month: int, year: int) -> None: ...
@@ -544,10 +555,13 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
     if unsupported:
         return FillOutcome((), _unique(unknown), unsupported[0])
     ready: list[_Action] = []
+    accepted: list[int] = []  # prompts that chose the intended answer by themselves (round 5)
     try:
         for i, a in planned:
             if a.op == "source":  # owner decision B on a searchable prompt, then the bank
                 found = await _source_by_search(driver, a.field, delay)
+                if found is not None and found[0] is None:  # the prompt chose it by itself: done
+                    continue
                 if found is None and (e := _saved(bank, a.value, False)) is not None:
                     a = replace(a, op="prompt", value=e.answer.strip(), entry_id=e.id)
                 elif found is None:
@@ -563,8 +577,21 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
             # A prompt's options exist only after a search: look first (nothing is selected), so an
             # answer matching no option is asked before anything on the step is filled.
             await delay()
-            options = await driver.prompt_options(a.field, a.value)
             text = question_text(a.field, step, company)
+            try:
+                options = await driver.prompt_options(a.field, a.value)
+            except AutoChosen as auto:  # round 5: accept it when it is the intended answer, else undo
+                r = _resolve(bank, Question(text, "choice", (auto.label,)), is_consent(a.field))
+                label = r.value if r is not None else (
+                    _pick_code(a.value, (auto.label,)) if field_key(a.field) == COUNTRY_CODE_KEY else None)
+                if label == auto.label:
+                    if a.entry_id is not None:
+                        accepted.append(a.entry_id)
+                    continue
+                await _undo(driver, a.field, auto.label, delay)
+                if a.field.required:
+                    unknown.append((i, Question(text, "text")))
+                continue
             r = _resolve(bank, Question(text, "choice", options), is_consent(a.field))
             label = r.value if r is not None else (
                 _pick_code(a.value, options) if field_key(a.field) == COUNTRY_CODE_KEY else None)
@@ -576,7 +603,7 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
         return FillOutcome((), _unique(unknown), _reason(e))
     if unknown:
         return FillOutcome((), _unique(unknown), None)
-    filled: list[int] = []
+    filled: list[int] = list(dict.fromkeys(accepted))
     try:
         for a in ready:
             await delay()
@@ -588,16 +615,34 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
     return FillOutcome(tuple(filled), (), None)
 
 
-async def _source_by_search(driver, f: FieldView, delay: Delay) -> tuple[str, str] | None:
-    """(search, option) for owner decision B on a prompt. A search lists matching leaves at every level of
-    a hierarchical picker, so one level of sub-lists is covered. Groups are tried in order."""
+async def _source_by_search(driver, f: FieldView, delay: Delay) -> tuple[str | None, str] | None:
+    """(search, option) for owner decision B on a prompt; (None, option) when the prompt chose that option
+    by itself (round 5). A search lists matching leaves at every level of a hierarchical picker, so one
+    level of sub-lists is covered. Groups are tried in order; an automatic choice outside the group being
+    searched is undone."""
     for searches, pattern in SOURCE_GROUPS:
         for search in searches:
             await delay()
-            for option in await driver.prompt_options(f, search):
+            try:
+                options = await driver.prompt_options(f, search)
+            except AutoChosen as auto:
+                if pattern.search(auto.label):
+                    return None, auto.label
+                await _undo(driver, f, auto.label, delay)
+                continue
+            for option in options:
                 if pattern.search(option):
                     return search, option
     return None
+
+
+async def _undo(driver, f: FieldView, label: str, delay: Delay) -> None:
+    """Remove a pill the prompt chose by itself; FillError (the step stops) when it stays."""
+    await delay()
+    try:
+        await driver.remove_pill(f, label)
+    except (FillError, PlaywrightError):
+        raise FillError(f"Could not undo an automatic choice in '{f.label}'") from None
 
 
 def _reason(e: Exception) -> str:
@@ -784,7 +829,10 @@ class PlaywrightStepDriver:
         return container, container.locator(S.PROMPT_INPUT).first, self._page.locator(S.PROMPT_POPUP.format(id=_q(cid)))
 
     async def _search(self, f: FieldView, search: str):
+        """Type a search and press Enter. Returns (container, box, popup, result labels, auto) where `auto`
+        is a pill the prompt added by itself (round 5, Haleon: its single hit chosen on Enter), else None."""
         container, box, popup = await self._prompt(f)
+        before = await self._pills(container)
         await box.click(timeout=ACTION_TIMEOUT_MS)
         await box.fill("", timeout=ACTION_TIMEOUT_MS)
         await box.press_sequentially(search, delay=random.randint(*TYPE_DELAY_MS),
@@ -792,14 +840,19 @@ class PlaywrightStepDriver:
         await box.press("Enter", timeout=ACTION_TIMEOUT_MS)  # server search, "Search Results (n)" (#217-#218)
 
         async def results():
+            if await self._pills(container) != before:  # chose something by itself: no list to wait for
+                return True
             if not await popup.count() or await popup.get_attribute(S.PROMPT_BUSY_ATTR) == "true":
                 return False
             title = popup.locator(S.PROMPT_TITLE)
             return await title.count() > 0 and (await title.first.inner_text()).strip() == S.PROMPT_RESULTS_TITLE
         await _poll(results, PROMPT_TIMEOUT_S)  # no "Search Results" header in time: use what is listed
+        new = [p for p in await self._pills(container) if p not in before]
+        if new:
+            return container, box, popup, (), new[0]
         labels = await popup.locator(S.PROMPT_OPTION).evaluate_all(
             "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())")
-        return container, box, popup, tuple(x for x in labels if x)
+        return container, box, popup, tuple(x for x in labels if x), None
 
     @staticmethod
     async def _pills(container) -> list[str]:
@@ -807,25 +860,78 @@ class PlaywrightStepDriver:
             "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())")
 
     async def prompt_options(self, f: FieldView, search: str) -> tuple[str, ...]:
-        """Search a prompt and list the results without selecting. FillError when the search itself
-        selected something (e.g. a widget picking a unique result on Enter)."""
+        """Search a prompt and list the results without selecting. AutoChosen when the search itself
+        selected something (round 5, Haleon: a unique result picked on Enter): the caller accepts or undoes
+        it. FillError when the pills changed some other way."""
         try:
             container, _, _ = await self._prompt(f)
             before = await self._pills(container)
-            _, box, popup, labels = await self._search(f, search)
-            await box.fill("", timeout=ACTION_TIMEOUT_MS)  # leave nothing behind: no selection, no search
-            await box.press("Escape", timeout=ACTION_TIMEOUT_MS)
-            await _poll(lambda: _gone(popup), CLOSE_TIMEOUT_S)
+            _, box, popup, labels, auto = await self._search(f, search)
+        except PlaywrightError as e:
+            raise FillError(f"Could not search the options of '{f.label}'") from e
+        if auto is None:
+            try:
+                await box.fill("", timeout=ACTION_TIMEOUT_MS)  # leave nothing behind: no selection, no search
+                await box.press("Escape", timeout=ACTION_TIMEOUT_MS)
+                await _poll(lambda: _gone(popup), CLOSE_TIMEOUT_S)
+            except PlaywrightError as e:
+                raise FillError(f"Could not search the options of '{f.label}'") from e
+        else:
+            await self._dismiss(box)
+        try:
             after = await self._pills(container)
         except PlaywrightError as e:
             raise FillError(f"Could not search the options of '{f.label}'") from e
+        new = [p for p in after if p not in before]
+        if new:
+            raise AutoChosen(f.label, new[0])
         if after != before:
             raise FillError(f"Reading options changed '{f.label}'")
         return labels
 
+    @staticmethod
+    async def _dismiss(box) -> None:
+        """Best effort: close whatever the prompt still shows after choosing by itself."""
+        try:
+            if await box.is_visible():
+                await box.press("Escape", timeout=ACTION_TIMEOUT_MS)
+        except PlaywrightError:
+            pass
+
+    async def remove_pill(self, f: FieldView, label: str) -> None:
+        """Remove the pill `label` from this prompt (its DELETE_charm; Delete on the pill as a fallback)
+        and check it is gone. FillError when it stays."""
+        reason = f"Could not undo an automatic choice in '{f.label}'"
+        try:
+            container, box, _ = await self._prompt(f)
+            item = container.locator(S.PROMPT_SELECTED_ITEM).filter(
+                has=self._page.locator(f"{S.PROMPT_OPTION_ANY}[data-automation-label={_q(label)}]")).first
+
+            async def gone():
+                return label not in await self._pills(container)
+            if await gone():
+                return
+            charm = item.locator(S.PROMPT_DELETE)
+            try:
+                await charm.first.click(timeout=ACTION_TIMEOUT_MS)
+            except PlaywrightError:
+                await item.click(timeout=ACTION_TIMEOUT_MS)
+                await item.press("Delete", timeout=ACTION_TIMEOUT_MS)
+            ok = await _poll(gone, LISTBOX_TIMEOUT_S)
+            await self._dismiss(box)
+        except PlaywrightError as e:
+            raise FillError(reason) from e
+        if not ok:
+            raise FillError(reason)
+
     async def choose_prompt(self, f: FieldView, search: str, label: str) -> None:
         try:
-            container, _, popup, labels = await self._search(f, search)
+            container, _, popup, labels, auto = await self._search(f, search)
+            if auto == label:  # chose the wanted option by itself (round 5)
+                return
+            if auto is not None:
+                await self.remove_pill(f, auto)
+                raise FillError(f"'{f.label}' chose '{auto}' by itself instead of '{label}'")
             if label not in labels:
                 raise FillError(f"'{label}' is no longer an option of '{f.label}'")
             await popup.locator(f"{S.PROMPT_OPTION}[data-automation-label={_q(label)}]").first.click(
