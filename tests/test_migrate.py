@@ -29,3 +29,18 @@ def test_new_columns_get_scalar_defaults():
     with engine.connect() as conn:
         row = conn.execute(text("SELECT pending_questions, priority, last_error FROM applications")).one()
     assert tuple(row) == ("[]", 0, "")
+
+
+def test_migrate_adds_invite_columns_keeps_rows():
+    engine = db.make_engine("sqlite://", poolclass=StaticPool)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE jobs (id INTEGER PRIMARY KEY, title VARCHAR)"))
+        conn.execute(text("INSERT INTO jobs (id, title) VALUES (1, 'old job')"))
+    added = ensure_columns(engine)
+    for col in ("invite_kind", "invite_source", "invite_form_url", "invite_message", "invite_reply_to"):
+        assert f"jobs.{col}" in added
+    with engine.connect() as conn:
+        row = conn.execute(text(
+            "SELECT title, invite_kind, invite_source, invite_form_url, invite_message, invite_reply_to FROM jobs"
+        )).one()
+    assert tuple(row) == ("old job", None, None, None, "", None)

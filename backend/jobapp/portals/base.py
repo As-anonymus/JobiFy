@@ -12,6 +12,15 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
+class InviteInfo:
+    kind: Literal["direct", "form", "mail"]
+    source: str  # e.g. "nvite" or "pro"
+    form_url: str | None
+    message: str  # the recruiter's text with tags stripped
+    reply_to: str | None
+
+
+@dataclass(frozen=True)
 class JobPosting:
     portal: str
     portal_job_id: str
@@ -28,6 +37,7 @@ class JobPosting:
     salary_text: str = ""
     skills: tuple[str, ...] = ()
     description: str = ""
+    invite: InviteInfo | None = None
 
 
 @dataclass(frozen=True)

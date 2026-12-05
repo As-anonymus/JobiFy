@@ -183,6 +183,10 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
         dedupe_key=dedupe_key(p.company, p.title),
         first_seen_at=now,
     )
+    if p.invite is not None:
+        job.invite_kind, job.invite_source = p.invite.kind, p.invite.source
+        job.invite_form_url, job.invite_message = p.invite.form_url, p.invite.message
+        job.invite_reply_to = p.invite.reply_to
     # A fallback detail (complete=False) has no external_url, so it may be a company-site job: Review.
     # A Workday redirect queues for the Workday adapter (its own auto-apply decision); any other
     # external kind is Review.

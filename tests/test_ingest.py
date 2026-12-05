@@ -190,3 +190,20 @@ def test_urls_helpers_are_the_single_definition():
         "https://a.wd3.myworkdayjobs.com/S/job/x_R1"
     assert workday_requisition("https://a.wd3.myworkdayjobs.com/S/job/x/Title_JR-9") == ("a", "jr-9")
     assert normalise_workday_url("nonsense") is None and workday_requisition("https://example.com/a_b") is None
+
+
+def test_store_match_copies_invite_fields(session):
+    from jobapp.portals.base import InviteInfo
+
+    inv = InviteInfo(kind="form", source="nvite", form_url="https://forms.gle/a", message="hi", reply_to=None)
+    app = store_match(session, select_new_matches(session, [posting("N1", invite=inv)], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    j = app.job
+    assert (j.invite_kind, j.invite_source, j.invite_form_url, j.invite_message, j.invite_reply_to) == (
+        "form", "nvite", "https://forms.gle/a", "hi", None)
+
+
+def test_store_match_without_invite_leaves_fields_empty(session):
+    app = store_match(session, select_new_matches(session, [posting("N1")], [spec(id=1)], NOW)[0][0], DETAIL, NOW)
+    j = app.job
+    assert (j.invite_kind, j.invite_source, j.invite_form_url, j.invite_message, j.invite_reply_to) == (
+        None, None, None, "", None)
