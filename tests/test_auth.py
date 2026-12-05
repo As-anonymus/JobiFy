@@ -18,7 +18,7 @@ def test_owner_callback_sets_session(client, fake_google):
     fake_google(email="owner@example.com", verified=True)
     r = client.get("/auth/callback", follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == "/"
-    assert client.get("/api/me").json() == {"email": "owner@example.com"}
+    assert client.get("/api/me").json() == {"email": "owner@example.com", "name": ""}
 
 
 def test_owner_email_case_insensitive(client, fake_google):
@@ -96,7 +96,7 @@ def test_login_from_the_phone_uses_public_callback(client, monkeypatch):
 
 
 def test_owner_client_fixture(owner_client):
-    assert owner_client.get("/api/me").json() == {"email": "owner@example.com"}
+    assert owner_client.get("/api/me").json() == {"email": "owner@example.com", "name": ""}
 
 
 def test_cancelled_google_sign_in_is_a_clear_400(client, monkeypatch):
@@ -131,3 +131,17 @@ def test_every_api_route_requires_owner(client):
             checked.append((method, route.path))
     assert ("GET", "/api/me") in checked and ("POST", "/api/portals/{portal}/scan") in checked
     assert len(checked) >= 20
+
+
+def test_me_name_comes_from_the_answer_bank(client, fake_google, session):
+    from sqlalchemy import select
+
+    from jobapp.models import AnswerEntry
+
+    fake_google(email="owner@example.com", verified=True)
+    client.get("/auth/callback", follow_redirects=False)
+    for label, answer in (("First name", " Asha "), ("Last name", "Rao")):
+        entry = session.scalars(select(AnswerEntry).where(AnswerEntry.label == label)).one()
+        entry.answer = answer
+    session.commit()
+    assert client.get("/api/me").json()["name"] == "Asha Rao"

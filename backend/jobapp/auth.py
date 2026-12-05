@@ -2,7 +2,12 @@ from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from jobapp.config import Settings, get_secret, set_secret
+from jobapp.db import get_session
+from jobapp.models import AnswerEntry
 from jobapp.gmail import GMAIL_SCOPE
 
 GOOGLE_METADATA_URL = "https://accounts.google.com/.well-known/openid-configuration"
@@ -112,5 +117,9 @@ async def logout(request: Request) -> Response:
 
 
 @api_router.get("/api/me")
-def me(email: str = Depends(require_owner)) -> dict[str, str]:
-    return {"email": email}
+def me(email: str = Depends(require_owner), session: Session = Depends(get_session)) -> dict[str, str]:
+    """The owner's display name comes from the answer bank (First name + Last name), never the email."""
+    rows = dict(session.execute(
+        select(AnswerEntry.label, AnswerEntry.answer).where(AnswerEntry.label.in_(("First name", "Last name")))).all())
+    name = " ".join(part for part in (rows.get("First name", "").strip(), rows.get("Last name", "").strip()) if part)
+    return {"email": email, "name": name}

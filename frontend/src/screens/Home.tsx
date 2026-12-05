@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
-import { firstName, lastScanLabel, nextScanLabel } from "../api/format";
+import { lastScanLabel, nextScanLabel } from "../api/format";
 import type { Home as HomeData, PortalHealth } from "../api/types";
 import { useToast } from "../components/Toast";
 import { logoColor } from "../components/JobCard";
@@ -78,8 +78,8 @@ function PortalSection({ p, paused, onScan, scanning, pill }: { p: PortalHealth;
 export default function Home() {
   const qc = useQueryClient();
   const toast = useToast();
-  const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
-  const name = firstName(me.data?.email);
+  const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string; name: string }>("/api/me") });
+  const name = me.data?.name || null;
   const [watch, setWatch] = useState<Record<string, Watch>>({});
   const { data, isError, error, dataUpdatedAt } = useQuery({
     queryKey: ["home"],
