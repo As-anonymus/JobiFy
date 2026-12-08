@@ -123,6 +123,17 @@ JOB_HEADER = '[data-automation-id="jobPostingHeader"]'  # its parent holds only 
 JOB_DESCRIPTION = '[data-automation-id="jobPostingDescription"]'  # never scanned for markers (free text)
 REQUISITION_ID = '[data-automation-id="requisitionId"] dd'  # "R-111579"; the URL slug ends "_R-111579-1"
 APPLY_BUTTON = 'a[data-automation-id="adventureButton"]'  # text "Apply", role=button (#41)
+# A job with a saved draft (Cisco, 2026-12-08; 17_job_continue_application.html): instead of Apply, the
+# job posting shows `a[role=button][data-automation-id="continueButton"]` "Continue Application" whose href
+# is the job URL + "/apply". Looked for only inside the job posting; Apply wins when both show.
+JOB_POSTING_PAGE = '[data-automation-id="jobPostingPage"]'
+CONTINUE_APPLICATION_BUTTON = '[data-automation-id="jobPostingPage"] a[data-automation-id="continueButton"]'
+# "Continue / Start Over" choice when resuming a draft: UNOBSERVED. Recognised only as a dialog with a
+# button or link whose whole text is "Continue" or "Continue Application" (and no Autofill link, so not
+# the Start Your Application popup); only that button is ever clicked, never "Start Over" / delete.
+DIALOG = '[role="dialog"], [role="alertdialog"]'
+DIALOG_ACTION = 'button, a[role="button"], [role="button"]'
+RESUME_CONTINUE_RE = r"^continue( application)?$"
 # "Start Your Application" popup (§1, #42) and its mode links.
 START_POPUP = '[data-automation-id="wd-popup-frame"][role="dialog"]'
 AUTOFILL_LINK = 'a[data-automation-id="autofillWithResume"]'

@@ -60,7 +60,9 @@ class PageState:
     url: str = ""
     captcha: bool = False
     applied_marker: bool = False
-    apply_button: bool = False  # shown and enabled
+    apply_button: bool = False  # shown and enabled: Apply, or Continue Application on a saved draft
+    draft: bool = False  # the job page's control is "Continue Application" (round 6, Cisco)
+    resume_dialog: bool = False  # an (unobserved) "Continue / Start Over" dialog offers Continue
     requisition: str = ""
     popup: bool = False  # "Start Your Application"
     autofill_link: bool = False
@@ -88,6 +90,7 @@ class ApplyPage(Protocol):
     async def goto(self, url: str) -> None: ...
     async def state(self) -> PageState: ...
     async def click_apply(self) -> None: ...
+    async def continue_draft(self) -> None: ...
     async def choose_autofill(self) -> None: ...
     async def choose_email_sign_in(self) -> None: ...
     async def show_sign_in(self) -> None: ...
@@ -130,7 +133,12 @@ _STATE_JS = r"""
   const pageText = clean(parts.join(' '));
   const out = {url: location.href};
   out.captcha = !!first(s.captcha);
-  const applyButton = first(s.applyButton);
+  const startButton = first(s.applyButton);
+  const continueButton = startButton ? null : first(s.continueApplication);
+  const applyButton = startButton || continueButton;
+  out.draft = !!continueButton;
+  out.resume_dialog = all(s.dialog).filter(shown).some(d => !d.querySelector(s.autofill)
+    && all(s.dialogAction, d).some(b => shown(b) && re(s.resumeContinueRe).test(text(b))));
   out.apply_button = !!applyButton && !applyButton.disabled && applyButton.getAttribute('aria-disabled') !== 'true';
   // The job header's own block: the title and the Apply area under it (01), nothing else.
   const header = document.querySelector(s.jobHeader);
@@ -198,6 +206,8 @@ _STATE_ARGS = {
     "description": S.JOB_DESCRIPTION, "jobHeader": S.JOB_HEADER, "uploadName": S.UPLOAD_NAME, "captcha": S.CAPTCHA,
     "appliedRe": ALREADY_APPLIED_RE, "verifyRe": VERIFY_RE, "limitRe": LIMIT_RE, "successRe": SUCCESS_RE,
     "applyButton": S.APPLY_BUTTON, "requisition": S.REQUISITION_ID, "popup": S.START_POPUP,
+    "continueApplication": S.CONTINUE_APPLICATION_BUTTON, "dialog": S.DIALOG, "dialogAction": S.DIALOG_ACTION,
+    "resumeContinueRe": S.RESUME_CONTINUE_RE,
     "autofill": S.AUTOFILL_LINK, "signIn": S.SIGN_IN_CONTENT, "email": S.AUTH_EMAIL, "password": S.AUTH_PASSWORD,
     "verifyPassword": S.AUTH_VERIFY_PASSWORD, "emailChoice": S.EMAIL_SIGN_IN, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
     "passwordRules": S.PASSWORD_RULES, "signedIn": S.SIGNED_IN_MENU, "containers": S.STEP_CONTAINER_ANY,
@@ -271,7 +281,21 @@ class PlaywrightApplyPage:
             raise FlowError(f"Could not click {what}") from None
 
     async def click_apply(self) -> None:
-        await self._click(S.APPLY_BUTTON, "Apply")
+        """Apply, or Continue Application when the job has a saved draft (Apply wins when both show)."""
+        if await self._page.locator(S.APPLY_BUTTON).filter(visible=True).count():
+            await self._click(S.APPLY_BUTTON, "Apply")
+        else:
+            await self._click(S.CONTINUE_APPLICATION_BUTTON, "Continue Application")
+
+    async def continue_draft(self) -> None:
+        """The resume dialog's Continue (exact text); never Start Over or anything else."""
+        pattern = re.compile(S.RESUME_CONTINUE_RE, re.I)
+        dialogs = self._page.locator(S.DIALOG).filter(visible=True)
+        target = dialogs.locator(S.DIALOG_ACTION).filter(visible=True).filter(has_text=pattern).first
+        try:
+            await target.click(timeout=ACTION_TIMEOUT_MS)
+        except PlaywrightError:
+            raise FlowError("Could not click Continue on the saved-application dialog") from None
 
     async def choose_autofill(self) -> None:
         await self._click(S.AUTOFILL_LINK, "Autofill with Resume")

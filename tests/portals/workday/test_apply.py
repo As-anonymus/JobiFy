@@ -89,8 +89,11 @@ class FakeSite:
                  field_error="", no_confirmation=False, read_error_at=None, unsupported_at=None,
                  next_text=None, loaded=True, applied_button=False, verify_on_form=False, create_error="",
                  upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False, unread_controls_at=None,
-                 fields_after=None, fields_never_at=None, auto_pick=None):
+                 fields_after=None, fields_never_at=None, auto_pick=None, draft_at=None, draft_session=True,
+                 resume_dialog=False):
         self.auto_pick = dict(auto_pick or {})
+        # Round 6 (Cisco): a saved draft shows "Continue Application" and resumes at `draft_at`
+        self.draft_at, self.draft_session, self.resume_dialog = draft_at, draft_session, resume_dialog
         self.unread_controls_at = unread_controls_at
         # Round 4: step title -> how many state() reads show its container before its fields render
         self.fields_after = dict(fields_after or {})
@@ -136,7 +139,10 @@ class FakeSite:
             if not self.loaded:
                 return PageState(url=JOB_URL)
             return PageState(url=JOB_URL, apply_button=not self.applied or self.applied_button,
-                             requisition=self.requisition, captcha=self.captcha, applied_marker=self.applied)
+                             requisition=self.requisition, captcha=self.captcha, applied_marker=self.applied,
+                             draft=self.draft_at is not None)
+        if s == "resume_dialog":
+            return PageState(url=JOB_URL + "/apply", resume_dialog=True)
         if s == "popup":
             return PageState(url=JOB_URL, popup=True, autofill_link=True, requisition=self.requisition)
         if s == "limit":
@@ -180,7 +186,20 @@ class FakeSite:
 
     async def click_apply(self):
         self.actions.append(("apply",))
+        if self.draft_at is not None:
+            self.step_i = next((i for i, (_, st) in enumerate(self.steps) if st.title == self.draft_at), -1)
+            self.uploaded = True  # the draft keeps its resume
+            self.upload_name = self.upload_name or "resume.pdf"
+            self.signed_in = self.draft_session
+            after = "flow" if self.draft_session else "chooser" if self.chooser else "sign_in"
+            self.screen = "resume_dialog" if self.resume_dialog else after
+            self._after_dialog = after
+            return
         self.screen = self.after_apply
+
+    async def continue_draft(self):
+        self.actions.append(("continue_draft",))
+        self.screen = self._after_dialog
 
     async def choose_autofill(self):
         self.actions.append(("autofill",))
@@ -873,3 +892,57 @@ async def test_prompt_wrong_auto_choice_is_undone_and_asked_without_next(make):
     assert r.outcome == "needs_answer" and [q.text for q in r.questions] == ["How did you hear about us"]
     assert ("unpick", "source--source", "Agency Referral") in site.actions
     assert ("next", "My Information") not in site.actions
+
+
+# --- Round 6 (live Cisco): resume a saved draft via "Continue Application" ---
+
+def reads(site):
+    return [a[1] for a in site.actions if a[0] == "read"]
+
+
+async def test_draft_with_live_session_lands_on_my_information(make):
+    store_password()
+    site = FakeSite(draft_at="My Information")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason
+    assert ("apply",) in site.actions and "autofill" not in names(site) and "upload" not in names(site)
+    assert "sign_in" not in names(site) and "create" not in names(site)
+    assert reads(site) == ["My Information", "My Experience", "Application Questions", "Review"]
+
+
+async def test_draft_asks_to_sign_in_then_lands_on_application_questions(make):
+    store_password()
+    site = FakeSite(draft_at="Application Questions", draft_session=False, auth="sign_in")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason
+    assert ("sign_in", "owner@example.com") in site.actions and "create" not in names(site)
+    assert "upload" not in names(site) and reads(site) == ["Application Questions", "Review"]
+
+
+async def test_draft_on_autofill_with_its_resume_attached_is_not_uploaded_again(make, resume):
+    store_password()
+    site = FakeSite(draft_at="Autofill with Resume", upload_name=resume.name)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason and "upload" not in names(site)
+    assert "upload" not in names(site)
+
+
+async def test_draft_on_autofill_with_another_resume_fails(make):
+    store_password()
+    site = FakeSite(draft_at="Autofill with Resume", upload_name="old-cv.pdf")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and "different resume" in r.reason
+
+
+async def test_resume_dialog_continues_the_draft(make):
+    store_password()
+    site = FakeSite(draft_at="My Information", resume_dialog=True)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason
+    assert ("continue_draft",) in site.actions and reads(site)[0] == "My Information"
+
+
+async def test_applied_page_without_controls_is_still_applied(make):
+    site = FakeSite(applied=True, draft_at=None)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied" and r.reason == "Already applied on Workday" and "apply" not in names(site)

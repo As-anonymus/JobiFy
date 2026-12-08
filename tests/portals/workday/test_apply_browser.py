@@ -140,8 +140,9 @@ def fixture(name: str) -> str:
 
 class FakeWorkday:
     def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False, job_html=None, chooser=False,
-                 defer_fields_ms=None, after_myinfo=None):
+                 defer_fields_ms=None, after_myinfo=None, job_url=JOB_URL, draft_lands="/flow/myinfo"):
         self.job_html, self.chooser = job_html, chooser
+        self.job_url, self.draft_lands = job_url, draft_lands
         self.setup = (f"window.__AFTER_AUTOFILL = {json.dumps(after_autofill)};"
                       f"window.__DEFER_FIELDS = {json.dumps(defer_fields_ms)};"
                       f"window.__AFTER_MYINFO = {json.dumps(after_myinfo)};"
@@ -168,8 +169,10 @@ class FakeWorkday:
             await route.abort()
             return
         self.served.append(path)
-        if url == JOB_URL:
+        if url == self.job_url:
             html = self.page(self.job_html or fixture("01_job_start_application_popup.html"))
+        elif url == self.job_url + "/apply" and self.job_url != JOB_URL:  # Continue Application (round 6)
+            html = self.page(fixture(PAGES[self.draft_lands]), form_shim=self.draft_lands == "/flow/myinfo")
         elif url == JOB_URL + "/apply/autofillWithResume":
             html = self.page(fixture("14_sign_in_chooser.html" if self.chooser else "02_create_account.html"))
         elif path == "/flow/signin":
@@ -435,3 +438,34 @@ async def test_fields_that_never_render_fail_without_next(adapter, context, monk
     assert r.outcome == "failed" and r.reason == f"{COMPANY}: the My Information step showed no fields"
     assert "/test/myinfo" not in site.posts and site.served[-1] == "/flow/myinfo"
     assert r.screenshot and r.page_html
+
+
+# --- Round 6 (live Cisco): a saved draft shows "Continue Application" ---
+
+CISCO_JOB_URL = f"{HOST}/en-US/Cisco_Careers/job/Bangalore%2C-India/Data-Engineer_2029407-1"
+
+
+def cisco_job():
+    from types import SimpleNamespace
+    return SimpleNamespace(id=2, portal="naukri", portal_job_id="x", company="Cisco", url="https://www.naukri.com/x",
+                           external_url=CISCO_JOB_URL, title="Data Engineer")
+
+
+async def test_draft_job_page_reads_continue_application(context):
+    st = await state_of(context, fixture("17_job_continue_application.html"))
+    assert st.apply_button and st.draft and st.requisition == "2029407" and not st.applied_marker
+
+
+async def test_draft_continue_application_resumes_mid_flow_and_reaches_review(adapter, context):
+    site = FakeWorkday(job_url=CISCO_JOB_URL, job_html=fixture("17_job_continue_application.html"),
+                       after_myinfo="/flow/review")
+    await context.route("**/*", site.handle)
+    bank = AnswerBank([*NAMES, HEAR, AnswerEntry(id=8, label="Phone number", answer="9876543210",
+                                                 aliases=["phone number"])])
+    r = await adapter.apply(cisco_job(), bank)
+    assert r.outcome == "applied", r.reason
+    assert site.served == [CISCO_JOB_URL[len(HOST):], CISCO_JOB_URL[len(HOST):] + "/apply", "/flow/review",
+                           "/flow/home"]
+    [saved] = [json.loads(b) for b in site.posts["/test/myinfo"]]
+    assert saved["first"] == "Jane" and saved["phone"] == "9876543210"
+    assert "/test/upload" not in site.posts and "/test/CreateAccount" not in site.posts

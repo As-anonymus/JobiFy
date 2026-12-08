@@ -90,3 +90,15 @@ Scrubbing:
 - **Placeholder:** the given-name value is now `<firstName>`.
 
 The leak grep (ownerid, asha, rao, gmail.com, 84050, pune) found 0 hits.
+
+## 17_job_continue_application.html (Cisco, 2026-12-08)
+
+This is the Cisco job page (tenant cisco, site Cisco_Careers) for a job that already has a saved draft. Instead of `adventureButton` "Apply", it shows `a[role=button][data-automation-id="continueButton"]` "Continue Application", which links to the job URL + `/apply`.
+
+Scrubbing:
+- **Removed:** scripts, styles, comments, link/meta tags, classes and style attributes.
+- **Collapsed:** svg bodies.
+- **Replaced:** `data:` URIs became `data:,`, and uuids became `<uuid>`.
+- **Owner data:** the signed-in email became `owner@example.com`.
+
+The leak grep (ownerid, asha, rao, gmail.com, 84050, pune) found 0 hits.

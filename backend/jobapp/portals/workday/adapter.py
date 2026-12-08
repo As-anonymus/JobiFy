@@ -441,7 +441,8 @@ class _ApplyRun:
         return None
 
     async def _start(self) -> PageState | ApplyResult:
-        """Job page → Apply → Autofill with Resume. Returns the sign-in form or the first step."""
+        """Job page → Apply (or Continue Application on a saved draft) → Autofill with Resume. Returns the
+        sign-in form or the step the application is at (a draft may resume at any step)."""
         log.info("Workday apply for %s: opening the job page", self.company)
         await self.page.goto(self.url)
         st = await self._until(lambda s: s.captcha or s.applied_marker or s.apply_button or s.page_error,
@@ -461,11 +462,19 @@ class _ApplyRun:
             return ApplyResult("applied", reason="Already applied on Workday")
         if not st.apply_button:
             return self._fail(st.page_error or "Apply button not found")
+        if st.draft:  # round 6: a saved draft; Workday resumes it at whatever step it reached
+            log.info("Workday apply for %s: continuing the saved application", self.company)
         await self.page.click_apply()
-        st = await self._until(lambda s: s.popup or s.auth or s.container or s.verify or self._problem(s),
-                               STATE_TIMEOUT_S)
+        st = await self._until(lambda s: s.popup or s.auth or s.container or s.verify or s.resume_dialog
+                               or self._problem(s), STATE_TIMEOUT_S)
         if problem := self._problem(st):
             return problem
+        if st.resume_dialog and not (st.auth or st.container):  # unobserved: only its Continue is clicked
+            await self.page.continue_draft()
+            st = await self._until(lambda s: s.popup or s.auth or s.container or s.verify or self._problem(s),
+                                   STATE_TIMEOUT_S)
+            if problem := self._problem(st):
+                return problem
         if st.popup and not (st.auth or st.container):
             if not st.autofill_link:
                 return self._fail(f"Autofill with Resume is not offered on {self.company}")
