@@ -361,7 +361,7 @@ class _ConsentDriver:
     async def _only_checkbox(self, *_a) -> None:
         raise FillError("Create Account has only the privacy checkbox to fill")
 
-    type_text = clear_text = choose_option = choose_prompt = set_date = remove_pill = _only_checkbox
+    type_text = clear_text = choose_option = choose_prompt = set_date = remove_pill = attach_file = _only_checkbox
 
     async def prompt_options(self, field: FieldView, search: str) -> tuple[str, ...]:
         raise FillError("Create Account has only the privacy checkbox to fill")
@@ -650,7 +650,7 @@ class _ApplyRun:
             if form_step and not step.fields:  # rendered, but read_step missed them (round 3)
                 return self._fail(f"Could not read the fields on '{step.title or st.title}'; not continued")
             outcome = await self.page.fill_step(step, self.bank, self.ad._apply_delay, self.company,
-                                                self.site.tenant)
+                                                self.site.tenant, resume=str(self.resume))
             self._use(outcome.filled)
             if outcome.unsupported:
                 return self._fail(outcome.unsupported)

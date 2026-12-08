@@ -77,6 +77,9 @@ class FakeDriver:
     async def set_date(self, field, day, month, year):
         self.calls.append(("date", field.automation_id, day, month, year))
 
+    async def attach_file(self, field, path):
+        self.calls.append(("attach", field.automation_id, path))
+
     def fills(self):
         return [c for c in self.calls if c[0] != "search"]
 
@@ -351,12 +354,16 @@ async def test_required_empty_prompt_without_answer_is_asked_as_text():
 
 # --- R15 (e) honeypot, hidden, file ---
 
-async def test_honeypot_and_file_never_touched():
+async def test_honeypot_never_touched_and_file_never_filled_from_the_bank():
+    # Round 9 changed R15 (e) for files: an empty required Resume/CV field gets the resume (never a bank answer).
     fields = [F("beecatcher", "Enter website. This input is for robots only", required=True),
               F("resumeAttachments--attachments", "Upload a file (5MB max)", "file", required=True)]
-    out, driver = await run(fields, [E("Enter website", "x", ["enter website"]),
-                                     E("Upload a file", "x", ["upload a file"])])
+    out, driver = await run(fields[:1], [E("Enter website", "x", ["enter website"])])
     assert driver.calls == [] and out == FillOutcome((), (), None)
+    out, driver = await run_files(fields, [E("Enter website", "x", ["enter website"]),
+                                           E("Upload a file", "x", ["upload a file"])])
+    assert driver.calls == [("attach", "resumeAttachments--attachments", "/r/Resume.pdf")]
+    assert out == FillOutcome((), (), None)
 
 
 # --- consent / acknowledgement / disclosure ---
@@ -888,3 +895,57 @@ async def test_bank_keyed_fields_in_repeating_sections_stay_unqualified():
     degree = F("education-1--degree", "Degree", "choice", DEGREES, True)
     out, driver = await run([degree], [E("Degree", "Bachelors", ["degree"], "choice", id=7)])
     assert driver.calls == [("choose", degree.automation_id, "Bachelors")]
+
+
+# --- Round 9 (live Haleon): a resumed draft skipped Autofill, so Resume/CV is empty and required ---
+
+RESUME_CV = F("resumeAttachments--attachments", "Upload a file (5MB max)", "file", (), True, "", "Resume/CV")
+COVER = F("coverLetter--attachments", "Cover Letter", "file", (), True, "", "Cover Letter")
+
+
+async def run_files(fields, entries=(), resume="/r/Resume.pdf", company="Haleon"):
+    driver = FakeDriver()
+    step = StepView("My Experience", tuple(fields), False)
+    out = await fill_step(driver, step, AnswerBank(list(entries)), no_sleep, company=company, resume=resume)
+    return out, driver
+
+
+async def test_empty_required_resume_field_gets_the_resume():
+    out, driver = await run_files([RESUME_CV])
+    assert out == FillOutcome((), (), None)
+    assert driver.calls == [("attach", "resumeAttachments--attachments", "/r/Resume.pdf")]
+
+
+async def test_resume_field_found_by_section_name_too():
+    f = F("attachments-7--attachments", "Upload a file", "file", (), True, "", "Resume/CV")
+    out, driver = await run_files([f])
+    assert out.unsupported is None and driver.calls == [("attach", f.automation_id, "/r/Resume.pdf")]
+
+
+async def test_resume_field_already_attached_or_optional_is_left_alone():
+    attached = F(RESUME_CV.automation_id, RESUME_CV.label, "file", (), True, "Resume.pdf", "Resume/CV")
+    optional = F(RESUME_CV.automation_id, RESUME_CV.label, "file", (), False, "", "Resume/CV")
+    for f in (attached, optional):
+        out, driver = await run_files([f])
+        assert out == FillOutcome((), (), None) and driver.calls == []
+
+
+async def test_another_required_file_is_unsupported_and_nothing_is_attached():
+    out, driver = await run_files([RESUME_CV, COVER])
+    assert out.unsupported == "Haleon asks for another file: 'Cover Letter'"
+    assert driver.calls == []
+    optional = F("coverLetter--attachments", "Cover Letter", "file", (), False, "", "Cover Letter")
+    out, driver = await run_files([optional])
+    assert out == FillOutcome((), (), None) and driver.calls == []
+
+
+async def test_resume_is_not_attached_while_another_answer_is_unknown():
+    school = F("education-1--schoolName", "School or University", required=True)
+    out, driver = await run_files([RESUME_CV, school])
+    assert out.unknown and out.unsupported is None
+    assert driver.calls == []
+
+
+async def test_no_resume_path_is_unsupported():
+    out, driver = await run_files([RESUME_CV], resume=None)
+    assert out.unsupported == "Could not attach the resume" and driver.calls == []

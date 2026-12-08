@@ -13,7 +13,8 @@ from playwright.async_api import async_playwright
 
 from jobapp.answers import AnswerBank, Question
 from jobapp.models import AnswerEntry
-from jobapp.portals.workday.form import FieldView, FillError, read_step, fill_step
+from jobapp.portals.workday import form
+from jobapp.portals.workday.form import FieldView, FillError, FillOutcome, read_step, fill_step
 from helpers import FIXTURES, no_sleep
 
 pytestmark = pytest.mark.browser
@@ -845,3 +846,95 @@ async def test_full_date_spinbuttons_are_typed_in_the_widgets_own_order(page):
     assert out.unsupported is None and out.filled == (41,), out
     assert [await value(page, f'[data-automation-id="dateSection{p}-input"]') for p in ("Day", "Month", "Year")] \
         == ["08", "07", "2023"]
+
+
+# --- Round 9 (live Haleon): a draft resumed past Autofill has an empty, required Resume/CV field ---
+
+# Workday's upload, faked over fixture 19: each file chosen on a field's file-upload-input-ref is POSTed
+# (routed by the test), then listed in that field by name. `show` false: the upload never shows up.
+UPLOAD_JS = """
+(show) => document.addEventListener('change', async (e) => {
+  const input = e.target.closest('input[data-automation-id="file-upload-input-ref"]');
+  if (!input) return;
+  const box = input.closest('[data-automation-id="attachments-FileUpload"]');
+  for (const file of input.files) {
+    await fetch('https://upload.test/upload', {method: 'POST', body: file});
+    if (!show) continue;
+    const item = document.createElement('div');
+    item.setAttribute('data-automation-id', 'file-upload-item-name');
+    item.textContent = file.name;
+    box.appendChild(item);
+  }
+})
+"""
+
+COVER_LETTER_JS = """() => {
+  const group = document.querySelector('[aria-labelledby="Resume/CV-section"]');
+  const other = group.cloneNode(true);
+  other.setAttribute('aria-labelledby', 'Cover Letter-section');
+  other.querySelector('h4').id = 'Cover Letter-section';
+  other.querySelector('h4').textContent = 'Cover Letter';
+  other.querySelector('[data-fkit-id="resumeAttachments--null"]').setAttribute('data-fkit-id', 'coverLetter--null');
+  other.querySelector('[data-fkit-id="resumeAttachments--attachments"]').setAttribute('data-fkit-id', 'coverLetter--attachments');
+  other.querySelector('label span').firstChild.textContent = 'Cover Letter';
+  other.querySelector('label').id = 'label106';
+  other.querySelector('button').id = 'coverLetter--attachments';
+  group.after(other);
+}"""
+
+
+@pytest.fixture
+def cv(tmp_path):
+    p = tmp_path / "Resume.pdf"
+    p.write_bytes(b"%PDF-1.7\n" + bytes(range(256)) * 40 + b"\n%%EOF\n")
+    return p
+
+
+async def uploads_to(page) -> list[bytes]:
+    posts: list[bytes] = []
+
+    async def handle(route):
+        posts.append(route.request.post_data_buffer)
+        await route.fulfill(status=200, body="{}", headers={"Access-Control-Allow-Origin": "*"})
+    await page.route("https://upload.test/**", handle)
+    return posts
+
+
+async def test_empty_resume_cv_field_gets_the_resume_byte_for_byte(page, cv):
+    posts = await uploads_to(page)
+    await page.set_content(fixture("19_haleon_resume_cv_empty.html"))
+    await page.evaluate(UPLOAD_JS, True)
+    step = await read(page, company="Haleon")
+    [f] = step.fields
+    assert (f.automation_id, f.kind, f.label, f.required, f.value, f.section) == (
+        "resumeAttachments--attachments", "file", "Upload a file (5MB max)", True, "", "Resume/CV")
+    out = await fill_step(page, step, AnswerBank([]), no_sleep, company="Haleon", resume=str(cv))
+    assert out == FillOutcome((), (), None), out
+    assert posts == [cv.read_bytes()]
+    assert await page.locator('[data-automation-id="file-upload-item-name"]').all_inner_texts() == ["Resume.pdf"]
+
+
+async def test_another_required_file_field_is_unsupported_and_nothing_is_uploaded(page, cv):
+    posts = await uploads_to(page)
+    await page.set_content(fixture("19_haleon_resume_cv_empty.html"))
+    await page.evaluate(UPLOAD_JS, True)
+    await page.evaluate(COVER_LETTER_JS)
+    step = await read(page, company="Haleon")
+    assert [(f.automation_id, f.label, f.section) for f in step.fields] == [
+        ("resumeAttachments--attachments", "Upload a file (5MB max)", "Resume/CV"),
+        ("coverLetter--attachments", "Cover Letter", "Cover Letter")]
+    out = await fill_step(page, step, AnswerBank([]), no_sleep, company="Haleon", resume=str(cv))
+    assert out.unsupported == "Haleon asks for another file: 'Cover Letter'"
+    assert posts == []
+    assert await page.locator('[data-automation-id="file-upload-item-name"]').count() == 0
+
+
+async def test_resume_that_never_shows_as_attached_is_unsupported(page, cv, monkeypatch):
+    monkeypatch.setattr(form, "ATTACH_TIMEOUT_S", 1.0)
+    posts = await uploads_to(page)
+    await page.set_content(fixture("19_haleon_resume_cv_empty.html"))
+    await page.evaluate(UPLOAD_JS, False)
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([]), no_sleep, company="Haleon",
+                          resume=str(cv))
+    assert out.unsupported == "Could not attach the resume"
+    assert posts == [cv.read_bytes()]  # one try, one file

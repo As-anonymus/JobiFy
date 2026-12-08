@@ -15,7 +15,10 @@ What gets filled (the brief, amended by the owner's rulings):
   widget, Phone Device Type from the bank.
 - R15 (d) Optional fields are filled only when the bank has an answer AND the field is LinkedIn,
   Degree, Field of study or How did you hear about us. Every other optional field is left alone.
-- R15 (e) Hidden inputs, the `beecatcher` honeypot and the file input are never touched.
+- R15 (e) Hidden inputs and the `beecatcher` honeypot are never touched. A file field is touched only
+  when it is a required, empty Resume/CV field (round 9: a draft resumed past Autofill): it gets the
+  configured resume, one file, and counts as a write. Any other required, empty file field makes the
+  step unsupported (the owner uploads no cover letters).
 - R17 Consent / terms / acknowledgement / privacy items are answered only from a bank entry whose
   label or alias IS the item's full question: "<company> — <step> — <step intro> — <section> — <label>",
   so each company's wording (and what it refers to) is asked once.
@@ -30,6 +33,7 @@ import random
 import re
 from dataclasses import dataclass, replace
 from datetime import date
+from pathlib import Path
 from typing import Literal, NamedTuple, Protocol, runtime_checkable
 
 from playwright.async_api import Error as PlaywrightError
@@ -418,7 +422,7 @@ def parse_date(raw: str) -> tuple[int, int, int] | None:
 @dataclass(frozen=True)
 class _Action:
     field: FieldView
-    op: Literal["type", "clear", "choose", "prompt", "check", "date", "source"]
+    op: Literal["type", "clear", "choose", "prompt", "check", "date", "source", "attach"]
     value: str = ""  # text to type, option to choose, or the prompt's search text
     entry_id: int | None = None
     label: str = ""  # prompt: the option to pick, known after the search
@@ -545,6 +549,13 @@ def _plan(step: StepView, bank: AnswerBank, company: str, tenant: str = ""):
         codes.add(_code_digits(e.answer))
     actions, unknown, unsupported = [], [], []
     for i, f in enumerate(step.fields):
+        if f.kind == "file" and S.HONEYPOT_ID not in f.automation_id.lower():  # round 9
+            if f.required and not f.value.strip():
+                if is_resume_field(f):
+                    actions.append((i, _Action(f, "attach")))
+                else:
+                    unsupported.append(f"{company or 'The employer'} asks for another file: '{f.label}'")
+            continue
         d = _decide(f, question_text(f, step, company), bank, codes)
         if isinstance(d, _Unknown) and (alt := previous_work_question(f, company, tenant)):
             d2 = _decide(f, alt, bank, codes)  # owner decision A: the seeded answer
@@ -565,6 +576,14 @@ def _plan(step: StepView, bank: AnswerBank, company: str, tenant: str = ""):
             if seen[k] == 2:
                 unsupported.append(f"Several {_section_name(inst)} entries need answers — fill them by hand")
     return actions, unknown, unsupported
+
+
+_RESUME_SECTION = re.compile(r"(resume|cv|curriculum vitae)(\s*/\s*(resume|cv))?(\s*\d+)?", re.I)
+
+
+def is_resume_field(f: FieldView) -> bool:
+    """A file field in the Resume/CV section (fixture 19: fkit id `resumeAttachments--attachments`)."""
+    return "resumeattachments" in f.automation_id.lower() or bool(_RESUME_SECTION.fullmatch(f.section.strip()))
 
 
 def _unique(unknown: list[tuple[int, Question]]) -> tuple[Question, ...]:
@@ -598,6 +617,8 @@ class StepDriver(Protocol):
 
     async def set_date(self, field: FieldView, day: int, month: int, year: int) -> None: ...
 
+    async def attach_file(self, field: FieldView, path: str) -> None: ...
+
 
 async def _apply(driver: StepDriver, a: _Action) -> None:
     if a.op == "type":
@@ -612,18 +633,25 @@ async def _apply(driver: StepDriver, a: _Action) -> None:
         await driver.check(a.field)
     elif a.op == "date" and a.day_month_year:
         await driver.set_date(a.field, *a.day_month_year)
+    elif a.op == "attach":
+        await driver.attach_file(a.field, a.value)
 
 
 async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, company: str = "",
-                    tenant: str = "") -> FillOutcome:
+                    tenant: str = "", resume: str | None = None) -> FillOutcome:
     """Fill one step from the bank (see the module docstring). `page` is a Playwright page (or a
     StepDriver in tests). `delay` is awaited before every DOM action, for pacing. `company` names
-    whose form this is (default: the one read_step was given); consent questions carry it."""
+    whose form this is (default: the one read_step was given); consent questions carry it. `resume`
+    is the file an empty, required Resume/CV field gets (round 9)."""
     if step.is_review:
         return FillOutcome((), (), None)
     company = company or step.company
     driver = page if isinstance(page, StepDriver) else PlaywrightStepDriver(page)
     planned, unknown, unsupported = _plan(step, bank, company, tenant)
+    if any(a.op == "attach" for _, a in planned):
+        if not resume:
+            unsupported.append(ATTACH_FAILED)
+        planned = [(i, replace(a, value=resume or "") if a.op == "attach" else a) for i, a in planned]
     if unsupported:
         return FillOutcome((), _unique(unknown), unsupported[0])
     ready: list[_Action] = []
@@ -736,6 +764,8 @@ def _q(s: str) -> str:
     return json.dumps(s)
 
 
+ATTACH_TIMEOUT_S = 60.0  # round 9: an attached file's name shows after its upload finishes
+ATTACH_FAILED = "Could not attach the resume"
 RADIO_SETTLE_S = 1.0  # round 6: time for a React radio to show its new state after a click
 
 
@@ -1080,6 +1110,27 @@ class PlaywrightStepDriver:
                 raise FillError(f"Could not tick '{f.label}'")
         except PlaywrightError as e:
             raise FillError(f"Could not tick '{f.label}'") from e
+
+    async def attach_file(self, f: FieldView, path: str) -> None:
+        """Round 9: put exactly one file (the resume, byte for byte) on the field's file input, then wait
+        (bounded) until the field lists it, and only it, by name."""
+        wrapper = self._wrapper(f.automation_id)
+        name = Path(path).name
+        try:
+            box = wrapper.locator(S.FILE_UPLOAD_INPUT)
+            box = box.first if await box.count() else wrapper.locator(S.FILE_INPUT).first
+            await box.set_input_files(path, timeout=ACTION_TIMEOUT_MS)
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + ATTACH_TIMEOUT_S
+            while True:
+                names = [n.strip() for n in await wrapper.locator(S.FILE_ITEM_NAME).all_inner_texts()]
+                if names == [name]:
+                    return
+                if any(n and n != name for n in names) or loop.time() >= deadline:
+                    raise FillError(ATTACH_FAILED)
+                await asyncio.sleep(POLL_SECONDS)
+        except PlaywrightError as e:
+            raise FillError(ATTACH_FAILED) from e
 
     async def set_date(self, f: FieldView, day: int, month: int, year: int) -> None:
         """Type the date into Workday's segmented spinbuttons (fixture 18). They are React-controlled

@@ -115,3 +115,16 @@ Scrubbing:
 - **Renumbered:** the section index 68 became 1.
 
 The field held no personal data. The leak grep found 0 hits.
+
+## 19_haleon_resume_cv_empty.html (Haleon, 2026-12-08)
+
+This is the Resume/CV section of My Experience on a draft that was resumed past Autofill, so nothing is attached. It is copied from the saved failure DOM, and it is the real markup:
+- `formField-` (with an empty key) carries `data-fkit-id="resumeAttachments--attachments"` and the label "Upload a file (5MB max)*";
+- inside it, `attachments-FileUpload` holds the drop zone, `select-files` and `input[data-automation-id=file-upload-input-ref][type=file][multiple]`;
+- Workday's error "The field Upload a file (5MB max) is required…" is kept.
+
+Scrubbing:
+- **Removed:** classes, styles and the colour attribute.
+- **Collapsed:** svg bodies.
+
+The section held no personal data. The leak grep found 0 hits.

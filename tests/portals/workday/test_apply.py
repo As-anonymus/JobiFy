@@ -81,6 +81,7 @@ class FieldDriver:
     async def remove_pill(self, f, label): self.site.actions.append(("unpick", f.automation_id, label))
     async def check(self, f): self.site.actions.append(("check", f.automation_id))
     async def set_date(self, f, d, m, y): self.site.actions.append(("date", f.automation_id))
+    async def attach_file(self, f, path): self.site.actions.append(("attach", f.automation_id, path))
 
 
 class FakeSite:
@@ -271,9 +272,9 @@ class FakeSite:
             step = replace(step, fields=())
         return replace(step, company=company)
 
-    async def fill_step(self, step, bank, delay, company, tenant=""):
+    async def fill_step(self, step, bank, delay, company, tenant="", resume=None):
         self.actions.append(("fill", step.title))
-        self.fill_tenant = tenant
+        self.fill_tenant, self.fill_resume = tenant, resume
         if self.unsupported_at == step.title:
             from jobapp.portals.workday.form import FillOutcome
             return FillOutcome((), (), "'Languages' cannot be filled (unsupported field)")
@@ -863,6 +864,14 @@ async def test_tenant_reaches_the_step_engine(make):
     site = FakeSite()
     await make(site).apply(job(), full_bank())
     assert site.fill_tenant == TENANT
+
+
+async def test_resume_path_reaches_the_step_engine(make, resume):
+    # Round 9: a step's empty Resume/CV field takes the configured resume.
+    store_password()
+    site = FakeSite()
+    await make(site).apply(job(), full_bank())
+    assert site.fill_resume == str(resume)
 
 
 # --- Round 4 (live Haleon): wait for a step's fields to render before reading it ---

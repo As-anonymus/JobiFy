@@ -98,8 +98,11 @@ DATE_YEAR = '[data-automation-id="dateSectionYear-input"]'
 DATE_SECTION_INPUT = '[data-automation-id^="dateSection"][data-automation-id$="-input"]'
 DATE_SECTION_DISPLAY = '[data-automation-id="dateSection{part}-display"]'  # part: Day / Month / Year
 
-# File upload, §3 / §4 table "file"; 03, 07. fill_step never touches it.
+# File upload, §3 / §4 table "file"; 03, 07, 19.
 FILE_INPUT = 'input[type="file"]'
+# Round 9 (Haleon Resume/CV, fixture 19): a file field's own input (`multiple`); fill_step puts the resume
+# on it only when the field is a required, empty Resume/CV field.
+FILE_UPLOAD_INPUT = 'input[data-automation-id="file-upload-input-ref"]'
 FILE_ITEM_NAME = '[data-automation-id="file-upload-item-name"]'
 
 # Honeypot on Create Account, §2 / 02_create_account.html: never filled.
