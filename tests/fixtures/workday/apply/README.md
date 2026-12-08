@@ -128,3 +128,16 @@ Scrubbing:
 - **Collapsed:** svg bodies.
 
 The section held no personal data. The leak grep found 0 hits.
+
+## 20_haleon_currently_work_here.html (Haleon, 2026-12-08)
+
+This is Work Experience 1 from My Experience, copied from the saved DOM. It holds the optional "I currently work here" checkbox (`formField-currentlyWorkHere`: `input[type=checkbox][aria-checked=false][aria-required=false]`, with a `label[for]` and no asterisk), followed by the "From*" and "To*" segmented month/year widgets (`startDate` and `endDate`).
+
+Scrubbing:
+- **Blanked:** the owner's dates, reset to the empty MM/YYYY state.
+- **Omitted:** Job Title and Company.
+- **Removed:** classes and styles.
+- **Collapsed:** svg bodies.
+- **Renumbered:** index 4 became 1.
+
+The leak grep found 0 hits.

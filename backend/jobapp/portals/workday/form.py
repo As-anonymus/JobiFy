@@ -22,6 +22,9 @@ What gets filled (the brief, amended by the owner's rulings):
 - R17 Consent / terms / acknowledgement / privacy items are answered only from a bank entry whose
   label or alias IS the item's full question: "<company> — <step> — <step intro> — <section> — <label>",
   so each company's wording (and what it refers to) is asked once.
+- Round 11 (owner decision): Work Experience's "I currently work here" checkbox is a profile question,
+  not consent. Only the first entry's box is ticked, when the bank says Yes; its To is then never filled
+  (ticking removes it; the outcome asks for a reread), and asked if it is still required after the tick.
 - A required field read_step cannot use (kind "unsupported"), or several repeating entries taking one
   saved answer, make the step `unsupported` before anything is written.
 """
@@ -79,6 +82,7 @@ class FillOutcome(NamedTuple):
     filled: tuple[int, ...]  # answer-bank entry ids used
     unknown: tuple[Question, ...]  # for the owner; nothing was filled when this is non-empty
     unsupported: str | None  # why the step cannot be filled; nothing was filled (or the fill broke off)
+    reread: bool = False  # round 11: a tick changed the step (To went away): read it again before Next
 
 
 class FillError(Exception):
@@ -170,10 +174,37 @@ def is_consent(f: FieldView) -> bool:
     """A consent / terms / acknowledgement / declaration / disclosure item (R17): every checkbox, and
     wording with those keywords. "Authorise" counts only about processing or a background check
     ("authorised to work" is a normal question); "accept" only about terms or a policy."""
+    if is_current_job_box(f):  # round 11: a profile question
+        return False
     t = f.label
     return (f.kind == "checkbox" or bool(_CONSENT_WORDS.search(t)) or bool(_TERMS.search(t))
             or bool(_AUTHORISE.search(t) and _AUTHORISE_CONTEXT.search(t))
             or bool(_ACCEPT.search(t) and _ACCEPT_CONTEXT.search(t)))
+
+
+CURRENT_JOB_LABEL = "i currently work here"
+END_DATE_KEY = "endDate"
+
+
+def is_current_job_box(f: FieldView) -> bool:
+    """Work Experience's "I currently work here" checkbox (round 11, fixture 20)."""
+    return f.kind == "checkbox" and _instance(f) == "workExperience" and norm(f.label) == CURRENT_JOB_LABEL
+
+
+def _entry_index(f: FieldView) -> int:
+    return int(f.automation_id.split("--", 1)[0].rsplit("-", 1)[1])
+
+
+def _current_job(step: StepView, bank: AnswerBank, company: str):
+    """Owner decision 2026-12-08: the owner has one current job, Work Experience 1 (the entry with the
+    lowest index). (its box, the bank's Yes) when the bank says Yes to "Work Experience — I currently
+    work here" for it, else None."""
+    boxes = [f for f in step.fields if is_current_job_box(f)]
+    if not boxes:
+        return None
+    box = min(boxes, key=_entry_index)
+    r = _resolve(bank, Question(question_text(box, step, company), "choice", YES_NO), False)
+    return (box, r) if r is not None and r.value == "Yes" else None
 
 
 def consent_text(f: FieldView, step: StepView | None, company: str = "") -> str:
@@ -548,7 +579,19 @@ def _plan(step: StepView, bank: AnswerBank, company: str, tenant: str = ""):
     if e := _saved(bank, BANK_QUESTION[COUNTRY_CODE_KEY], False):
         codes.add(_code_digits(e.answer))
     actions, unknown, unsupported = [], [], []
+    current = _current_job(step, bank, company)
+    entry = current[0].automation_id.split("--", 1)[0] if current else None
     for i, f in enumerate(step.fields):
+        if is_current_job_box(f):  # round 11: tick only the current job's box; never untick
+            if current and f is current[0] and not f.value:
+                actions.append((i, _Action(f, "check", entry_id=current[1].entry_id)))
+            continue
+        if current and f.automation_id.split("--", 1)[0] == entry and field_key(f) == END_DATE_KEY:
+            # The current job has no end: ticking removes To. Never filled; asked only when it is still
+            # required and empty with the box already ticked (the reread after the tick).
+            if current[0].value and f.required and not f.value.strip():
+                unknown.append((i, _ask(f, question_text(f, step, company))))
+            continue
         if f.kind == "file" and S.HONEYPOT_ID not in f.automation_id.lower():  # round 9
             if f.required and not f.value.strip():
                 if is_resume_field(f):
@@ -712,7 +755,7 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
                 filled.append(a.entry_id)
     except (FillError, PlaywrightError) as e:
         return FillOutcome(tuple(filled), (), _reason(e))
-    return FillOutcome(tuple(filled), (), None)
+    return FillOutcome(tuple(filled), (), None, reread=any(is_current_job_box(a.field) for a in ready))
 
 
 def _exact_hit(a: _Action, hit: str) -> bool:

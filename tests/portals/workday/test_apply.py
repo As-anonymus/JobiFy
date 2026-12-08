@@ -92,12 +92,13 @@ class FakeSite:
                  upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False, unread_controls_at=None,
                  fields_after=None, fields_never_at=None, auto_pick=None, draft_at=None, draft_session=True,
                  resume_dialog=False, dialog_text="You have an application in progress.", dialog_draft=True,
-                 files_at=None, loading_at=None, churn_at=None):
+                 files_at=None, loading_at=None, churn_at=None, reread_at=None):
         # Round 7 (review): the resume dialog's text, whether it reads as a saved application, the file
         # names each step shows, steps that never stop loading or whose field count keeps changing
         self.dialog_text, self.dialog_draft = dialog_text, dialog_draft
         self.files_at, self.loading_at, self.churn_at = dict(files_at or {}), loading_at, churn_at
         self.churn = 0
+        self.reread_at = reread_at  # round 11: this step's first fill ticks "I currently work here"
         self.auto_pick = dict(auto_pick or {})
         # Round 6 (Cisco): a saved draft shows "Continue Application" and resumes at `draft_at`
         self.draft_at, self.draft_session, self.resume_dialog = draft_at, draft_session, resume_dialog
@@ -278,6 +279,10 @@ class FakeSite:
         if self.unsupported_at == step.title:
             from jobapp.portals.workday.form import FillOutcome
             return FillOutcome((), (), "'Languages' cannot be filled (unsupported field)")
+        if self.reread_at == step.title:
+            from jobapp.portals.workday.form import FillOutcome
+            self.reread_at = None
+            return FillOutcome((), (), None, reread=True)
         return await fill_step(FieldDriver(self), step, bank, delay, company=company, tenant=tenant)
 
     async def click_next(self):
@@ -1039,3 +1044,29 @@ async def test_step_still_loading_at_the_deadline_fails(make, kw):
     r = await make(site).apply(job(), full_bank())
     assert r.outcome == "failed" and r.reason == f"{COMPANY}: the My Information step did not finish loading"
     assert ("next", "My Information") not in site.actions and ("read", "My Information", COMPANY) not in site.actions
+
+
+# --- Round 11: ticking "I currently work here" changes the step: read it again before Next ---
+
+async def test_step_is_read_again_after_a_tick_that_changes_it(make):
+    store_password()
+    site = FakeSite(reread_at="My Information")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "applied", r.reason
+    mine = [a for a in site.actions if a[0] in ("read", "fill", "next") and a[1] == "My Information"]
+    assert mine == [("read", "My Information", COMPANY), ("fill", "My Information"),
+                    ("read", "My Information", COMPANY), ("fill", "My Information"), ("next", "My Information")]
+
+
+async def test_a_step_that_keeps_asking_for_a_reread_is_not_continued(make):
+    store_password()
+    site = FakeSite(reread_at="My Information")
+    site_fill = site.fill_step
+
+    async def always(step, *a, **kw):
+        site.reread_at = step.title if step.title == "My Information" else None
+        return await site_fill(step, *a, **kw)
+    site.fill_step = always
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == "The My Information step kept changing after it was filled"
+    assert ("next", "My Information") not in site.actions

@@ -753,8 +753,8 @@ async def test_radio_whose_label_cannot_be_clicked_falls_back_to_the_input(page)
 SPIN_JS = """
 (advance) => {
   window.__calendarClicks = 0;
-  document.querySelector('[data-automation-id="dateIcon"]').addEventListener('click', () => window.__calendarClicks++);
-  const wrap = document.querySelector('[data-automation-id="dateInputWrapper"]');
+  document.querySelectorAll('[data-automation-id="dateIcon"]').forEach(i => i.addEventListener('click', () => window.__calendarClicks++));
+  document.querySelectorAll('[data-automation-id="dateInputWrapper"]').forEach(wrap => {
   const hidden = document.getElementById(wrap.getAttribute('aria-labelledby'));
   const secs = [...wrap.querySelectorAll('input[role="spinbutton"]')];
   const width = {Month: 2, Day: 2, Year: 4};
@@ -790,6 +790,7 @@ SPIN_JS = """
         render();
       }
     });
+  });
   });
 }
 """
@@ -976,3 +977,66 @@ async def test_attach_whose_upload_never_finishes_is_unsupported(page, cv, monke
     out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([]), no_sleep, company="Haleon",
                           resume=str(cv))
     assert out.unsupported == "The resume upload did not finish"
+
+
+
+# --- Round 11 (owner decision 2026-12-08): the current job, Work Experience 1 ---
+
+# Fixture 20 + the spinbutton fake: ticking "I currently work here" removes "To" (as Workday does), unless
+# `hide_to` is false. Keystrokes into To are counted.
+CURRENT_JOB_JS = """
+(hideTo) => {
+  window.__toKeys = 0;
+  const to = document.querySelector('[data-automation-id="formField-endDate"]');
+  to.addEventListener('keydown', () => window.__toKeys++, true);
+  const box = document.getElementById('workExperience-1--currentlyWorkHere');
+  box.addEventListener('change', () => {
+    box.setAttribute('aria-checked', String(box.checked));
+    if (box.checked && hideTo) to.remove();
+  });
+}
+"""
+WX_BANK = [E(61, "Work Experience \u2014 I currently work here", "Yes", []), E(62, "Work Experience \u2014 From", "07/2023", []),
+           E(63, "Work Experience \u2014 To", "12/2026", [])]
+
+
+async def current_job_page(page, hide_to=True):
+    await page.set_content(fixture("20_haleon_currently_work_here.html"))
+    await page.evaluate(SPIN_JS, True)
+    await page.evaluate(CURRENT_JOB_JS, hide_to)
+
+
+async def test_current_job_is_ticked_and_to_is_never_filled(page):
+    await current_job_page(page)
+    step = await read(page, company="Haleon")
+    assert [(f.automation_id, f.kind, f.label, f.required, f.value) for f in step.fields] == [
+        ("workExperience-1--currentlyWorkHere", "checkbox", "I currently work here", False, ""),
+        ("workExperience-1--startDate", "date", "From", True, ""),
+        ("workExperience-1--endDate", "date", "To", True, "")]
+    out = await fill_step(page, step, AnswerBank(WX_BANK), no_sleep, company="Haleon")
+    assert out == FillOutcome((61, 62), (), None, reread=True), out
+    assert await page.is_checked("#workExperience-1--currentlyWorkHere")
+    again = await read(page, company="Haleon")
+    assert [f.automation_id for f in again.fields] == ["workExperience-1--currentlyWorkHere", "workExperience-1--startDate"]
+    assert await fill_step(page, again, AnswerBank(WX_BANK), no_sleep, company="Haleon") == FillOutcome((), (), None)
+    assert await value(page, '[data-automation-id="dateSectionYear-input"]') == "2023"
+    assert await page.evaluate("window.__toKeys") == 0
+
+
+async def test_to_still_shown_after_the_tick_is_asked(page):
+    await current_job_page(page, hide_to=False)
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank(WX_BANK), no_sleep, company="Haleon")
+    assert out.reread
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank(WX_BANK), no_sleep, company="Haleon")
+    assert out == FillOutcome((), (Question("Work Experience \u2014 To", "date", ("month",)),), None)
+    assert await page.evaluate("window.__toKeys") == 0
+
+
+async def test_not_current_leaves_the_box_and_fills_to(page):
+    await current_job_page(page)
+    bank = [E(61, "Work Experience \u2014 I currently work here", "No", []), *WX_BANK[1:]]
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank(bank), no_sleep, company="Haleon")
+    assert out == FillOutcome((62, 63), (), None), out
+    assert not await page.is_checked("#workExperience-1--currentlyWorkHere")
+    to = '[data-automation-id="formField-endDate"] '
+    assert [await value(page, to + f'[data-automation-id="dateSection{p}-input"]') for p in ("Month", "Year")] == ["12", "2026"]

@@ -626,6 +626,7 @@ class _ApplyRun:
                     return self._fail(st.field_errors or "Resume upload did not finish")
             if stop := await self._next(st, PARSE_TIMEOUT_S):
                 return stop
+        reread: set[str] = set()  # steps already read again after a tick (once each)
         for _ in range(MAX_STEPS):
             st = await self._until(_ready, STATE_TIMEOUT_S)
             if st.captcha:
@@ -658,6 +659,11 @@ class _ApplyRun:
                 return self._fail(outcome.unsupported)
             if outcome.unknown:
                 return ApplyResult("needs_answer", questions=outcome.unknown)
+            if outcome.reread:  # round 11: the tick removed To: render-wait, read and fill the step again
+                if st.container in reread:
+                    return self._fail(f"The {step.title or st.title} step kept changing after it was filled")
+                reread.add(st.container)
+                continue
             if stop := await self._next(st, NEXT_TIMEOUT_S):
                 return stop
         return self._fail(f"More than {MAX_STEPS} application steps on {self.company}")

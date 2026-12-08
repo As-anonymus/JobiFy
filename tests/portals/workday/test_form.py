@@ -11,7 +11,7 @@ from jobapp.answers import AnswerBank, Question
 from jobapp.models import AnswerEntry
 from jobapp.portals.workday.form import (
     AutoChosen, FieldView, FillError, FillOutcome, StepView, fill_step, national_number, parse_date,
-    parse_date_answer, question_text,
+    parse_date_answer, question_text, is_consent,
 )
 from helpers import no_sleep
 
@@ -949,3 +949,79 @@ async def test_resume_is_not_attached_while_another_answer_is_unknown():
 async def test_no_resume_path_is_unsupported():
     out, driver = await run_files([RESUME_CV], resume=None)
     assert out.unsupported == "Could not attach the resume" and driver.calls == []
+
+
+# --- Round 11 (owner decision 2026-12-08): the owner's current job is Work Experience 1 ---
+
+WX = "Work Experience"
+CUR_Q = "Work Experience \u2014 I currently work here"
+
+
+def cur(n=1, ticked=False):
+    return F(f"workExperience-{n}--currentlyWorkHere", "I currently work here", "checkbox", (), False,
+             "true" if ticked else "", WX)
+
+
+def wx_date(n, key, label):
+    return F(f"workExperience-{n}--{key}", label, "date", ("month",), True, "", WX)
+
+
+def wx_bank(current="Yes", to="12/2026"):
+    entries = [E(CUR_Q, current, id=61), E("Work Experience \u2014 From", "07/2023", id=62)]
+    if to:
+        entries.append(E("Work Experience \u2014 To", to, id=63))
+    return entries
+
+
+async def run_wx(fields, entries):
+    driver = FakeDriver()
+    out = await fill_step(driver, StepView("My Experience", tuple(fields), False), AnswerBank(entries), no_sleep,
+                          company="Haleon")
+    return out, driver
+
+
+def test_currently_work_here_is_a_profile_question_not_consent():
+    assert not is_consent(cur())
+    assert question_text(cur(), StepView("My Experience", (cur(),), False), "Haleon") == CUR_Q
+    other = F("workExperience-1--agree", "I confirm this is accurate", "checkbox", (), True, "", WX)
+    assert is_consent(other)
+    elsewhere = F("currentlyWorkHere", "I currently work here", "checkbox", (), False, "", "Questions")
+    assert is_consent(elsewhere)
+    assert is_consent(F("termsAndConditions--accept", "I agree", "checkbox", (), True, "", "Terms"))
+
+
+async def test_current_job_ticks_the_box_and_leaves_to_for_the_reread():
+    fields = [cur(), wx_date(1, "startDate", "From"), wx_date(1, "endDate", "To")]
+    out, driver = await run_wx(fields, wx_bank())
+    assert driver.calls == [("check", "workExperience-1--currentlyWorkHere"),
+                            ("date", "workExperience-1--startDate", 1, 7, 2023)]
+    assert out == FillOutcome((61, 62), (), None, reread=True)
+
+
+async def test_ticked_box_with_to_still_required_asks_for_to():
+    fields = [cur(ticked=True), wx_date(1, "startDate", "From"), wx_date(1, "endDate", "To")]
+    out, driver = await run_wx(fields, wx_bank())  # even with a saved To: never guessed for a current job
+    assert driver.calls == []
+    assert out == FillOutcome((), (Question("Work Experience \u2014 To", "date", ("month",)),), None)
+
+
+async def test_ticked_box_and_to_gone_fills_the_rest():
+    out, driver = await run_wx([cur(ticked=True), wx_date(1, "startDate", "From")], wx_bank(to=""))
+    assert driver.calls == [("date", "workExperience-1--startDate", 1, 7, 2023)]
+    assert out == FillOutcome((62,), (), None)
+
+
+@pytest.mark.parametrize("answer", ["No", None])
+async def test_not_current_leaves_the_box_and_fills_to(answer):
+    fields = [cur(), wx_date(1, "startDate", "From"), wx_date(1, "endDate", "To")]
+    entries = [e for e in wx_bank(current=answer or "x") if answer or e.id != 61]
+    out, driver = await run_wx(fields, entries)
+    assert driver.calls == [("date", "workExperience-1--startDate", 1, 7, 2023),
+                            ("date", "workExperience-1--endDate", 1, 12, 2026)]
+    assert out.unsupported is None and out.unknown == () and not out.reread
+
+
+async def test_only_the_first_work_experience_entry_is_current():
+    out, driver = await run_wx([cur(7), cur(5), cur(9)], wx_bank(to=""))
+    assert driver.calls == [("check", "workExperience-5--currentlyWorkHere")]
+    assert out.reread
