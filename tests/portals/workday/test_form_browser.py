@@ -938,3 +938,41 @@ async def test_resume_that_never_shows_as_attached_is_unsupported(page, cv, monk
                           resume=str(cv))
     assert out.unsupported == "Could not attach the resume"
     assert posts == [cv.read_bytes()]  # one try, one file
+
+
+
+# Round 10: the attached item's loading dots stay for `ms` (never when < 0) after its name shows.
+LOADING_DOTS_JS = """
+(ms) => document.addEventListener('change', (e) => {
+  if (!e.target.closest('input[data-automation-id="file-upload-input-ref"]')) return;
+  setTimeout(() => {
+    const item = document.createElement('div');
+    item.setAttribute('data-automation-id', 'file-upload-item');
+    item.innerHTML = '<div data-automation-id="file-loading-dots"><div></div></div>';
+    document.querySelector('[data-automation-id="attachments-FileUpload"]').appendChild(item);
+    if (ms >= 0) setTimeout(() => item.querySelector('[data-automation-id="file-loading-dots"]').remove(), ms);
+  }, 0);
+}, true)
+"""
+
+
+async def test_attach_returns_only_after_the_upload_finishes(page, cv):
+    await uploads_to(page)
+    await page.set_content(fixture("19_haleon_resume_cv_empty.html"))
+    await page.evaluate(LOADING_DOTS_JS, 1500)
+    await page.evaluate(UPLOAD_JS, True)
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([]), no_sleep, company="Haleon",
+                          resume=str(cv))
+    assert out == FillOutcome((), (), None), out
+    assert await page.locator('[data-automation-id="file-loading-dots"]').count() == 0
+
+
+async def test_attach_whose_upload_never_finishes_is_unsupported(page, cv, monkeypatch):
+    monkeypatch.setattr(form, "ATTACH_TIMEOUT_S", 2.0)
+    await uploads_to(page)
+    await page.set_content(fixture("19_haleon_resume_cv_empty.html"))
+    await page.evaluate(LOADING_DOTS_JS, -1)
+    await page.evaluate(UPLOAD_JS, True)
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([]), no_sleep, company="Haleon",
+                          resume=str(cv))
+    assert out.unsupported == "The resume upload did not finish"

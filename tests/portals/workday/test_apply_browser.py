@@ -64,6 +64,33 @@ DEFER_JS = """
 })();
 """
 
+# Round 10 (live Haleon): a Resume/CV item still uploading on My Information (the name shows at once; the
+# loading dots and the "<name> loading" live message go when the upload finishes). ms < 0: never finishes.
+UPLOADING_JS = """
+(() => {
+  const ms = window.__UPLOADING_MS;
+  if (ms === null) return;
+  const root = document.querySelector('[data-automation-id="applyFlowMyInfoPage"]');
+  const group = document.createElement('div');
+  group.innerHTML = '<div role="group" aria-labelledby="Resume/CV-section"><h4 id="Resume/CV-section">Resume/CV</h4>'
+    + '<div data-automation-id="formField-" data-fkit-id="resumeAttachments--attachments"><label>Upload a file'
+    + ' (5MB max)<abbr aria-hidden="true">*</abbr></label><div data-automation-id="attachments-FileUpload">'
+    + '<button type="button" data-automation-id="select-files" id="resumeAttachments--attachments">Select files</button>'
+    + '<input data-automation-id="file-upload-input-ref" type="file" multiple=""><div data-automation-id="file-upload-item">'
+    + '<div data-automation-id="ariaLive"><div data-automation-id="ariaLiveMessage" role="alert">' + window.__RESUME_NAME
+    + ' loading</div></div><div data-automation-id="file-upload-item-name">' + window.__RESUME_NAME + '</div>'
+    + '<div>52.2 KB</div><div data-automation-id="file-loading-dots"><div></div><div></div><div></div></div>'
+    + '</div></div></div></div>';
+  root.appendChild(group.firstChild);
+  if (ms < 0) return;
+  setTimeout(async () => {
+    document.querySelector('[data-automation-id="file-loading-dots"]').remove();
+    document.querySelector('[data-automation-id="ariaLiveMessage"]').textContent = window.__RESUME_NAME + ' uploaded';
+    await fetch('/test/upload-finished', {method: 'POST', body: '{}'});
+  }, ms);
+})();
+"""
+
 FLOW_JS = """
 (() => {
 const post = (path, body) => fetch(path, {method: 'POST', body});
@@ -141,21 +168,25 @@ def fixture(name: str) -> str:
 
 class FakeWorkday:
     def __init__(self, after_autofill="/flow/myinfo", sign_in_error=False, job_html=None, chooser=False,
-                 defer_fields_ms=None, after_myinfo=None, job_url=JOB_URL, draft_lands="/flow/myinfo"):
+                 defer_fields_ms=None, after_myinfo=None, job_url=JOB_URL, draft_lands="/flow/myinfo",
+                 uploading_ms=None):
         self.job_html, self.chooser = job_html, chooser
         self.job_url, self.draft_lands = job_url, draft_lands
         self.setup = (f"window.__AFTER_AUTOFILL = {json.dumps(after_autofill)};"
                       f"window.__DEFER_FIELDS = {json.dumps(defer_fields_ms)};"
+                      f"window.__UPLOADING_MS = {json.dumps(uploading_ms)};"
+                      f"window.__RESUME_NAME = {json.dumps(RESUME_NAME)};"
                       f"window.__AFTER_MYINFO = {json.dumps(after_myinfo)};"
                       f"window.__SIGN_IN_ERROR = {json.dumps(sign_in_error)};"
                       f"window.__OPTIONS = {json.dumps(OPTIONS)}; window.__PROMPTS = {json.dumps(PROMPTS)};")
         self.posts: dict[str, list] = {}
+        self.post_order: list[str] = []
         self.served: list[str] = []
 
     def page(self, html: str, form_shim: bool = False) -> str:
         scripts = f"<script>{self.setup}</script><script>{FLOW_JS}</script>"
         if form_shim:
-            scripts += f"<script>{SHIM_JS}</script><script>{DEFER_JS}</script>"
+            scripts += f"<script>{SHIM_JS}</script><script>{DEFER_JS}</script><script>{UPLOADING_JS}</script>"
         # The fixtures' attached-file placeholder is the test resume (round 7 checks every shown file name).
         html = html.replace("&lt;resume-file-name&gt;", RESUME_NAME)
         return html.replace("</body>", scripts + "</body>")
@@ -166,6 +197,7 @@ class FakeWorkday:
         path = url[len(HOST):] if url.startswith(HOST) else None
         if req.method == "POST" and path is not None and (path.startswith("/test/") or path.endswith("/finalize")):
             self.posts.setdefault(path, []).append(req.post_data_buffer)
+            self.post_order.append(path)
             await route.fulfill(status=200, content_type="application/json", body="{}")
             return
         if req.method != "GET" or req.resource_type != "document" or path is None:
@@ -512,3 +544,27 @@ async def test_notice_dialog_with_continue_is_not_a_draft_dialog(context):
 async def test_review_file_names_are_read(context):
     st = await state_of(context, fixture("12_review.html"))
     assert st.file_names == ("<resume-file-name>",)
+
+
+# --- Round 10 (live Haleon): Save and Continue only once the resume upload has finished ---
+
+async def test_next_waits_for_a_resume_upload_still_in_progress(adapter, context):
+    site = FakeWorkday(uploading_ms=8000, after_myinfo="/flow/review")  # longer than filling the step
+    await context.route("**/*", site.handle)
+    bank = AnswerBank([await consent_entry(context), *NAMES, HEAR,
+                       AnswerEntry(id=8, label="Phone number", answer="9876543210", aliases=["phone number"])])
+    r = await adapter.apply(job(), bank)
+    assert r.outcome == "applied", r.reason
+    order = site.post_order
+    assert "/test/upload-finished" in order and order.index("/test/upload-finished") < order.index("/test/myinfo")
+
+
+async def test_upload_that_never_finishes_fails_without_next(adapter, context, monkeypatch):
+    monkeypatch.setattr(adapter_mod, "UPLOAD_FINISH_TIMEOUT_S", 3.0)
+    site = FakeWorkday(uploading_ms=-1, after_myinfo="/flow/review")
+    await context.route("**/*", site.handle)
+    bank = AnswerBank([await consent_entry(context), *NAMES, HEAR,
+                       AnswerEntry(id=8, label="Phone number", answer="9876543210", aliases=["phone number"])])
+    r = await adapter.apply(job(), bank)
+    assert r.outcome == "failed" and r.reason == "The resume upload did not finish"
+    assert "/test/myinfo" not in site.posts and site.served[-1] == "/flow/myinfo"

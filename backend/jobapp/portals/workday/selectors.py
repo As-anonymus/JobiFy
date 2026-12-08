@@ -103,6 +103,14 @@ FILE_INPUT = 'input[type="file"]'
 # Round 9 (Haleon Resume/CV, fixture 19): a file field's own input (`multiple`); fill_step puts the resume
 # on it only when the field is a required, empty Resume/CV field.
 FILE_UPLOAD_INPUT = 'input[data-automation-id="file-upload-input-ref"]'
+# Round 10 (Haleon, 2026-12-08 DOM): an attached file's item shows its name at once, but stays uploading
+# while it holds `file-loading-dots` and its live message reads "<name> loading"; Next then is refused.
+FILE_UPLOAD_ITEM = '[data-automation-id="file-upload-item"]'
+FILE_LOADING_DOTS = '[data-automation-id="file-loading-dots"]'
+FILE_LIVE_MESSAGE = '[data-automation-id="ariaLiveMessage"]'
+FILE_LOADING_RE = r"\bloading\b"
+# unobserved: an upload error on the item
+FILE_ITEM_ERROR = '[data-automation-id="errorMessage"], [data-automation-id="inputAlert"]'
 FILE_ITEM_NAME = '[data-automation-id="file-upload-item-name"]'
 
 # Honeypot on Create Account, §2 / 02_create_account.html: never filled.

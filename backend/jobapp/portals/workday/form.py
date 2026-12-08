@@ -766,6 +766,7 @@ def _q(s: str) -> str:
 
 ATTACH_TIMEOUT_S = 60.0  # round 9: an attached file's name shows after its upload finishes
 ATTACH_FAILED = "Could not attach the resume"
+UPLOAD_UNFINISHED = "The resume upload did not finish"
 RADIO_SETTLE_S = 1.0  # round 6: time for a React radio to show its new state after a click
 
 
@@ -1113,7 +1114,8 @@ class PlaywrightStepDriver:
 
     async def attach_file(self, f: FieldView, path: str) -> None:
         """Round 9: put exactly one file (the resume, byte for byte) on the field's file input, then wait
-        (bounded) until the field lists it, and only it, by name."""
+        (bounded) until the field lists it, and only it, by name, and (round 10) until it has finished
+        uploading: the name shows at once, the item's loading dots go when the upload is done."""
         wrapper = self._wrapper(f.automation_id)
         name = Path(path).name
         try:
@@ -1125,9 +1127,13 @@ class PlaywrightStepDriver:
             while True:
                 names = [n.strip() for n in await wrapper.locator(S.FILE_ITEM_NAME).all_inner_texts()]
                 if names == [name]:
-                    return
+                    break
                 if any(n and n != name for n in names) or loop.time() >= deadline:
                     raise FillError(ATTACH_FAILED)
+                await asyncio.sleep(POLL_SECONDS)
+            while await _uploading(wrapper):
+                if loop.time() >= deadline:
+                    raise FillError(UPLOAD_UNFINISHED)
                 await asyncio.sleep(POLL_SECONDS)
         except PlaywrightError as e:
             raise FillError(ATTACH_FAILED) from e
@@ -1186,6 +1192,15 @@ class PlaywrightStepDriver:
             if got.isdigit():
                 return int(got)
         return None
+
+
+async def _uploading(wrapper) -> bool:
+    """An attached file in this field is still uploading (round 10, see S.FILE_LOADING_DOTS)."""
+    items = wrapper.locator(S.FILE_UPLOAD_ITEM)
+    if await items.locator(S.FILE_LOADING_DOTS).count():
+        return True
+    messages = await items.locator(S.FILE_LIVE_MESSAGE).all_inner_texts()
+    return any(re.search(S.FILE_LOADING_RE, m, re.I) for m in messages)
 
 
 def _date_section(wrapper, part: str):

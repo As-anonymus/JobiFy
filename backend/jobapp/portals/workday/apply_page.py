@@ -82,6 +82,8 @@ class PageState:
     next_enabled: bool = False
     upload_done: bool = False
     upload_name: str = ""  # the file Autofill with Resume holds
+    uploading: bool = False  # round 10: an attached file is still uploading (loading dots)
+    upload_error: str = ""  # round 10: an error shown on an attached file's item (unobserved)
     field_errors: str = ""  # error text outside the sign-in form
     page_error: str = ""  # a tenant limit message (R21)
     success: bool = False
@@ -197,6 +199,10 @@ _STATE_JS = r"""
   out.next_enabled = !!next && !next.disabled && next.getAttribute('aria-disabled') !== 'true';
   out.upload_done = !!first(s.uploadDone);
   out.upload_name = text(document.querySelector(s.uploadName));
+  const items = all(s.fileItem).filter(i => !i.closest('[hidden]'));
+  out.uploading = items.some(i => !!i.querySelector(s.loadingDots)
+    || all(s.liveMessage, i).some(m => re(s.loadingRe).test(text(m))));
+  out.upload_error = items.flatMap(i => all(s.itemError, i)).map(text).filter(Boolean).join(' ');
   const errs = all(s.errors).filter(e => shown(e) && !(auth && auth.contains(e))).map(text).filter(Boolean);
   const invalid = all(s.invalid).filter(e => shown(e) && !(auth && auth.contains(e))).map(e => {
     const lab = e.id ? document.querySelector('label[for="' + CSS.escape(e.id) + '"]') : null;
@@ -216,7 +222,9 @@ _STATE_ARGS = {
     "applyButton": S.APPLY_BUTTON, "requisition": S.REQUISITION_ID, "popup": S.START_POPUP,
     "continueApplication": S.CONTINUE_APPLICATION_BUTTON, "dialog": S.DIALOG, "dialogAction": S.DIALOG_ACTION,
     "resumeContinueRe": S.RESUME_CONTINUE_RE, "resumeDialogTextRe": S.RESUME_DIALOG_TEXT_RE,
-    "startOverRe": S.START_OVER_RE, "fileName": S.FILE_NAME,
+    "startOverRe": S.START_OVER_RE, "fileName": S.FILE_NAME, "fileItem": S.FILE_UPLOAD_ITEM,
+    "loadingDots": S.FILE_LOADING_DOTS, "liveMessage": S.FILE_LIVE_MESSAGE, "loadingRe": S.FILE_LOADING_RE,
+    "itemError": S.FILE_ITEM_ERROR,
     "autofill": S.AUTOFILL_LINK, "signIn": S.SIGN_IN_CONTENT, "email": S.AUTH_EMAIL, "password": S.AUTH_PASSWORD,
     "verifyPassword": S.AUTH_VERIFY_PASSWORD, "emailChoice": S.EMAIL_SIGN_IN, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
     "passwordRules": S.PASSWORD_RULES, "signedIn": S.SIGNED_IN_MENU, "containers": S.STEP_CONTAINER_ANY,

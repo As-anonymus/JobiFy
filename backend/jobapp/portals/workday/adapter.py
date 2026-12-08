@@ -63,6 +63,8 @@ STATE_TIMEOUT_S = 25.0  # a page or form to show up after a navigation or click
 NEXT_TIMEOUT_S = 20.0  # the next step to replace the current one after Save and Continue
 PARSE_TIMEOUT_S = 45.0  # Autofill's Continue: the resume parse shows only as My Information (notes §3)
 UPLOAD_TIMEOUT_S = 60.0  # "Successfully Uploaded!" after attaching the resume
+UPLOAD_FINISH_TIMEOUT_S = 60.0  # round 10: an attached file still uploading when Next is due
+UPLOAD_UNFINISHED = "The resume upload did not finish"
 SUCCESS_TIMEOUT_S = 30.0  # Candidate Home's "Application Submitted" (or finalize 200) after Submit
 SUBMIT_MARGIN_S = 15.0  # Submit only with SUCCESS_TIMEOUT_S + this left before the deadline
 GMAIL_WAIT_S = 180.0  # find_verification_link's wait, shortened to fit the deadline
@@ -690,6 +692,8 @@ class _ApplyRun:
         """Save and Continue, then wait for the next step's container (the heading changes first)."""
         if is_submit_wording(st.next_text):  # R20
             return self._fail(f"Workday shows Submit on '{st.title}', which is not the Review step; not submitted")
+        if stop := await self._uploads_finished():
+            return stop
         before = st.container
         await self.page.click_next()
         after = await self._until(
@@ -700,6 +704,17 @@ class _ApplyRun:
         if names := _required_names(after.field_errors):  # round 3: "<company> needs: X, Y"
             return self._fail(f"{self.company} needs: {', '.join(names)}")
         return self._fail(after.field_errors or after.page_error or f"Workday did not move past '{st.title}'")
+
+    async def _uploads_finished(self) -> ApplyResult | None:
+        """Round 10 (live Haleon): Next while a file still uploads loses it ("Upload a file … is required").
+        Wait, bounded by UPLOAD_FINISH_TIMEOUT_S and the run's deadline, until no attached file is loading."""
+        st = await self._until(lambda s: not s.uploading or s.upload_error,
+                               max(0.0, min(UPLOAD_FINISH_TIMEOUT_S, self.remaining())))
+        if st.upload_error:
+            return self._fail(f"The resume upload failed: {st.upload_error}")
+        if st.uploading:
+            return self._fail(UPLOAD_UNFINISHED)
+        return None
 
     async def _submit(self, st: PageState, step: StepView) -> ApplyResult:
         # R20: Submit only when read_step says Review AND the page is the Review step.
