@@ -658,3 +658,58 @@ async def test_haleon_wrong_auto_choice_is_removed_and_asked(page):
     assert await value(page, "#name--legalName--firstName") == "JANE"  # nothing filled
     assert not await page.is_checked('input[name="candidateIsPreviousWorker"][value="false"]')
     assert await page.evaluate("window.__nextClicks") == 0
+
+
+# --- Round 6 (live Haleon check 8): React-controlled radios ---
+
+# Haleon's radios (32-1796499053.html): inputs with ids, value true/false, aria-checked kept in sync by
+# React, labels label[for=id]. A direct click on the input did not register there.
+REACT_RADIO_JS = """
+(mode) => {
+  window.__radioClicks = {label: 0, input: 0, key: 0};
+  let via = '';
+  document.querySelectorAll('[data-automation-id="formField-prev"] label[for]').forEach(l =>
+    l.addEventListener('click', () => { via = 'label'; window.__radioClicks.label++; }, true));
+  document.querySelectorAll('[data-automation-id="formField-prev"] input[type=radio]').forEach(r => {
+    r.addEventListener('keydown', e => { if (e.key === ' ') via = 'key'; }, true);
+    r.addEventListener('click', e => {
+      const how = via || 'input';
+      via = '';
+      if (how === 'input') window.__radioClicks.input++;
+      if (how === 'key') window.__radioClicks.key++;
+      const ok = how === mode;  // 'never': nothing registers
+      if (!ok) { e.preventDefault(); return; }  // React re-renders the old state: the click is lost
+      document.querySelectorAll('input[name="prev"]').forEach(x =>
+        x.setAttribute('aria-checked', String(x === r)));
+    });
+  });
+}
+"""
+
+HALEON_RADIO = ('<div data-automation-id="formField-prev"><fieldset><legend><label id="rl1"><span>'
+                'Have you worked for Haleon in the past?<abbr aria-hidden="true">*</abbr></span></label></legend>'
+                '<div name="prev" aria-labelledby="rl1" aria-required="true">'
+                '<div><input id="zmnw4" name="prev" type="radio" aria-checked="false" value="true">'
+                '<label for="zmnw4">Yes</label></div>'
+                '<div><input id="zmnw5" name="prev" type="radio" aria-checked="false" value="false">'
+                '<label for="zmnw5">No</label></div></div></fieldset></div>')
+PREV_NO = E(70, "Previously worked for this company", "No", ["previously worked for this company"], "choice")
+
+
+@pytest.mark.parametrize("mode", ["label", "key"])
+async def test_react_radio_registers_via_label_or_space(page, mode):
+    await page.set_content(my_info(HALEON_RADIO))
+    await page.evaluate(REACT_RADIO_JS, mode)
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([PREV_NO]), no_sleep, company="Haleon")
+    assert out.unsupported is None and out.unknown == () and out.filled == (70,), out
+    assert await page.is_checked("#zmnw5") and await page.get_attribute("#zmnw5", "aria-checked") == "true"
+    clicks = await page.evaluate("window.__radioClicks")
+    assert clicks["input"] == 0  # the bare input is never clicked first
+    assert clicks["label"] >= 1 and (mode == "label") == (clicks["key"] == 0)
+
+
+async def test_radio_that_never_registers_is_unsupported(page):
+    await page.set_content(my_info(HALEON_RADIO))
+    await page.evaluate(REACT_RADIO_JS, "never")
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([PREV_NO]), no_sleep, company="Haleon")
+    assert out.unsupported == "'No' did not stay chosen in 'Have you worked for Haleon in the past?'"

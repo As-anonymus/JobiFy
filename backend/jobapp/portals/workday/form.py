@@ -656,6 +656,9 @@ def _q(s: str) -> str:
     return json.dumps(s)
 
 
+RADIO_SETTLE_S = 1.0  # round 6: time for a React radio to show its new state after a click
+
+
 async def _poll(check, timeout_s: float):
     """Await `check()` until it returns something truthy or the timeout passes; returns the last value."""
     loop = asyncio.get_running_loop()
@@ -782,18 +785,30 @@ class PlaywrightStepDriver:
         if label not in labels:
             raise FillError(f"'{f.label}' has no option '{label}'")
         radio = radios.nth(labels.index(label))
+
+        async def on():
+            return await radio.evaluate("r => r.checked || r.getAttribute('aria-checked') === 'true'")
+        # Round 6 (live Haleon): React-controlled radios ignore a click on the bare input. Click the
+        # option's label (label[for=id], else an enclosing label, else the radio itself), give React a
+        # moment, then try Space on the focused input once.
         try:
+            rid = await radio.get_attribute("id")
+            target = self._page.locator(f"label[for={_q(rid)}]").first if rid else None
+            if target is None or not await target.count():
+                enclosing = radio.locator("xpath=ancestor::label[1]")
+                target = enclosing if await enclosing.count() else radio
+            await target.click(timeout=ACTION_TIMEOUT_MS)
+            if await _poll(on, RADIO_SETTLE_S):
+                return True
             try:
-                await radio.click(timeout=ACTION_TIMEOUT_MS)
-            except PlaywrightError:  # a styled radio: the input hides behind its label
-                rid = await radio.get_attribute("id")
-                if not rid:
-                    raise
-                await self._page.locator(f"label[for={_q(rid)}]").first.click(timeout=ACTION_TIMEOUT_MS)
-            on = await radio.evaluate("r => r.checked || r.getAttribute('aria-checked') === 'true'")
+                await radio.focus(timeout=ACTION_TIMEOUT_MS)
+                await radio.press(" ", timeout=ACTION_TIMEOUT_MS)
+            except PlaywrightError:
+                pass
+            chosen = await _poll(on, RADIO_SETTLE_S)
         except PlaywrightError as e:
             raise FillError(f"Could not choose '{label}' in '{f.label}'") from e
-        if not on:
+        if not chosen:
             raise FillError(f"'{label}' did not stay chosen in '{f.label}'")
         return True
 
