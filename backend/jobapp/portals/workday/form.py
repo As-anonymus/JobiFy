@@ -1082,21 +1082,63 @@ class PlaywrightStepDriver:
             raise FillError(f"Could not tick '{f.label}'") from e
 
     async def set_date(self, f: FieldView, day: int, month: int, year: int) -> None:
-        """Type into the date spinbuttons (typing into them is unobserved, §13)."""
+        """Type the date into Workday's segmented spinbuttons (fixture 18). They are React-controlled
+        and each is covered by its display div, so fill() and clicks on the input do nothing: click
+        the first section's display to focus its input, type its digits (day/month as 2, year as 4),
+        and move on in the widget's own section order — Workday advances by itself after a full
+        section, else ArrowRight (the field's help text), else a click on the next display. Checked
+        through each input's value/aria-valuetext; one retry, then FillError. The calendar is never
+        used."""
         wrapper = self._wrapper(f.automation_id).locator(S.DATE_WRAPPER).first
+        wanted = {"Day": (day, 2), "Month": (month, 2), "Year": (year, 4)}
         try:
-            for sel, n in ((S.DATE_DAY, day), (S.DATE_MONTH, month), (S.DATE_YEAR, year)):
-                box = wrapper.locator(sel)
-                if not await box.count():
-                    continue
-                await box.first.click(timeout=ACTION_TIMEOUT_MS)
-                await box.first.press_sequentially(str(n), delay=random.randint(*TYPE_DELAY_MS),
-                                                   timeout=ACTION_TIMEOUT_MS * 2)
-                got = (await box.first.input_value(timeout=ACTION_TIMEOUT_MS)).strip()
-                if not got.isdigit() or int(got) != n:
-                    raise FillError(f"Could not set the date in '{f.label}'")
+            ids = await wrapper.locator(S.DATE_SECTION_INPUT).evaluate_all(
+                "els => els.map(e => e.getAttribute('data-automation-id'))")
+            parts = [m.group(1) for m in (re.fullmatch(r"dateSection(Day|Month|Year)-input", i or "") for i in ids)
+                     if m]
+            if not parts:
+                raise FillError(f"Could not set the date in '{f.label}'")
+            for _ in range(2):
+                for n, part in enumerate(parts):
+                    await self._date_section_focus(wrapper, part, first=n == 0)
+                    value, width = wanted[part]
+                    await self._page.keyboard.type(f"{value:0{width}d}", delay=random.randint(*TYPE_DELAY_MS))
+                if all([await self._date_section_value(wrapper, p) == wanted[p][0] for p in parts]):
+                    return
         except PlaywrightError as e:
             raise FillError(f"Could not set the date in '{f.label}'") from e
+        raise FillError(f"Could not set the date in '{f.label}'")
+
+    async def _date_section_focus(self, wrapper, part: str, *, first: bool) -> None:
+        box = _date_section(wrapper, part)
+        has_focus = "e => document.activeElement === e"
+        if not first:
+            for _ in range(5):  # Workday may move focus after the previous section's last digit
+                if await box.evaluate(has_focus):
+                    return
+                await asyncio.sleep(0.1)
+            await self._page.keyboard.press("ArrowRight")
+            if await box.evaluate(has_focus):
+                return
+        display = wrapper.locator(S.DATE_SECTION_DISPLAY.format(part=part)).first
+        if await display.count():
+            await display.click(timeout=ACTION_TIMEOUT_MS)
+        else:
+            await box.click(timeout=ACTION_TIMEOUT_MS)
+        if not await box.evaluate(has_focus):
+            await box.focus(timeout=ACTION_TIMEOUT_MS)
+
+    async def _date_section_value(self, wrapper, part: str) -> int | None:
+        box = _date_section(wrapper, part)
+        for got in (await box.input_value(timeout=ACTION_TIMEOUT_MS), await box.get_attribute("aria-valuetext")):
+            got = (got or "").strip()
+            if got.isdigit():
+                return int(got)
+        return None
+
+
+def _date_section(wrapper, part: str):
+    return wrapper.locator(f'[data-automation-id="dateSection{part}-input"]').first
 
 
 async def _gone(locator) -> bool:

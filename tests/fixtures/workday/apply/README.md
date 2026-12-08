@@ -102,3 +102,16 @@ Scrubbing:
 - **Owner data:** the signed-in email became `owner@example.com`.
 
 The leak grep (ownerid, asha, rao, gmail.com, 84050, pune) found 0 hits.
+
+## 18_haleon_date_month_year.html (Haleon, 2026-12-08)
+
+This is the Work Experience "From" field from Haleon's My Experience, copied from the saved failure DOM. It is the real markup of Workday's segmented date spinbuttons:
+- `dateInputWrapper` holds `dateSectionMonth-display` "MM" over `dateSectionMonth-input[role=spinbutton]`, then "/", then `dateSectionYear-display` "YYYY" over `dateSectionYear-input`;
+- the field also has a hidden "current value is MM/YYYY" and a `dateIcon` calendar button. The calendar button is never used.
+
+Scrubbing:
+- **Removed:** classes and styles.
+- **Collapsed:** svg bodies.
+- **Renumbered:** the section index 68 became 1.
+
+The field held no personal data. The leak grep found 0 hits.

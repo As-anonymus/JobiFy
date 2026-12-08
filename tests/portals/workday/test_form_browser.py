@@ -741,3 +741,107 @@ async def test_radio_whose_label_cannot_be_clicked_falls_back_to_the_input(page)
         l.style.width = '0px'; l.style.height = '0px'; l.style.overflow = 'hidden'; }""")
     out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([PREV_NO]), no_sleep, company="Haleon")
     assert out.unsupported is None and await page.is_checked("#zmnw5")
+
+
+# --- Round 8 (live Haleon): Workday's segmented date spinbuttons ---
+
+# React-like spinbuttons over fixture 18: the display div covers its input (a click on the input hits the
+# display); fill() is reverted (React keeps its own state); only keyboard digits typed while the input has
+# focus count. `advance`: after 2 month digits focus moves to the year by itself; otherwise only
+# ArrowRight / Tab moves it. The calendar icon records any click.
+SPIN_JS = """
+(advance) => {
+  window.__calendarClicks = 0;
+  document.querySelector('[data-automation-id="dateIcon"]').addEventListener('click', () => window.__calendarClicks++);
+  const wrap = document.querySelector('[data-automation-id="dateInputWrapper"]');
+  const hidden = document.getElementById(wrap.getAttribute('aria-labelledby'));
+  const secs = [...wrap.querySelectorAll('input[role="spinbutton"]')];
+  const width = {Month: 2, Day: 2, Year: 4};
+  const state = new Map(secs.map(i => [i, '']));
+  const kind = i => i.getAttribute('aria-label');
+  const render = () => {
+    secs.forEach(i => { i.value = state.get(i); i.setAttribute('aria-valuetext', state.get(i) || (kind(i) === 'Year' ? 'YYYY' : 'MM')); });
+    hidden.textContent = 'current value is ' + secs.map(i => state.get(i) || (kind(i) === 'Year' ? 'YYYY' : 'MM')).join('/');
+  };
+  secs.forEach((input, n) => {
+    const sec = input.parentElement;
+    sec.style.position = 'relative';
+    const display = sec.querySelector('[data-automation-id$="-display"]');
+    display.style.cssText = 'position:absolute;inset:0;background:#fff;z-index:2';
+    input.style.cssText = 'width:60px';
+    display.addEventListener('click', () => input.focus());
+    input.addEventListener('input', () => render());  // fill(): React puts its own value back
+    input.addEventListener('keydown', (e) => {
+      const next = secs[n + 1];
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        let v = state.get(input);
+        v = v.length >= width[kind(input)] ? e.key : v + e.key;
+        state.set(input, v);
+        render();
+        if (advance && next && v.length === width[kind(input)]) next.focus();
+      } else if ((e.key === 'ArrowRight' || e.key === 'Tab') && next) {
+        e.preventDefault();
+        next.focus();
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        state.set(input, '');
+        render();
+      }
+    });
+  });
+}
+"""
+
+WX_FROM_ENTRY = E(41, "Work Experience — From", "7 July 2023", [])
+
+
+@pytest.mark.parametrize("advance", [True, False])
+async def test_segmented_month_year_spinbuttons_are_typed(page, advance):
+    await page.set_content(fixture("18_haleon_date_month_year.html"))
+    await page.evaluate(SPIN_JS, advance)
+    step = await read(page, company="Haleon")
+    [f] = step.fields
+    assert (f.kind, f.options, f.label, f.required) == ("date", ("month",), "From", True)
+    out = await fill_step(page, step, AnswerBank([WX_FROM_ENTRY]), no_sleep, company="Haleon")
+    assert out.unsupported is None and out.unknown == () and out.filled == (41,), out
+    assert await value(page, '[data-automation-id="dateSectionMonth-input"]') == "07"
+    assert await value(page, '[data-automation-id="dateSectionYear-input"]') == "2023"
+    assert await page.inner_text('[id^="hiddenDateValueId-"]') == "current value is 07/2023"
+    assert await page.evaluate("window.__calendarClicks") == 0
+
+
+async def test_segmented_date_that_never_takes_is_unsupported(page):
+    await page.set_content(fixture("18_haleon_date_month_year.html"))
+    await page.evaluate(SPIN_JS, True)
+    await page.evaluate("""() => document.querySelectorAll('input[role="spinbutton"]').forEach(i =>
+        i.addEventListener('keydown', e => { e.stopImmediatePropagation(); e.preventDefault(); }, true))""")
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([WX_FROM_ENTRY]), no_sleep,
+                          company="Haleon")
+    assert out.unsupported == "Could not set the date in 'From'"
+    assert await page.evaluate("window.__calendarClicks") == 0
+
+
+async def test_full_date_spinbuttons_are_typed_in_the_widgets_own_order(page):
+    # A DD/MM/YYYY widget (unobserved): a Day section is inserted before Month; the order is read from the DOM.
+    await page.set_content(fixture("18_haleon_date_month_year.html"))
+    await page.evaluate("""() => {
+        const month = document.querySelector('[id$="-dateSectionMonth"]');
+        const day = month.cloneNode(true);
+        day.id = day.id.replace('Month', 'Day');
+        day.querySelector('[data-automation-id$="-display"]').setAttribute('data-automation-id', 'dateSectionDay-display');
+        const input = day.querySelector('input');
+        input.setAttribute('data-automation-id', 'dateSectionDay-input');
+        input.setAttribute('aria-label', 'Day');
+        input.setAttribute('aria-valuemax', '31');
+        month.before(day);
+    }""")
+    await page.evaluate(SPIN_JS, True)
+    step = await read(page, company="Haleon")
+    [f] = step.fields
+    assert f.options == ("date",)
+    out = await fill_step(page, step, AnswerBank([E(41, "Work Experience — From", "8 July 2023", [])]),
+                          no_sleep, company="Haleon")
+    assert out.unsupported is None and out.filled == (41,), out
+    assert [await value(page, f'[data-automation-id="dateSection{p}-input"]') for p in ("Day", "Month", "Year")] \
+        == ["08", "07", "2023"]

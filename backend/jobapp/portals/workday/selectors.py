@@ -92,6 +92,11 @@ DATE_WRAPPER = '[data-automation-id="dateInputWrapper"]'
 DATE_DAY = '[data-automation-id="dateSectionDay-input"]'  # unobserved: only month/year was seen
 DATE_MONTH = '[data-automation-id="dateSectionMonth-input"]'
 DATE_YEAR = '[data-automation-id="dateSectionYear-input"]'
+# Haleon My Experience, 2026-12-08 (fixture 18): each section is a React-controlled spinbutton covered by its
+# "MM"/"YYYY" display div; fill() is ignored, only keyboard digits typed while it has focus count. The
+# sections appear in document order (MM/YYYY here); ArrowRight moves between them (the field's help text).
+DATE_SECTION_INPUT = '[data-automation-id^="dateSection"][data-automation-id$="-input"]'
+DATE_SECTION_DISPLAY = '[data-automation-id="dateSection{part}-display"]'  # part: Day / Month / Year
 
 # File upload, §3 / §4 table "file"; 03, 07. fill_step never touches it.
 FILE_INPUT = 'input[type="file"]'
