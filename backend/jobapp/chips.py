@@ -3,10 +3,13 @@ CHIP_ORDER = (
     "interview", "rejected", "offer", "failed",
 )
 _STATUS_CHIPS = ("queued", "applying", "interview", "rejected", "offer", "failed")
+# Apply-lifecycle states that pass: shown only while they are the current status, never from history
+# (round 7: a retried application showed "Queued Failed" after it had moved on).
+_TRANSIENT = frozenset({"queued", "applying", "failed", "needs_answer"})
 
 
 def chips_for(status: str, event_kinds: list[str]) -> list[str]:
-    present = set(event_kinds)
+    present = set(event_kinds) - _TRANSIENT
     if status == "applied":
         present.add("applied")
     if status in _STATUS_CHIPS:

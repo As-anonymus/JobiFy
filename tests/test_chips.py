@@ -15,5 +15,18 @@ def test_chips_applied_status_without_event_and_failed():
 def test_chips_apply_lifecycle_statuses():
     assert chips_for("queued", ["matched", "queued"]) == ["queued"]
     assert chips_for("applying", []) == ["applying"]
-    assert chips_for("failed", ["queued"]) == ["queued", "failed"]
+    assert chips_for("failed", ["queued"]) == ["failed"]  # round 7: queued is no longer current
     assert chips_for("needs_answer", ["matched"]) == []
+
+
+def test_transient_states_only_when_current():
+    """Round 7 (owner): a retried application must not keep "Queued Failed" from its history."""
+    history = ["matched", "queued", "applying", "failed", "requeued", "queued", "applying", "needs_answer",
+               "answered", "queued", "applying"]
+    assert chips_for("queued", history) == ["queued"]
+    assert chips_for("applying", history) == ["applying"]
+    assert chips_for("needs_answer", history) == []
+    assert chips_for("applied", [*history, "applied", "mail_sent", "viewed"]) == ["applied", "mail_sent", "viewed"]
+    assert chips_for("interview", [*history, "applied", "replied", "interview"]) == ["applied", "replied", "interview"]
+    assert chips_for("rejected", ["applied", "replied_probable", "rejected"]) == \
+        ["applied", "replied_probable", "rejected"]
