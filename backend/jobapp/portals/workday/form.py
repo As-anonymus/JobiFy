@@ -190,7 +190,78 @@ def question_text(f: FieldView, step: StepView | None = None, company: str = "")
     if is_consent(f):
         return consent_text(f, step, company or (step.company if step is not None else ""))
     return BANK_QUESTION.get(field_key(f)) or (NAME_LABEL_QUESTION.get(norm(f.label)) if f.kind == "text" else None) \
-        or f.label
+        or _qualified(f)
+
+
+# Round 7: fields of a repeating section ("workExperience-4--startDate", "education-1--...") are asked
+# as "<Section> — <Label>", so a generic "From" never fills both Work Experience and Education.
+_REPEATING = re.compile(r"^([A-Za-z]+)-\d+$")
+SECTION_NAMES = {"workExperience": "Work Experience", "education": "Education", "language": "Languages",
+                 "languages": "Languages", "certification": "Certifications", "certifications": "Certifications",
+                 "websites": "Websites", "website": "Websites"}
+
+
+def section_name(f: FieldView) -> str:
+    """The repeating section a field belongs to ("Work Experience"), or "" when it is not in one."""
+    if "--" not in f.automation_id:
+        return ""
+    m = _REPEATING.match(f.automation_id.split("--", 1)[0])
+    if m is None:
+        return ""
+    base = m.group(1)
+    return SECTION_NAMES.get(base) or re.sub(r"\s*\d+$", "", f.section).strip() \
+        or re.sub(r"(?<!^)(?=[A-Z])", " ", base).title()
+
+
+def _qualified(f: FieldView) -> str:
+    name = section_name(f)
+    return f"{name} \u2014 {f.label}" if name else f.label
+
+
+DATE_GRANULARITIES = ("date", "month", "year")
+_MONTHS = {m: i for i, names in enumerate(
+    (("jan", "january"), ("feb", "february"), ("mar", "march"), ("apr", "april"), ("may",), ("jun", "june"),
+     ("jul", "july"), ("aug", "august"), ("sep", "sept", "september"), ("oct", "october"), ("nov", "november"),
+     ("dec", "december")), start=1) for m in names}
+
+
+def date_granularity(f: FieldView) -> str:
+    return f.options[0] if f.options and f.options[0] in DATE_GRANULARITIES else "date"
+
+
+def parse_date_answer(raw: str, granularity: str = "date") -> tuple[int, int, int] | None:
+    """(day, month, year) for a widget of `granularity` ("date", "month" or "year") from a saved answer
+    in a common format: YYYY-MM-DD, DD/MM/YYYY, "7 July 2023", "7 Jul 2023", and for month or year
+    widgets also MM/YYYY, YYYY-MM, "July 2023", and YYYY for a year. A part the widget does not show is 1.
+    None when the answer is not one of these, is invalid, or is less precise than the widget (asked,
+    never guessed)."""
+    s = " ".join((raw or "").strip().replace(",", " ").split())
+    d = mo = None
+    if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", s):
+        y, mo, d = (int(x) for x in m.groups())
+    elif m := re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", s):
+        d, mo, y = (int(x) for x in m.groups())
+    elif m := re.fullmatch(r"(\d{1,2}) ([A-Za-z]+)\.? (\d{4})", s):
+        d, mo, y = int(m.group(1)), _MONTHS.get(m.group(2).lower()), int(m.group(3))
+    elif m := re.fullmatch(r"(\d{1,2})/(\d{4})", s):
+        mo, y = int(m.group(1)), int(m.group(2))
+    elif m := re.fullmatch(r"(\d{4})-(\d{1,2})", s):
+        y, mo = int(m.group(1)), int(m.group(2))
+    elif m := re.fullmatch(r"([A-Za-z]+)\.? (\d{4})", s):
+        mo, y = _MONTHS.get(m.group(1).lower()), int(m.group(2))
+    elif m := re.fullmatch(r"(\d{4})", s):
+        y = int(m.group(1))
+    else:
+        return None
+    if (granularity == "date" and d is None) or (granularity == "month" and mo is None):
+        return None
+    if (mo is None and s != str(y)) or (mo is not None and not 1 <= mo <= 12):
+        return None
+    try:
+        date(y, mo or 1, d or 1)
+    except ValueError:
+        return None
+    return d or 1, mo or 1, y
 
 
 def _is_name(f: FieldView) -> bool:
@@ -245,6 +316,8 @@ def _section_name(section: str) -> str:
 
 
 def _ask(f: FieldView, text: str) -> Question:
+    if f.kind == "date":  # round 7: the phone shows a picker of the widget's granularity
+        return Question(text, "date", (date_granularity(f),))
     if f.kind == "checkbox":
         return Question(text, "choice", YES_NO)
     if f.kind in ("choice", "multi"):
@@ -385,10 +458,9 @@ def _fill_empty(f: FieldView, text: str, bank: AnswerBank, exact: bool) -> _Deci
         e = _saved(bank, text, exact)
         if e is None:
             return _Unknown(_ask(f, text))
-        dmy = parse_date(e.answer)
-        if dmy is None:
-            return _Unsupported(f"'{f.label}' needs a date as DD/MM/YYYY or YYYY-MM-DD, "
-                                f"the answer bank has '{e.answer.strip()}'")
+        dmy = parse_date_answer(e.answer, date_granularity(f))
+        if dmy is None:  # round 7: not a date this widget can take: ask, with a date picker
+            return _Unknown(_ask(f, text))
         return _Action(f, "date", entry_id=e.id, day_month_year=dmy)
     if f.kind == "multi":
         return _Unsupported(f"'{f.label}' is a required multi-select (not supported)")
@@ -1120,6 +1192,8 @@ _READ_JS = "(s) => {" + _JS_HELPERS + r"""
       value = [...prompt.querySelectorAll(s.pill)].map(p => p.getAttribute('data-automation-label') || clean(p.textContent)).join(', ');
     } else if (dateEl) {
       kind = 'date'; control = dateEl;
+      // round 7: the widget's granularity, carried in options: a day box = full date, else month/year
+      options = [dateEl.querySelector(s.day) ? 'date' : dateEl.querySelector(s.month) ? 'month' : 'year'];
       value = [s.day, s.month, s.year].map(q => dateEl.querySelector(q)).filter(Boolean)
         .map(i => clean(i.value)).filter(Boolean).join('/');
     } else if (file) {

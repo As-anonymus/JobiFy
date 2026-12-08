@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { ANSWERS } from "../test/fixtures";
@@ -64,4 +64,34 @@ test("search queries server", async () => {
   await userEvent.type(await screen.findByLabelText("Search answers"), "notice");
   await waitFor(() => expect(calls).toContainEqual(["GET", "/api/answers?q=notice"]));
   await waitFor(() => expect(screen.queryByText("Willing to relocate?")).toBeNull());
+});
+
+test.each([
+  ["month", "month", "2023-07"],
+  ["date", "date", "2023-07-07"],
+])("a %s answer is edited with a %s picker and saved as ISO", async (kind, type, value) => {
+  const entry = { ...ANSWERS[0], id: 7, label: "Work Experience — From", answer: "", aliases: [], kind };
+  const calls = mockFetch({ ...base, "/api/answers?q=": [entry], "PUT /api/answers/7": { ...entry, answer: value } });
+  renderAt("/more/answers");
+  await userEvent.click(await screen.findByLabelText("Edit Work Experience — From"));
+  const ans = screen.getByLabelText("Answer") as HTMLInputElement;
+  expect(ans.type).toBe(type);
+  fireEvent.change(ans, { target: { value } });
+  await userEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(calls.find((c) => c[0] === "PUT")).toBeTruthy());
+  expect(calls.find((c) => c[0] === "PUT")![2]).toMatchObject({ answer: value, kind });
+});
+
+test("a year answer is edited as four digits", async () => {
+  const entry = { ...ANSWERS[0], id: 8, label: "Education — To", answer: "", aliases: [], kind: "year" };
+  const calls = mockFetch({ ...base, "/api/answers?q=": [entry], "PUT /api/answers/8": { ...entry, answer: "2015" } });
+  renderAt("/more/answers");
+  await userEvent.click(await screen.findByLabelText("Edit Education — To"));
+  const ans = screen.getByLabelText("Answer") as HTMLInputElement;
+  expect(ans.inputMode).toBe("numeric");
+  await userEvent.type(ans, "2015x7");
+  expect(ans.value).toBe("2015");
+  await userEvent.click(screen.getByText("Save"));
+  await waitFor(() => expect(calls.find((c) => c[0] === "PUT")).toBeTruthy());
+  expect(calls.find((c) => c[0] === "PUT")![2]).toMatchObject({ answer: "2015", kind: "year" });
 });

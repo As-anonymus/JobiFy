@@ -19,7 +19,7 @@ _NO = {"no", "n", "false"}
 @dataclass(frozen=True)
 class Question:
     text: str
-    kind: str = "text"  # text | number | choice | multi
+    kind: str = "text"  # text | number | choice | multi | date (options: ("date"|"month"|"year",))
     options: tuple[str, ...] = ()
 
 
@@ -180,6 +180,20 @@ class AnswerBank:
         return Resolved(e.id, answer)
 
 
+DATE_KINDS = ("date", "month", "year")
+ISO_DATE = {"date": re.compile(r"\d{4}-\d{2}-\d{2}"), "month": re.compile(r"\d{4}-\d{2}"), "year": re.compile(r"\d{4}")}
+
+
+def date_kind(q: Question) -> str:
+    """A date question's granularity, which is also its answer entry's kind: date | month | year."""
+    return q.options[0] if q.options and q.options[0] in DATE_KINDS else "date"
+
+
+def valid_date_answer(q: Question, answer: str) -> bool:
+    """The phone's answer to a date question: ISO of the question's granularity (YYYY-MM-DD, YYYY-MM, YYYY)."""
+    return bool(ISO_DATE[date_kind(q)].fullmatch((answer or "").strip()))
+
+
 def same_question(entry: AnswerEntry, key: str) -> bool:
     """`key` (a normalised question) is this entry's own question: its label or one of its aliases."""
     return bool(key) and (norm(entry.label) == key or any(norm(a) == key for a in entry.aliases or []))
@@ -201,6 +215,8 @@ def record_answer(session: Session, q: Question, answer: str) -> AnswerEntry:
     if same:
         entry = max(same, key=lambda e: e.id or 0)
         entry.answer = answer
+        if q.kind == "date":  # round 7: the bank editor shows the same picker
+            entry.kind = date_kind(q)
         session.flush()
         return entry
     hit = AnswerBank(entries).match_how(q, include_blank=True)
@@ -210,7 +226,8 @@ def record_answer(session: Session, q: Question, answer: str) -> AnswerEntry:
         if hit[1] == "fuzzy" and key not in [norm(a) for a in entry.aliases or []]:
             entry.aliases = [*(entry.aliases or []), key]
     else:
-        kind = "choice" if q.kind in ("choice", "multi") else "number" if q.kind == "number" else "text"
+        kind = ("choice" if q.kind in ("choice", "multi") else "number" if q.kind == "number"
+                else date_kind(q) if q.kind == "date" else "text")
         entry = AnswerEntry(label=q.text, answer=answer, aliases=[key], kind=kind)
         session.add(entry)
     session.flush()

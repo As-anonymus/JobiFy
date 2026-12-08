@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from jobapp.api.schemas import (
     AnswersIn, ApplicationCard, ApplicationDetail, ReviewOut, StatusIn, TrackerOut,
 )
-from jobapp.answers import Question, record_answer
+from jobapp.answers import Question, date_kind, record_answer, valid_date_answer
 from jobapp.auth import require_owner
 from jobapp.chips import chips_for
 from jobapp.db import get_session
@@ -152,7 +152,11 @@ def answer(app_id: int, body: AnswersIn, request: Request, session: Session = De
         if q is None:
             raise HTTPException(status_code=422, detail=f"Unknown question: {item.question}")
         value = ", ".join(item.answer) if isinstance(item.answer, list) else item.answer
-        items.append((Question(q["text"], q.get("kind", "text"), tuple(q.get("options") or ())), value))
+        question = Question(q["text"], q.get("kind", "text"), tuple(q.get("options") or ()))
+        if question.kind == "date" and not valid_date_answer(question, value):
+            shape = {"date": "YYYY-MM-DD", "month": "YYYY-MM", "year": "YYYY"}[date_kind(question)]
+            raise HTTPException(status_code=422, detail=f"'{q['text']}' needs a date as {shape}")
+        items.append((question, value))
     for q, value in items:
         record_answer(session, q, value)
 

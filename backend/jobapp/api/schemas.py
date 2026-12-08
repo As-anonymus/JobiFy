@@ -256,7 +256,7 @@ class HomeOut(BaseModel):
     needs_you: list[ApplicationCard]
 
 
-AnswerKind = Literal["text", "number", "yes_no", "choice"]
+AnswerKind = Literal["text", "number", "yes_no", "choice", "date", "month", "year"]
 
 
 class AnswerIn(BaseModel):

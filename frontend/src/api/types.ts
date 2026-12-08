@@ -72,7 +72,7 @@ export interface Job {
 
 export interface PendingQuestion {
   text: string;
-  kind: string; // text | number | choice | multi
+  kind: string; // text | number | choice | multi | date (options[0]: "date" | "month" | "year")
   options: string[];
 }
 
@@ -142,7 +142,7 @@ export interface Home {
   needs_you: ApplicationCard[];
 }
 
-export type AnswerKind = "text" | "number" | "yes_no" | "choice";
+export type AnswerKind = "text" | "number" | "yes_no" | "choice" | "date" | "month" | "year";
 
 export interface AnswerInput {
   label: string;

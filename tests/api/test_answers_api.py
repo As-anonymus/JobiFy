@@ -32,3 +32,9 @@ def test_requires_session(client):
 
 def test_rejects_bad_kind(owner_client):
     assert owner_client.post("/api/answers", json={**BODY, "kind": "moon"}).status_code == 422
+
+
+def test_date_kinds_accepted(owner_client):
+    for kind in ("date", "month", "year"):
+        r = owner_client.post("/api/answers", json={**BODY, "label": f"Start {kind}", "kind": kind})
+        assert r.status_code in (200, 201) and r.json()["kind"] == kind

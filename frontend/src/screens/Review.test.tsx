@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { CARD_60, CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
@@ -89,6 +89,55 @@ describe("Review", () => {
       }]),
     );
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+  });
+
+  test("date questions show a picker of their granularity and post ISO answers", async () => {
+    const card = {
+      ...CARD_NEEDS_ANSWER,
+      pending_questions: [
+        { text: "Work Experience — From", kind: "date", options: ["month"] },
+        { text: "Date of birth", kind: "date", options: ["date"] },
+        { text: "Education — To", kind: "date", options: ["year"] },
+      ],
+    };
+    const calls = mockFetch({
+      ...base,
+      "/api/review": { ready: [], needs_answer: [card] },
+      "POST /api/applications/3/answers": { ...card, status: "queued" },
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    const month = screen.getByLabelText("Work Experience — From") as HTMLInputElement;
+    const day = screen.getByLabelText("Date of birth") as HTMLInputElement;
+    const year = screen.getByLabelText("Education — To") as HTMLInputElement;
+    expect(month.type).toBe("month");
+    expect(day.type).toBe("date");
+    expect(year.inputMode).toBe("numeric");
+    const save = screen.getByText("Save & Apply");
+    fireEvent.change(month, { target: { value: "2023-07" } });
+    fireEvent.change(day, { target: { value: "1990-01-31" } });
+    await userEvent.type(year, "20x15");
+    expect(year.value).toBe("2015");
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(calls).toContainEqual(["POST", "/api/applications/3/answers", {
+        answers: [
+          { question: "Work Experience — From", answer: "2023-07" },
+          { question: "Date of birth", answer: "1990-01-31" },
+          { question: "Education — To", answer: "2015" },
+        ],
+      }]),
+    );
+  });
+
+  test("a year answer needs four digits", async () => {
+    const card = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Education — To", kind: "date", options: ["year"] }] };
+    mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [card] } });
+    renderAt("/review");
+    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.type(screen.getByLabelText("Education — To"), "201");
+    expect(screen.getByText("Save & Apply")).toBeDisabled();
   });
 
   test("save and apply disabled until all answered", async () => {

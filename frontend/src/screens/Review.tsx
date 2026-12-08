@@ -5,7 +5,7 @@ import { nextScanLabel } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { JobCard } from "../components/JobCard";
-import { QuestionInput, hasValue, type AnswerValue } from "../components/QuestionInput";
+import { QuestionInput, isAnswered, type AnswerValue } from "../components/QuestionInput";
 import { useToast } from "../components/Toast";
 
 type Action = "skip" | "mark-applied" | "apply";
@@ -18,7 +18,7 @@ function NeedsAnswer({ card, busy, onSubmit, onAction }: {
   onAction: (action: Action) => void;
 }) {
   const [answers, setAnswers] = useState<Answers>({});
-  const complete = card.pending_questions.every((q) => hasValue(answers[q.text]));
+  const complete = card.pending_questions.every((q) => isAnswered(q, answers[q.text]));
   return (
     <>
       <div className="q">

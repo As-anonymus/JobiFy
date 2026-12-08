@@ -11,6 +11,7 @@ from jobapp.answers import AnswerBank, Question
 from jobapp.models import AnswerEntry
 from jobapp.portals.workday.form import (
     AutoChosen, FieldView, FillError, FillOutcome, StepView, fill_step, national_number, parse_date,
+    parse_date_answer, question_text,
 )
 from helpers import no_sleep
 
@@ -107,7 +108,7 @@ async def test_unknown_required_field_stops_before_next():
     assert out.unknown == (
         Question(WORKED_HERE, "choice", ("Yes", "No")),
         Question(C(BACKGROUND), "choice", ("Yes", "No")),  # consent: asked with its context
-        Question("School or University", "text", ()),
+        Question("Education \u2014 School or University", "text", ()),  # round 7: section-qualified
     )
 
 
@@ -404,11 +405,14 @@ def test_parse_date(raw, want):
 
 
 async def test_date_filled_only_from_parseable_bank_value():
-    start = F("workExperience-1--startDate", "From", "date", required=True)
-    out, driver = await run([start], [E("From", "2020-06-15", ["from"], id=4)])
+    start = F("workExperience-1--startDate", "From", "date", ("date",), required=True)
+    wx = "Work Experience \u2014 From"
+    out, driver = await run([start], [E(wx, "2020-06-15", [], id=4)])
     assert driver.calls == [("date", start.automation_id, 15, 6, 2020)] and out.filled == (4,)
-    out, driver = await run([start, AGREE], [E("From", "June 2020", ["from"]), E(AGREE_Q, "Yes", [], "choice")])
-    assert driver.calls == [] and out.unsupported and "From" in out.unsupported
+    # round 7: a full-date widget with a month-only answer is asked as a date, never unsupported
+    out, driver = await run([start, AGREE], [E(wx, "June 2020", []), E(AGREE_Q, "Yes", [], "choice")])
+    assert driver.calls == [] and out.unsupported is None
+    assert out.unknown == (Question(wx, "date", ("date",)),)
 
 
 async def test_required_multi_select_is_unsupported():
@@ -556,7 +560,7 @@ async def test_several_repeating_entries_needing_the_same_answer_are_left_to_the
     assert driver.calls == [("choose", d1.automation_id, "Bachelors")]
     j1 = F("workExperience-1--jobTitle", "Job Title", required=True)
     j2 = F("workExperience-2--jobTitle", "Job Title", required=True)
-    out, _ = await run([j1, j2], [E("Job title", "Analyst", ["job title"])], title="My Experience")
+    out, _ = await run([j1, j2], [E("Work Experience \u2014 Job title", "Analyst", [])], title="My Experience")
     assert out.unsupported == "Several Work Experience entries need answers — fill them by hand"
 
 
@@ -792,7 +796,7 @@ NEAR_MISSES = [
 async def test_automatic_near_miss_is_undone_and_asked(aid, label, answer, hit):
     f = F(aid, label, "choice", (), True)
     driver = AutoDriver({aid: {answer: hit}})
-    out, _ = await run([f], [E(label, answer, [label.lower()], "choice", id=5)], driver=driver)
+    out, _ = await run([f], [E(question_text(f), answer, [question_text(f)], "choice", id=5)], driver=driver)
     assert ("unpick", aid, hit) in driver.calls and driver.pills == {} and out.filled == ()
     assert len(out.unknown) == 1
 
@@ -801,7 +805,7 @@ async def test_automatic_near_miss_is_undone_and_asked(aid, label, answer, hit):
 async def test_single_search_result_near_miss_is_asked(aid, label, answer, hit):
     f = F(aid, label, "choice", (), True)
     driver = FakeDriver({aid: (hit,)})
-    out, _ = await run([f], [E(label, answer, [label.lower()], "choice", id=5)], driver=driver)
+    out, _ = await run([f], [E(question_text(f), answer, [question_text(f)], "choice", id=5)], driver=driver)
     assert not [c for c in driver.calls if c[0] == "pick"] and out.filled == () and len(out.unknown) == 1
 
 
@@ -814,3 +818,73 @@ async def test_automatic_or_single_hit_equal_up_to_case_and_spaces_is_taken():
     driver = FakeDriver({"education-1--degree": ("  Masters ",)})
     out, _ = await run([f], [entry], driver=driver)
     assert [c for c in driver.calls if c[0] == "pick"] == [("pick", "education-1--degree", "  Masters ")]
+
+
+
+# --- Round 7 (live Haleon): dates asked as dates, common formats, section-qualified questions ---
+
+WX_FROM = "Work Experience \u2014 From"
+
+
+@pytest.mark.parametrize("raw,gran,want", [
+    ("2023-07-07", "date", (7, 7, 2023)), ("07/07/2023", "date", (7, 7, 2023)), ("7 July 2023", "date", (7, 7, 2023)),
+    ("7 Jul 2023", "date", (7, 7, 2023)), ("July 2023", "date", None), ("07/2023", "date", None),
+    ("2023-07-07", "month", (7, 7, 2023)), ("7 July 2023", "month", (7, 7, 2023)), ("July 2023", "month", (1, 7, 2023)),
+    ("Jul 2023", "month", (1, 7, 2023)), ("07/2023", "month", (1, 7, 2023)), ("7/2023", "month", (1, 7, 2023)),
+    ("2023-07", "month", (1, 7, 2023)), ("2023", "month", None),
+    ("2023", "year", (1, 1, 2023)), ("July 2023", "year", (1, 7, 2023)), ("2023-07-07", "year", (7, 7, 2023)),
+    ("13/2023", "month", None), ("31/02/2023", "date", None), ("07/08", "month", None), ("sometime in 2023", "month", None),
+    ("2023/07/07", "date", None), ("", "date", None),
+])
+def test_parse_date_answer(raw, gran, want):
+    assert parse_date_answer(raw, gran) == want
+
+
+@pytest.mark.parametrize("answer,want", [("7 July 2023", (7, 7, 2023)), ("July 2023", (1, 7, 2023)),
+                                         ("2023-07", (1, 7, 2023)), ("07/2023", (1, 7, 2023))])
+async def test_month_widget_fills_from_common_formats(answer, want):
+    start = F("workExperience-4--startDate", "From", "date", ("month",), required=True)
+    out, driver = await run([start], [E(WX_FROM, answer, [], id=4)])
+    assert driver.calls == [("date", start.automation_id, *want)] and out.filled == (4,)
+
+
+async def test_required_date_without_usable_answer_is_asked_with_its_granularity():
+    start = F("workExperience-4--startDate", "From", "date", ("month",), required=True)
+    out, driver = await run([start], [])
+    assert out.unknown == (Question(WX_FROM, "date", ("month",)),) and out.unsupported is None
+    out, driver = await run([start], [E(WX_FROM, "sometime in 2023", [])])
+    assert out.unknown == (Question(WX_FROM, "date", ("month",)),) and out.unsupported is None and driver.calls == []
+    year = F("education-1--lastYearAttended", "To", "date", ("year",), required=True)
+    out, _ = await run([year], [])
+    assert out.unknown == (Question("Education \u2014 To", "date", ("year",)),)
+
+
+async def test_repeating_section_questions_are_qualified():
+    wx = F("workExperience-4--startDate", "From", "date", ("month",), required=True)
+    edu = F("education-1--firstYearAttended", "From", "date", ("year",), required=True)
+    title = F("workExperience-4--jobTitle", "Job Title", required=True)
+    bare = [E("From", "2023-07-07", ["from"], id=1), E("Job Title", "Analyst", ["job title"], id=2)]
+    out, driver = await run([wx, edu, title], bare)
+    assert driver.calls == [] and [q.text for q in out.unknown] == [WX_FROM, "Education \u2014 From",
+                                                                    "Work Experience \u2014 Job Title"]
+    qualified = [E(WX_FROM, "2023-07-07", [], id=3), E("Education \u2014 From", "2015", [], id=4),
+                 E("Work Experience \u2014 Job Title", "Analyst", [], id=5)]
+    out, driver = await run([wx, edu, title], qualified)
+    assert out.unknown == () and set(out.filled) == {3, 4, 5}
+    assert ("date", wx.automation_id, 7, 7, 2023) in driver.calls and ("date", edu.automation_id, 1, 1, 2015) in driver.calls
+
+
+async def test_legacy_bare_from_with_work_experience_alias_fills_only_work_experience():
+    wx = F("workExperience-4--startDate", "From", "date", ("month",), required=True)
+    edu = F("education-1--firstYearAttended", "From", "date", ("year",), required=True)
+    legacy = [E("From", "2023-07-07", ["from", WX_FROM], id=1)]  # what ensure_defaults gives an old entry
+    out, driver = await run([wx], legacy)
+    assert driver.calls == [("date", wx.automation_id, 7, 7, 2023)] and out.filled == (1,)
+    out, driver = await run([edu], legacy)
+    assert driver.calls == [] and [q.text for q in out.unknown] == ["Education \u2014 From"]
+
+
+async def test_bank_keyed_fields_in_repeating_sections_stay_unqualified():
+    degree = F("education-1--degree", "Degree", "choice", DEGREES, True)
+    out, driver = await run([degree], [E("Degree", "Bachelors", ["degree"], "choice", id=7)])
+    assert driver.calls == [("choose", degree.automation_id, "Bachelors")]

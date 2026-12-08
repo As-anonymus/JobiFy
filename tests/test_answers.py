@@ -458,3 +458,33 @@ def test_previously_worked_seed_answers_no(session):
     ensure_defaults(session)
     e = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "Previously worked for this company"))
     assert e.answer == "No"
+
+
+def test_legacy_bare_from_to_get_a_work_experience_alias(session):
+    """Round 7: questions in repeating sections are "<Section> — <Label>". A bare "From"/"To" saved before
+    (only ever asked by Work Experience) keeps answering Work Experience, never Education."""
+    from jobapp.answers import AnswerBank, Question
+
+    session.add_all([AnswerEntry(label="From", answer="2023-07-07", aliases=["from"]),
+                     AnswerEntry(label="To", answer="", aliases=["to"])])
+    session.commit()
+    ensure_defaults(session)
+    ensure_defaults(session)  # idempotent
+    frm = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "From"))
+    to = session.scalar(select(AnswerEntry).where(AnswerEntry.label == "To"))
+    assert frm.aliases == ["from", "Work Experience — From"] and to.aliases == ["to", "Work Experience — To"]
+    bank = AnswerBank(list(session.scalars(select(AnswerEntry))))
+    assert bank.match(Question("Work Experience — From")) is frm
+    assert bank.match(Question("Education — From")) is None
+
+
+def test_date_question_answers_keep_their_granularity(session):
+    from jobapp.answers import Question
+
+    e = record_answer(session, Question("Work Experience — From", "date", ("month",)), "2023-07")
+    assert (e.kind, e.answer) == ("month", "2023-07")
+    old = AnswerEntry(label="Work Experience — To", answer="July 2024", aliases=[], kind="text")
+    session.add(old)
+    session.flush()
+    e = record_answer(session, Question("Work Experience — To", "date", ("month",)), "2024-07")
+    assert e is old and (e.kind, e.answer) == ("month", "2024-07")

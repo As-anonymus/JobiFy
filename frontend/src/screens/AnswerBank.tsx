@@ -3,10 +3,14 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
 import type { AnswerEntry, AnswerInput, AnswerKind } from "../api/types";
+import { DateInput } from "../components/QuestionInput";
 import { TagInput } from "../components/TagInput";
 import { useToast } from "../components/Toast";
 
-const KINDS: [AnswerKind, string][] = [["text", "Text"], ["number", "Number"], ["yes_no", "Yes / No"], ["choice", "Choice"]];
+const KINDS: [AnswerKind, string][] = [
+  ["text", "Text"], ["number", "Number"], ["yes_no", "Yes / No"], ["choice", "Choice"],
+  ["date", "Date"], ["month", "Month & year"], ["year", "Year"],
+];
 const BLANK: AnswerInput = { label: "", answer: "", aliases: [], kind: "text", sensitive: false };
 
 function Editor({ entry, onClose }: { entry: AnswerEntry | null; onClose: () => void }) {
@@ -42,10 +46,17 @@ function Editor({ entry, onClose }: { entry: AnswerEntry | null; onClose: () => 
         <span className="k">Label</span>
         <input value={f.label} onChange={(e) => set("label", e.target.value)} />
       </label>
-      <label className="field">
-        <span className="k">Answer</span>
-        <input value={f.answer} onChange={(e) => set("answer", e.target.value)} />
-      </label>
+      {f.kind === "date" || f.kind === "month" || f.kind === "year" ? (
+        <div className="field">
+          <span className="k">Answer</span>
+          <DateInput granularity={f.kind} label="Answer" value={f.answer} onChange={(v) => set("answer", v)} />
+        </div>
+      ) : (
+        <label className="field">
+          <span className="k">Answer</span>
+          <input value={f.answer} onChange={(e) => set("answer", e.target.value)} />
+        </label>
+      )}
       <TagInput label="Aliases" value={f.aliases} onChange={(v) => set("aliases", v)} />
       <label className="field">
         <span className="k">Kind</span>

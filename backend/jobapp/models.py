@@ -184,7 +184,7 @@ class AnswerEntry(Base):
     label: Mapped[str]
     answer: Mapped[str] = mapped_column(default="")
     aliases: Mapped[list] = mapped_column(JSON, default=list)
-    kind: Mapped[str] = mapped_column(default="text")  # text | number | yes_no | choice
+    kind: Mapped[str] = mapped_column(default="text")  # text | number | yes_no | choice | date | month | year
     sensitive: Mapped[bool] = mapped_column(default=False)
     usage_count: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
@@ -244,6 +244,19 @@ def _fix_seed_aliases(session: Session) -> None:
                 entry.aliases = list(new)
 
 
+# Round 7: questions in repeating sections became "<Section> — <Label>". A bare "From" / "To" saved
+# earlier was only ever asked by Work Experience (Haleon), so it keeps answering that section and never
+# Education's "From".
+LEGACY_SECTION_ALIASES = {"from": "Work Experience \u2014 From", "to": "Work Experience \u2014 To"}
+
+
+def _legacy_section_aliases(session: Session) -> None:
+    for entry in session.scalars(select(AnswerEntry)):
+        alias = LEGACY_SECTION_ALIASES.get((entry.label or "").strip().lower())
+        if alias and alias not in (entry.aliases or []):
+            entry.aliases = [*(entry.aliases or []), alias]
+
+
 def ensure_defaults(session: Session) -> None:
     for portal in PORTALS:
         if session.get(PortalSettings, portal) is None:
@@ -263,6 +276,7 @@ def ensure_defaults(session: Session) -> None:
             session.add(AnswerEntry(label=label, aliases=list(aliases), kind=kind, sensitive=sensitive,
                                     answer=SEED_ANSWERS.get(label, "")))
     _fix_seed_aliases(session)
+    _legacy_section_aliases(session)
     session.commit()
 
 

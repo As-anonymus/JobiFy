@@ -307,3 +307,30 @@ def test_direct_invite_still_queues(owner_client, make_application, session):
     a.job.invite_kind = "direct"
     session.commit()
     assert owner_client.post(f"/api/applications/{a.id}/apply").json()["status"] == "queued"
+
+
+def test_date_answers_are_saved_as_iso_with_their_granularity(owner_client, make_application, session):
+    """Round 7: a site's date field is asked as a date; the phone sends ISO of the widget's granularity."""
+    from jobapp.models import AnswerEntry
+
+    owner_client.app.state.apply_queue = FakeQueue()
+    qs = [{"text": "Work Experience — From", "kind": "date", "options": ["month"]},
+          {"text": "Education — To", "kind": "date", "options": ["year"]}]
+    a = _needs_answer(make_application, session, qs)
+    assert owner_client.get(f"/api/applications/{a.id}").json()["pending_questions"] == qs
+    r = owner_client.post(f"/api/applications/{a.id}/answers", json={"answers": [
+        {"question": "Work Experience — From", "answer": "2023-07"},
+        {"question": "Education — To", "answer": "2015"}]})
+    assert r.status_code == 200
+    saved = {e.label: (e.answer, e.kind) for e in session.query(AnswerEntry)}
+    assert saved["Work Experience — From"] == ("2023-07", "month") and saved["Education — To"] == ("2015", "year")
+
+
+@pytest.mark.parametrize("answer", ["7 July 2023", "2023-07-07", "07/2023", ""])
+def test_date_answer_in_the_wrong_shape_is_422(owner_client, make_application, session, answer):
+    owner_client.app.state.apply_queue = FakeQueue()
+    a = _needs_answer(make_application, session, [{"text": "Work Experience — From", "kind": "date",
+                                                    "options": ["month"]}])
+    r = owner_client.post(f"/api/applications/{a.id}/answers",
+                          json={"answers": [{"question": "Work Experience — From", "answer": answer}]})
+    assert r.status_code == 422

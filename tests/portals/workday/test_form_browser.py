@@ -278,6 +278,7 @@ async def test_reads_fixture_steps_kinds_and_options(page):
     assert (f["jobTitle"].kind, f["jobTitle"].required) == ("text", True)
     assert (f["currentlyWorkHere"].kind, f["currentlyWorkHere"].value) == ("checkbox", "true")
     assert (f["startDate"].kind, f["startDate"].label, f["startDate"].value) == ("date", "From", "<month>/<year>")
+    assert f["startDate"].options == ("month",)  # round 7: MM/YYYY widget (no day box)
     assert (f["roleDescription"].kind, f["roleDescription"].value) == ("text", "<role-description>")
     assert f["degree"] == FieldView("education-191--degree", "Degree", "choice", tuple(DEGREES), True, "", "Education")
     assert (f["fieldOfStudy"].kind, f["fieldOfStudy"].required, f["fieldOfStudy"].value) == ("choice", False, "")
