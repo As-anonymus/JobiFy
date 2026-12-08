@@ -126,7 +126,6 @@ APPLY_BUTTON = 'a[data-automation-id="adventureButton"]'  # text "Apply", role=b
 # A job with a saved draft (Cisco, 2026-12-08; 17_job_continue_application.html): instead of Apply, the
 # job posting shows `a[role=button][data-automation-id="continueButton"]` "Continue Application" whose href
 # is the job URL + "/apply". Looked for only inside the job posting; Apply wins when both show.
-JOB_POSTING_PAGE = '[data-automation-id="jobPostingPage"]'
 CONTINUE_APPLICATION_BUTTON = '[data-automation-id="jobPostingPage"] a[data-automation-id="continueButton"]'
 # "Continue / Start Over" choice when resuming a draft: UNOBSERVED. Recognised only as a dialog with a
 # button or link whose whole text is "Continue" or "Continue Application" (and no Autofill link, so not
@@ -134,6 +133,14 @@ CONTINUE_APPLICATION_BUTTON = '[data-automation-id="jobPostingPage"] a[data-auto
 DIALOG = '[role="dialog"], [role="alertdialog"]'
 DIALOG_ACTION = 'button, a[role="button"], [role="button"]'
 RESUME_CONTINUE_RE = r"^continue( application)?$"
+# Round 7 (review): Continue is clicked only after Continue Application, and only when the dialog reads as
+# being about the saved application: it mentions one, or offers to start over / start new.
+RESUME_DIALOG_TEXT_RE = (r"\b(saved|in[ -]progress|draft|unfinished|incomplete|left off)\b"
+                         r"|\bresume your application\b|\bcontinue (your|where)\b")
+START_OVER_RE = r"^start (over|new|a new application|again)$"
+# Files a step shows as attached (04 Autofill, 07 My Experience "Resume/CV", 12 Review): each name must be
+# the owner's resume (round 7: a resumed draft may carry another file).
+FILE_NAME = '[data-automation-id="file-upload-item-name"]'
 # "Start Your Application" popup (§1, #42) and its mode links.
 START_POPUP = '[data-automation-id="wd-popup-frame"][role="dialog"]'
 AUTOFILL_LINK = 'a[data-automation-id="autofillWithResume"]'

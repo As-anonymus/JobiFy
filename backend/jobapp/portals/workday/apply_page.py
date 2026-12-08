@@ -63,6 +63,9 @@ class PageState:
     apply_button: bool = False  # shown and enabled: Apply, or Continue Application on a saved draft
     draft: bool = False  # the job page's control is "Continue Application" (round 6, Cisco)
     resume_dialog: bool = False  # an (unobserved) "Continue / Start Over" dialog offers Continue
+    dialog_text: str = ""  # that dialog's visible text (for the failure reason)
+    dialog_draft: bool = False  # it reads as about a saved application (wording, or a Start Over button)
+    file_names: tuple[str, ...] = ()  # attached file names the page shows (file-upload-item-name)
     requisition: str = ""
     popup: bool = False  # "Start Your Application"
     autofill_link: bool = False
@@ -137,8 +140,13 @@ _STATE_JS = r"""
   const continueButton = startButton ? null : first(s.continueApplication);
   const applyButton = startButton || continueButton;
   out.draft = !!continueButton;
-  out.resume_dialog = all(s.dialog).filter(shown).some(d => !d.querySelector(s.autofill)
+  const resumeDialog = all(s.dialog).filter(shown).find(d => !d.querySelector(s.autofill)
     && all(s.dialogAction, d).some(b => shown(b) && re(s.resumeContinueRe).test(text(b))));
+  out.resume_dialog = !!resumeDialog;
+  out.dialog_text = resumeDialog ? text(resumeDialog).slice(0, 300) : '';
+  out.dialog_draft = !!resumeDialog && (re(s.resumeDialogTextRe).test(text(resumeDialog))
+    || all(s.dialogAction, resumeDialog).some(b => shown(b) && re(s.startOverRe).test(text(b))));
+  out.file_names = all(s.fileName).filter(shown).map(text).filter(Boolean);
   out.apply_button = !!applyButton && !applyButton.disabled && applyButton.getAttribute('aria-disabled') !== 'true';
   // The job header's own block: the title and the Apply area under it (01), nothing else.
   const header = document.querySelector(s.jobHeader);
@@ -207,7 +215,8 @@ _STATE_ARGS = {
     "appliedRe": ALREADY_APPLIED_RE, "verifyRe": VERIFY_RE, "limitRe": LIMIT_RE, "successRe": SUCCESS_RE,
     "applyButton": S.APPLY_BUTTON, "requisition": S.REQUISITION_ID, "popup": S.START_POPUP,
     "continueApplication": S.CONTINUE_APPLICATION_BUTTON, "dialog": S.DIALOG, "dialogAction": S.DIALOG_ACTION,
-    "resumeContinueRe": S.RESUME_CONTINUE_RE,
+    "resumeContinueRe": S.RESUME_CONTINUE_RE, "resumeDialogTextRe": S.RESUME_DIALOG_TEXT_RE,
+    "startOverRe": S.START_OVER_RE, "fileName": S.FILE_NAME,
     "autofill": S.AUTOFILL_LINK, "signIn": S.SIGN_IN_CONTENT, "email": S.AUTH_EMAIL, "password": S.AUTH_PASSWORD,
     "verifyPassword": S.AUTH_VERIFY_PASSWORD, "emailChoice": S.EMAIL_SIGN_IN, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
     "passwordRules": S.PASSWORD_RULES, "signedIn": S.SIGNED_IN_MENU, "containers": S.STEP_CONTAINER_ANY,
@@ -271,6 +280,7 @@ class PlaywrightApplyPage:
             return PageState(url=self._page.url, success=self.finalized)
         data = {k: v for k, v in data.items() if k in _STATE_FIELDS}
         data["success"] = bool(data.get("success")) or self.finalized
+        data["file_names"] = tuple(data.get("file_names") or ())
         return PageState(**data)
 
     async def _click(self, selector: str, what: str, root: str = "") -> None:
@@ -289,11 +299,15 @@ class PlaywrightApplyPage:
 
     async def continue_draft(self) -> None:
         """The resume dialog's Continue (exact text); never Start Over or anything else."""
-        pattern = re.compile(S.RESUME_CONTINUE_RE, re.I)
-        dialogs = self._page.locator(S.DIALOG).filter(visible=True)
-        target = dialogs.locator(S.DIALOG_ACTION).filter(visible=True).filter(has_text=pattern).first
+        actions = self._page.locator(S.DIALOG).filter(visible=True).locator(S.DIALOG_ACTION).filter(visible=True)
         try:
-            await target.click(timeout=ACTION_TIMEOUT_MS)
+            # whole visible text, whitespace collapsed, against the exact pattern (never Start Over)
+            i = await actions.evaluate_all(
+                "(els, src) => els.findIndex(e => new RegExp(src, 'i').test("
+                "(e.innerText || e.textContent || '').replace(/\\s+/g, ' ').trim()))", S.RESUME_CONTINUE_RE)
+            if i < 0:
+                raise FlowError("Could not click Continue on the saved-application dialog")
+            await actions.nth(i).click(timeout=ACTION_TIMEOUT_MS)
         except PlaywrightError:
             raise FlowError("Could not click Continue on the saved-application dialog") from None
 

@@ -52,11 +52,11 @@ DETAIL_GAP_SECONDS = (20, 40)
 # failure screenshot, the page HTML and closing the page get 5 s each, so everything ends inside the queue's budget.
 APPLY_DEADLINE_SECONDS = 270
 SCREENSHOT_BUDGET_S = 5
-HTML_BUDGET_S = 5
+HTML_BUDGET_S = 5  # round 3: the page's DOM is saved with failed / needs_answer results
 # Round 4 (live Haleon): a step's container shows before its fields render. Before reading a form step,
 # wait until it has formField wrappers, their count unchanged for FIELDS_STABLE_S, and no loading overlay.
 FIELDS_TIMEOUT_S = 15.0
-FIELDS_STABLE_S = 1.0  # round 3: the page's DOM is saved with failed / needs_answer results
+FIELDS_STABLE_S = 1.0
 CLOSE_BUDGET_S = 5
 POLL_SECONDS = 0.25
 STATE_TIMEOUT_S = 25.0  # a page or form to show up after a navigation or click
@@ -462,14 +462,19 @@ class _ApplyRun:
             return ApplyResult("applied", reason="Already applied on Workday")
         if not st.apply_button:
             return self._fail(st.page_error or "Apply button not found")
-        if st.draft:  # round 6: a saved draft; Workday resumes it at whatever step it reached
+        draft = st.draft
+        if draft:  # round 6: a saved draft; Workday resumes it at whatever step it reached
             log.info("Workday apply for %s: continuing the saved application", self.company)
         await self.page.click_apply()
         st = await self._until(lambda s: s.popup or s.auth or s.container or s.verify or s.resume_dialog
                                or self._problem(s), STATE_TIMEOUT_S)
         if problem := self._problem(st):
             return problem
-        if st.resume_dialog and not (st.auth or st.container):  # unobserved: only its Continue is clicked
+        if st.resume_dialog and not (st.auth or st.container):  # unobserved
+            # Round 7: Continue only on a draft, and only when the dialog is about the saved application;
+            # any other dialog (a notice, terms) is never accepted (R17).
+            if not (draft and st.dialog_draft):
+                return self._fail(f"{self.company} showed a dialog: '{st.dialog_text}' \u2014 not continued")
             await self.page.continue_draft()
             st = await self._until(lambda s: s.popup or s.auth or s.container or s.verify or self._problem(s),
                                    STATE_TIMEOUT_S)
@@ -627,11 +632,15 @@ class _ApplyRun:
                 return self._fail(st.page_error)
             if not st.container:
                 return self._fail(f"Unrecognised Workday page in the {self.company} application")
-            form_step = st.container != S.REVIEW_PAGE_ID and st.title != S.REVIEW_TITLE
+            form_step = st.container != S.REVIEW_PAGE_ID  # round 7: by container only
             if form_step:
-                st = await self._fields_rendered(st)
+                st, settled = await self._fields_rendered(st)
+                if not settled and (st.loading or st.field_count):  # still loading or still changing
+                    return self._fail(f"{self.company}: the {st.title or 'current'} step did not finish loading")
                 if not st.field_count:  # never Next on a form step that showed nothing
                     return self._fail(f"{self.company}: the {st.title or 'current'} step showed no fields")
+            if stop := self._other_resume(st):  # round 7: a resumed draft may carry another file
+                return stop
             try:
                 step = await self.page.read_step(self.company)
             except FillError as e:
@@ -651,8 +660,17 @@ class _ApplyRun:
                 return stop
         return self._fail(f"More than {MAX_STEPS} application steps on {self.company}")
 
-    async def _fields_rendered(self, st: PageState) -> PageState:
-        """The state once the step's fields have rendered and settled; the last state seen on timeout."""
+    def _other_resume(self, st: PageState) -> ApplyResult | None:
+        """Every file the step shows must be the owner's resume. On Review, no name shown is logged."""
+        if any(name != self.resume.name for name in st.file_names):
+            return self._fail("Workday has a different resume attached \u2014 remove it and retry")
+        if st.container == S.REVIEW_PAGE_ID and not st.file_names:
+            log.info("Workday apply for %s: no resume name on Review; submitting", self.company)
+        return None
+
+    async def _fields_rendered(self, st: PageState) -> tuple[PageState, bool]:
+        """(state, settled): the state once the step's fields have rendered and settled, or the last state
+        seen at the deadline with settled False."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + FIELDS_TIMEOUT_S
         seen, since = None, loop.time()
@@ -662,9 +680,9 @@ class _ApplyRun:
             if key != seen or st.loading:
                 seen, since = key, now
             elif st.field_count and now - since >= FIELDS_STABLE_S:
-                return st
+                return st, True
             if now >= deadline:
-                return st
+                return st, False
             await asyncio.sleep(POLL_SECONDS)
             st = await self.page.state()
 

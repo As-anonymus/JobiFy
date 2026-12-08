@@ -90,7 +90,13 @@ class FakeSite:
                  next_text=None, loaded=True, applied_button=False, verify_on_form=False, create_error="",
                  upload_name="", landing_error="", job_urls=(JOB_URL,), chooser=False, unread_controls_at=None,
                  fields_after=None, fields_never_at=None, auto_pick=None, draft_at=None, draft_session=True,
-                 resume_dialog=False):
+                 resume_dialog=False, dialog_text="You have an application in progress.", dialog_draft=True,
+                 files_at=None, loading_at=None, churn_at=None):
+        # Round 7 (review): the resume dialog's text, whether it reads as a saved application, the file
+        # names each step shows, steps that never stop loading or whose field count keeps changing
+        self.dialog_text, self.dialog_draft = dialog_text, dialog_draft
+        self.files_at, self.loading_at, self.churn_at = dict(files_at or {}), loading_at, churn_at
+        self.churn = 0
         self.auto_pick = dict(auto_pick or {})
         # Round 6 (Cisco): a saved draft shows "Continue Application" and resumes at `draft_at`
         self.draft_at, self.draft_session, self.resume_dialog = draft_at, draft_session, resume_dialog
@@ -122,7 +128,17 @@ class FakeSite:
             return "applyFlowAutoFillPage", StepView("Autofill with Resume", (), False)
         return self.steps[self.step_i]
 
+    def _loading(self, step) -> bool:
+        """loading_at: the step arrives ready, then its loading overlay comes back and stays."""
+        if step.title != self.loading_at:
+            return False
+        self.churn += 1
+        return self.churn > 1
+
     def _field_count(self, step) -> int:
+        if step.title == self.churn_at:
+            self.churn += 1
+            return self.churn
         if step.is_review or self.step_i < 0 or step.title == self.fields_never_at:
             return 0
         if self.unread_controls_at == step.title:
@@ -142,7 +158,8 @@ class FakeSite:
                              requisition=self.requisition, captcha=self.captcha, applied_marker=self.applied,
                              draft=self.draft_at is not None)
         if s == "resume_dialog":
-            return PageState(url=JOB_URL + "/apply", resume_dialog=True)
+            return PageState(url=JOB_URL + "/apply", resume_dialog=True, dialog_text=self.dialog_text,
+                             dialog_draft=self.dialog_draft)
         if s == "popup":
             return PageState(url=JOB_URL, popup=True, autofill_link=True, requisition=self.requisition)
         if s == "limit":
@@ -170,6 +187,8 @@ class FakeSite:
                              upload_name=self.upload_name if self.uploaded else "",
                              control_count=5 if self.unread_controls_at == step.title else 0,
                              field_count=self._field_count(step),
+                             loading=self._loading(step),
+                             file_names=tuple(self.files_at.get(step.title, ())),
                              field_errors=self.field_error if self.stuck_at == step.title else "")
         if s == "success":
             return PageState(url="https://expedia.wd108.myworkdayjobs.com/search/userHome",
@@ -189,13 +208,15 @@ class FakeSite:
         if self.draft_at is not None:
             self.step_i = next((i for i, (_, st) in enumerate(self.steps) if st.title == self.draft_at), -1)
             self.uploaded = True  # the draft keeps its resume
-            self.upload_name = self.upload_name or "resume.pdf"
+            self.upload_name = self.upload_name or "Resume.pdf"
             self.signed_in = self.draft_session
             after = "flow" if self.draft_session else "chooser" if self.chooser else "sign_in"
             self.screen = "resume_dialog" if self.resume_dialog else after
             self._after_dialog = after
             return
         self.screen = self.after_apply
+        if self.resume_dialog:  # a dialog after a plain Apply (not a draft)
+            self.screen, self._after_dialog = "resume_dialog", self.after_apply
 
     async def continue_draft(self):
         self.actions.append(("continue_draft",))
@@ -946,3 +967,66 @@ async def test_applied_page_without_controls_is_still_applied(make):
     site = FakeSite(applied=True, draft_at=None)
     r = await make(site).apply(job(), full_bank())
     assert r.outcome == "applied" and r.reason == "Already applied on Workday" and "apply" not in names(site)
+
+
+# --- Round 7 (review of round 6) ---
+
+async def test_draft_dialog_without_draft_wording_fails_with_its_text(make):
+    store_password()
+    site = FakeSite(draft_at="My Information", resume_dialog=True, dialog_draft=False,
+                    dialog_text="Please review our updated privacy terms. Continue")
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and "continue_draft" not in names(site)
+    assert r.reason == (f"{COMPANY} showed a dialog: 'Please review our updated privacy terms. Continue'"
+                        " \u2014 not continued")
+    assert r.screenshot and r.page_html
+
+
+async def test_dialog_after_plain_apply_is_never_continued(make):
+    store_password()
+    site = FakeSite(resume_dialog=True, dialog_draft=True)  # the job page showed Apply, not a draft
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and "continue_draft" not in names(site) and "showed a dialog" in r.reason
+
+
+@pytest.mark.parametrize("at", ["My Experience", "Application Questions"])
+async def test_resumed_draft_with_another_resume_on_a_later_step_fails(make, at):
+    store_password()
+    site = FakeSite(draft_at="My Information", files_at={at: ("Old_CV.docx",)})
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == "Workday has a different resume attached \u2014 remove it and retry"
+    assert ("read", at, COMPANY) not in site.actions and "submit" not in names(site)
+
+
+async def test_review_with_another_resume_is_not_submitted(make):
+    store_password()
+    site = FakeSite(draft_at="My Information", files_at={"Review": ("Old_CV.docx",)})
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and "different resume" in r.reason and "submit" not in names(site)
+
+
+async def test_review_with_our_resume_or_none_is_submitted(make, resume, caplog):
+    import logging
+    caplog.set_level(logging.INFO)
+    store_password()
+    site = FakeSite(draft_at="My Information", files_at={"Review": (resume.name,), "My Experience": (resume.name,)})
+    assert (await make(site).apply(job(), full_bank())).outcome == "applied"
+    site = FakeSite(draft_at="My Information")
+    assert (await make(site).apply(job(), full_bank())).outcome == "applied"
+    assert "no resume name on Review" in caplog.text
+
+
+async def test_page_titled_review_without_the_review_container_is_not_submitted(make):
+    store_password()
+    site = FakeSite(steps=[("applyFlowOddPage", StepView("Review", (), False)), REVIEW])
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and "showed no fields" in r.reason and "submit" not in names(site)
+
+
+@pytest.mark.parametrize("kw", [{"loading_at": "My Information"}, {"churn_at": "My Information"}])
+async def test_step_still_loading_at_the_deadline_fails(make, kw):
+    store_password()
+    site = FakeSite(**kw)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == f"{COMPANY}: the My Information step did not finish loading"
+    assert ("next", "My Information") not in site.actions and ("read", "My Information", COMPANY) not in site.actions

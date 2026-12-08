@@ -580,11 +580,8 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
             text = question_text(a.field, step, company)
             try:
                 options = await driver.prompt_options(a.field, a.value)
-            except AutoChosen as auto:  # round 5: accept it when it is the intended answer, else undo
-                r = _resolve(bank, Question(text, "choice", (auto.label,)), is_consent(a.field))
-                label = r.value if r is not None else (
-                    _pick_code(a.value, (auto.label,)) if field_key(a.field) == COUNTRY_CODE_KEY else None)
-                if label == auto.label:
+            except AutoChosen as auto:  # round 5: accept it only when it is exactly the answer, else undo
+                if _exact_hit(a, auto.label):
                     if a.entry_id is not None:
                         accepted.append(a.entry_id)
                     continue
@@ -592,9 +589,12 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
                 if a.field.required:
                     unknown.append((i, Question(text, "text")))
                 continue
-            r = _resolve(bank, Question(text, "choice", options), is_consent(a.field))
-            label = r.value if r is not None else (
-                _pick_code(a.value, options) if field_key(a.field) == COUNTRY_CODE_KEY else None)
+            if len(options) == 1:  # round 7: a lone result is taken only when it is exactly the answer
+                label = options[0] if _exact_hit(a, options[0]) else None
+            else:
+                r = _resolve(bank, Question(text, "choice", options), is_consent(a.field))
+                label = r.value if r is not None else (
+                    _pick_code(a.value, options) if field_key(a.field) == COUNTRY_CODE_KEY else None)
             if label:
                 ready.append(replace(a, label=str(label)))
             elif a.field.required:
@@ -613,6 +613,14 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
     except (FillError, PlaywrightError) as e:
         return FillOutcome(tuple(filled), (), _reason(e))
     return FillOutcome(tuple(filled), (), None)
+
+
+def _exact_hit(a: _Action, hit: str) -> bool:
+    """A prompt's lone or automatic hit is the saved answer itself (case and spacing aside), or the country
+    phone code the answer names. No fuzzy match: "Masters" is not "Masters of Business Administration"."""
+    if norm(hit) == norm(a.value):
+        return True
+    return field_key(a.field) == COUNTRY_CODE_KEY and _pick_code(a.value, (hit,)) == hit
 
 
 async def _source_by_search(driver, f: FieldView, delay: Delay) -> tuple[str | None, str] | None:
@@ -789,25 +797,46 @@ class PlaywrightStepDriver:
         async def on():
             return await radio.evaluate("r => r.checked || r.getAttribute('aria-checked') === 'true'")
         # Round 6 (live Haleon): React-controlled radios ignore a click on the bare input. Click the
-        # option's label (label[for=id], else an enclosing label, else the radio itself), give React a
-        # moment, then try Space on the focused input once.
+        # option's label (label[for=id] inside the field, page-wide as a fallback, else an enclosing label),
+        # give React a moment; the input itself only if the label could not be clicked; then Space on the
+        # focused input once (round 7).
         try:
             rid = await radio.get_attribute("id")
-            target = self._page.locator(f"label[for={_q(rid)}]").first if rid else None
-            if target is None or not await target.count():
+            target = None
+            if rid:
+                for scope in (wrapper, self._page):
+                    found = scope.locator(f"label[for={_q(rid)}]").first
+                    if await found.count():
+                        target = found
+                        break
+            if target is None:
                 enclosing = radio.locator("xpath=ancestor::label[1]")
-                target = enclosing if await enclosing.count() else radio
-            await target.click(timeout=ACTION_TIMEOUT_MS)
-            if await _poll(on, RADIO_SETTLE_S):
-                return True
-            try:
-                await radio.focus(timeout=ACTION_TIMEOUT_MS)
-                await radio.press(" ", timeout=ACTION_TIMEOUT_MS)
-            except PlaywrightError:
-                pass
-            chosen = await _poll(on, RADIO_SETTLE_S)
+                target = enclosing if await enclosing.count() else None
         except PlaywrightError as e:
             raise FillError(f"Could not choose '{label}' in '{f.label}'") from e
+        chosen, label_clicked = False, False
+        for attempt in ("label", "input", "space"):
+            try:
+                if attempt == "label":
+                    if target is None:
+                        continue
+                    await target.click(timeout=ACTION_TIMEOUT_MS)
+                    label_clicked = True
+                elif attempt == "input":
+                    if label_clicked:  # the input only when there was no label to click
+                        continue
+                    await radio.click(timeout=ACTION_TIMEOUT_MS)
+                else:
+                    await radio.focus(timeout=ACTION_TIMEOUT_MS)
+                    await radio.press(" ", timeout=ACTION_TIMEOUT_MS)
+            except PlaywrightError:
+                continue
+            try:
+                chosen = await _poll(on, RADIO_SETTLE_S)
+            except PlaywrightError as e:
+                raise FillError(f"Could not choose '{label}' in '{f.label}'") from e
+            if chosen:
+                return True
         if not chosen:
             raise FillError(f"'{label}' did not stay chosen in '{f.label}'")
         return True
@@ -1031,8 +1060,15 @@ _JS_HELPERS = r"""
   const starred = el => !!el && (!!el.querySelector(s.mark)
     || [...el.querySelectorAll('span, abbr')].some(e => clean(e.textContent) === '*')
     || /\*$/.test(clean(el.textContent)));
+  // A radio's own label: label[for=id] inside its field first, page-wide only as a fallback (round 7).
+  const radioLabelEl = r => {
+    if (!r.id) return r.closest('label');
+    const q = s.labelFor.replace('{id}', CSS.escape(r.id));
+    const w = r.closest(s.field);
+    return (w && w.querySelector(q)) || document.querySelector(q) || r.closest('label');
+  };
   const radioLabel = r => {
-    const l = (r.id && document.querySelector(s.labelFor.replace('{id}', CSS.escape(r.id)))) || r.closest('label');
+    const l = radioLabelEl(r);
     return clean(l ? l.textContent : (r.getAttribute('aria-label') || r.value || ''));
   };
   const pickText = w => {
@@ -1071,7 +1107,7 @@ _READ_JS = "(s) => {" + _JS_HELPERS + r"""
     let kind = null, control = null, value = '', listbox = false, options = [], radioGroup = null;
     const btn = w.querySelector(s.listbox), prompt = w.querySelector(s.prompt);
     const radioEls = [...w.querySelectorAll(s.radio)].filter(r => {
-      const l = r.id && document.querySelector(s.labelFor.replace('{id}', CSS.escape(r.id)));
+      const l = radioLabelEl(r);
       return shown(r) || (l && shown(l));  // styled radios hide the input behind their label
     });
     const dateEl = w.querySelector(s.date), file = w.querySelector(s.file);

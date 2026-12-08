@@ -36,6 +36,7 @@ HOST = "https://expedia.wd108.myworkdayjobs.com"
 JOB_URL = f"{HOST}/en-US/search/job/India---Bangalore/Data-Scientist-III---Loyalty-Analytics_R-111579-1"
 COMPANY = "Expedia Group"
 PASSWORD = "Bq4!browser-Pw#7x"
+RESUME_NAME = "Resume_Person.pdf"
 
 PAGES = {
     "/flow/autofill": "03_autofill_resume_empty.html",
@@ -155,6 +156,8 @@ class FakeWorkday:
         scripts = f"<script>{self.setup}</script><script>{FLOW_JS}</script>"
         if form_shim:
             scripts += f"<script>{SHIM_JS}</script><script>{DEFER_JS}</script>"
+        # The fixtures' attached-file placeholder is the test resume (round 7 checks every shown file name).
+        html = html.replace("&lt;resume-file-name&gt;", RESUME_NAME)
         return html.replace("</body>", scripts + "</body>")
 
     async def handle(self, route):
@@ -219,7 +222,7 @@ class OneContext:
 
 @pytest.fixture
 def resume(tmp_path):
-    p = tmp_path / "Resume_Person.pdf"
+    p = tmp_path / RESUME_NAME
     p.write_bytes(b"%PDF-1.7\n" + bytes(range(256)) * 40 + b"\n%%EOF\n")
     return p
 
@@ -469,3 +472,43 @@ async def test_draft_continue_application_resumes_mid_flow_and_reaches_review(ad
     [saved] = [json.loads(b) for b in site.posts["/test/myinfo"]]
     assert saved["first"] == "Jane" and saved["phone"] == "9876543210"
     assert "/test/upload" not in site.posts and "/test/CreateAccount" not in site.posts
+
+
+# --- Round 7 (review): the draft dialog, file names on Review ---
+
+RESUME_DIALOG = """<html><body><div role="dialog" aria-modal="true"><h2>  Welcome back  </h2>
+<p>You have an application in progress for this job.</p>
+<button data-automation-id="startOver" onclick="window.__clicked = 'start over'">
+   Start Over
+</button>
+<button data-automation-id="continue" onclick="window.__clicked = 'continue'">
+   Continue
+</button></div></body></html>"""
+
+NOTICE_DIALOG = """<html><body><div role="dialog"><p>We have updated our privacy terms.</p>
+<button onclick="window.__clicked = 'continue'">Continue</button></div></body></html>"""
+
+
+async def test_continue_draft_clicks_only_continue(context):
+    p = await context.new_page()
+    await context.route("**/*", lambda route: route.abort())
+    try:
+        await p.set_content(RESUME_DIALOG)
+        driver = PlaywrightApplyPage(p)
+        st = await driver.state()
+        assert st.resume_dialog and st.dialog_draft and "application in progress" in st.dialog_text
+        await driver.continue_draft()
+        assert await p.evaluate("window.__clicked") == "continue"
+    finally:
+        await p.close()
+
+
+async def test_notice_dialog_with_continue_is_not_a_draft_dialog(context):
+    st = await state_of(context, NOTICE_DIALOG)
+    assert st.resume_dialog and not st.dialog_draft and st.dialog_text == \
+        "We have updated our privacy terms. Continue"
+
+
+async def test_review_file_names_are_read(context):
+    st = await state_of(context, fixture("12_review.html"))
+    assert st.file_names == ("<resume-file-name>",)

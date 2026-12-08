@@ -713,3 +713,30 @@ async def test_radio_that_never_registers_is_unsupported(page):
     await page.evaluate(REACT_RADIO_JS, "never")
     out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([PREV_NO]), no_sleep, company="Haleon")
     assert out.unsupported == "'No' did not stay chosen in 'Have you worked for Haleon in the past?'"
+
+
+# --- Round 7 (review): radio label lookup in the field first; fall back to the input ---
+
+async def test_radio_label_is_looked_up_inside_the_field_first(page):
+    decoy = ('<div id="decoy"><label for="zmnw5" onclick="window.__decoy = true; event.preventDefault()">'
+             'No (elsewhere)</label></div>')
+    await page.set_content(my_info(decoy + HALEON_RADIO))
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([PREV_NO]), no_sleep, company="Haleon")
+    assert out.unsupported is None and await page.is_checked("#zmnw5")
+    assert await page.evaluate("window.__decoy") is None
+
+
+async def test_radio_whose_label_cannot_be_clicked_falls_back_to_the_input(page):
+    await page.set_content(my_info(HALEON_RADIO.replace('<label for="zmnw5">No</label>',
+                                                        '<label for="zmnw5" style="display:none">No</label>'
+                                                        '<span>No</span>')))
+    await page.evaluate("""() => { const l = document.querySelector('label[for="zmnw5"]');
+        l.style.display = ''; l.style.pointerEvents = 'none'; l.style.position = 'absolute';
+        const cover = document.createElement('div');
+        cover.style.cssText = 'position:fixed;inset:0;z-index:9;pointer-events:none';
+        document.body.appendChild(cover); }""")
+    # the label is shown but lies under nothing clickable: make its click fail by detaching it on click
+    await page.evaluate("""() => { const l = document.querySelector('label[for="zmnw5"]');
+        l.style.width = '0px'; l.style.height = '0px'; l.style.overflow = 'hidden'; }""")
+    out = await fill_step(page, await read(page, company="Haleon"), AnswerBank([PREV_NO]), no_sleep, company="Haleon")
+    assert out.unsupported is None and await page.is_checked("#zmnw5")

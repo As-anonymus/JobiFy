@@ -776,3 +776,41 @@ async def test_existing_source_pill_is_left_alone():
     driver = AutoDriver({"source--source": {"Career Site": "Haleon Careers Site"}})
     out, _ = await run([f], [], driver=driver)
     assert driver.calls == [] and out == FillOutcome((), (), None)
+
+
+# --- Round 7 (review): a prompt's single or automatic hit is taken only when it is exactly the answer ---
+
+NEAR_MISSES = [
+    ("education-1--degree", "Degree", "Masters", "Masters of Business Administration"),
+    ("education-1--schoolName", "School or University", "Pune", "Pune University"),
+    ("address--countryRegion", "Country/Territory", "India", "British Indian Ocean Territory"),
+    ("education-1--fieldOfStudy", "Field of Study", "Computer", "Computer Science"),
+]
+
+
+@pytest.mark.parametrize("aid,label,answer,hit", NEAR_MISSES)
+async def test_automatic_near_miss_is_undone_and_asked(aid, label, answer, hit):
+    f = F(aid, label, "choice", (), True)
+    driver = AutoDriver({aid: {answer: hit}})
+    out, _ = await run([f], [E(label, answer, [label.lower()], "choice", id=5)], driver=driver)
+    assert ("unpick", aid, hit) in driver.calls and driver.pills == {} and out.filled == ()
+    assert len(out.unknown) == 1
+
+
+@pytest.mark.parametrize("aid,label,answer,hit", NEAR_MISSES)
+async def test_single_search_result_near_miss_is_asked(aid, label, answer, hit):
+    f = F(aid, label, "choice", (), True)
+    driver = FakeDriver({aid: (hit,)})
+    out, _ = await run([f], [E(label, answer, [label.lower()], "choice", id=5)], driver=driver)
+    assert not [c for c in driver.calls if c[0] == "pick"] and out.filled == () and len(out.unknown) == 1
+
+
+async def test_automatic_or_single_hit_equal_up_to_case_and_spaces_is_taken():
+    f = F("education-1--degree", "Degree", "choice", (), True)
+    entry = E("Degree", "masters", ["degree"], "choice", id=5)
+    driver = AutoDriver({"education-1--degree": {"masters": "Masters"}})
+    out, _ = await run([f], [entry], driver=driver)
+    assert out.filled == (5,) and not [c for c in driver.calls if c[0] == "unpick"]
+    driver = FakeDriver({"education-1--degree": ("  Masters ",)})
+    out, _ = await run([f], [entry], driver=driver)
+    assert [c for c in driver.calls if c[0] == "pick"] == [("pick", "education-1--degree", "  Masters ")]
