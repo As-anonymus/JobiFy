@@ -8,6 +8,7 @@ or 15 idle minutes. Privacy: nothing the owner types is logged and frames are ne
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import math
 from collections.abc import Callable
@@ -92,6 +93,7 @@ class TakeoverSession:
         self.stop_requested = False  # cancel arrived while nothing was handed over: the adapter task is cancelled
         self.handed_over = False  # the owner has driven the page at some point (never store a capture of it)
         self._task: asyncio.Task | None = None
+        self._submitting = 0
         self._size = (VIEWPORT["width"], VIEWPORT["height"])
         self._outcome: asyncio.Future[str] | None = None
         self._subscribers: list[asyncio.Queue] = []
@@ -217,10 +219,22 @@ class TakeoverSession:
             return
         if self.ended or self.stop_requested:
             return
+        if self._submitting:
+            return  # a final Submit (and its confirmation wait) is in flight: it finishes and is recorded
         self.stop_requested = True
         self.reason = "cancel"
         if self._task is not None and not self._task.done():
             self._task.cancel()
+
+    @contextlib.asynccontextmanager
+    async def submitting(self):
+        """Wrap the final Submit click and the confirmation wait: a Cancel arriving meanwhile is moot,
+        because cutting it off would lose (or mis-record) an application that may already have gone out."""
+        self._submitting += 1
+        try:
+            yield
+        finally:
+            self._submitting -= 1
 
     @property
     def is_live(self) -> bool:
@@ -527,3 +541,8 @@ async def drive(session: TakeoverSession, page, result: ApplyResult, *,
     if result.outcome != "needs_answer" or resume is None:
         return ApplyResult("needs_answer", reason=NO_CONFIRMATION_NOTE, used_entry_ids=result.used_entry_ids)
     return await resume()  # a second stop is returned as it is: no automatic re-entry
+
+
+def submit_guard(session: TakeoverSession | None):
+    """`async with submit_guard(session):` around a final submit; a no-op outside a take-over."""
+    return session.submitting() if session is not None else contextlib.nullcontext()

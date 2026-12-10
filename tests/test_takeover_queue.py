@@ -280,3 +280,38 @@ async def test_needs_answer_with_a_note_after_a_challenge_handover(session, make
     row = _app(session, app.id)
     assert row.status == "needs_answer" and row.last_error == "Finished by hand, no confirmation"
     assert session.get(PortalState, "naukri").health == "ok"
+
+
+# -- Cancel never interrupts a final submit -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("confirmed,status", [(True, "applied"), (False, "failed")])
+async def test_cancel_during_the_final_submit_waits_and_the_result_is_recorded(
+        session, make_application, make_queue, confirmed, status):
+    from jobapp.portals.base import SUBMIT_UNCONFIRMED
+
+    app = make_application(status="needs_answer")
+    started = asyncio.Event()
+
+    class Submitting(TakeoverAdapter):
+        async def apply(self, job, bank, takeover=None):
+            self.applied.append(job.id)
+            self.handed.set()
+            async with takeover.submitting():
+                started.set()
+                await asyncio.sleep(0.2)  # the click and the confirmation wait
+            return ApplyResult("applied") if confirmed else ApplyResult("failed", reason=SUBMIT_UNCONFIRMED)
+
+    adapter = Submitting()
+    q = make_queue(adapter)
+    sess = _request(q, app, session)
+    task = asyncio.create_task(q._run("naukri"))
+    await asyncio.wait_for(started.wait(), 2)
+    sess.cancel()  # arrives mid-submit: must not cut it off
+    await asyncio.wait_for(task, 3)
+    row = _app(session, app.id)
+    assert row.status == status and row.status != "needs_answer"
+    if not confirmed:
+        assert row.last_error == SUBMIT_UNCONFIRMED
+    assert not q._locks.get("naukri").locked() and q.takeovers.live() is None
+    assert ("takeover_ended", "cancel") not in _kinds(session, app.id)

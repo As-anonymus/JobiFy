@@ -17,7 +17,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
 from jobapp.answers import AnswerBank, Question
-from jobapp.takeover import TakeoverSession, challenge_result, drive
+from jobapp.takeover import TakeoverSession, challenge_result, drive, submit_guard
 from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, SUBMIT_UNCONFIRMED, ApplyResult, PortalChallenge, PortalNeedsLogin
 
 NEEDS_LOGIN_MESSAGE = LINKEDIN_NEEDS_LOGIN_MESSAGE
@@ -312,7 +312,8 @@ async def run_dialog(page: Page, bank: AnswerBank, resume_path: Path, company: s
             return await stop(dlg, ApplyResult("needs_answer", questions=tuple(plan.questions),
                                                       used_entry_ids=tuple(plan.used)))
         if await dlg.get_by_role("button", name="Submit application", exact=True).count():
-            return await _review_and_submit(page, dlg, confirm_ms, used)
+            async with submit_guard(takeover):
+                return await _review_and_submit(page, dlg, confirm_ms, used)
         advance = dlg.get_by_role("button", name=re.compile(r"^(Next|Review|Continue)$"))
         if not await advance.count():
             return await stop(dlg, ApplyResult("failed", reason="No Next button in the Easy Apply dialog",

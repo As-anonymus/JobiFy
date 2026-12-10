@@ -18,7 +18,7 @@ from jobapp.browser import BrowserManager
 from jobapp.matching import ProfileSpec
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalChallenge, PortalError, PortalNeedsLogin
 from jobapp.portals.naukri import selectors as S
-from jobapp.takeover import TakeoverSession, challenge_result, drive
+from jobapp.takeover import TakeoverSession, challenge_result, drive, submit_guard
 from jobapp.portals.naukri.chatbot import ApplyTraffic, Delay, PlaywrightChatbotPage, human_delay, run_chatbot
 from jobapp.portals.naukri.filters import build_search_url
 from jobapp.portals.naukri.invites import parse_invites
@@ -111,6 +111,7 @@ class NaukriAdapter:
         self._max_pages = max_pages
         self._rng = rng or random.Random()
         self._apply_delay = apply_delay or human_delay
+        self._takeover: TakeoverSession | None = None
 
     async def _capture_json(self, page: Page, url: str, marker: str) -> tuple[int, dict | None, str]:
         try:
@@ -304,6 +305,7 @@ class NaukriAdapter:
 
         With a `takeover` session, a question the bank cannot answer (or a failure) hands the open page to
         the owner; "I'm done" re-reads it (a confirmation is applied; a stuck chatbot resumes once)."""
+        self._takeover = takeover  # one apply at a time per portal (the lock): read by the submit guards
         ctx = await self._browser.context(self.name)
         page = await ctx.new_page()
         traffic = ApplyTraffic(job.portal_job_id)
@@ -344,6 +346,7 @@ class NaukriAdapter:
                 result = replace(result, screenshot=await self._screenshot(page))
             return result
         finally:
+            self._takeover = None
             page.remove_listener("response", traffic.on_response)
             traffic.close()
             await self._close(page)
@@ -380,7 +383,8 @@ class NaukriAdapter:
 
         if not _is_this_job(str(job.portal_job_id), page.url):  # re-checked on the live URL right before clicking
             return ApplyResult("failed", reason=NOT_THIS_JOB)
-        await page.locator(S.APPLY_BUTTON).first.click(timeout=CLICK_TIMEOUT_MS)
+        async with submit_guard(self._takeover):  # the Apply click may be an instant apply
+            await page.locator(S.APPLY_BUTTON).first.click(timeout=CLICK_TIMEOUT_MS)
         return await self._after_apply_click(page, job, bank, traffic)
 
     async def _apply_invite(self, page: Page, job: Job, bank: AnswerBank, traffic: ApplyTraffic) -> ApplyResult:
@@ -424,7 +428,8 @@ class NaukriAdapter:
             return ApplyResult("failed", reason=f"Apply button says '{text}'")
         if not await self._pane_shows(page, job):  # re-checked right before clicking, like _is_this_job
             return ApplyResult("failed", reason=PANE_NOT_THIS_JOB)
-        await button.first.click(timeout=CLICK_TIMEOUT_MS)
+        async with submit_guard(self._takeover):
+            await button.first.click(timeout=CLICK_TIMEOUT_MS)
         return await self._after_apply_click(page, job, bank, traffic)
 
     @staticmethod
@@ -449,7 +454,9 @@ class NaukriAdapter:
     async def _after_apply_click(self, page: Page, job: Job, bank: AnswerBank, traffic: ApplyTraffic) -> ApplyResult:
         """Everything after the Apply click, shared by job pages and inbox invites: the apply response,
         instant apply or the chatbot. Nothing is "applied" unless Naukri confirmed it."""
-        if not await _wait_for(lambda: traffic.apply_status is not None, TIMEOUT_MS):
+        async with submit_guard(self._takeover):  # the apply response says whether it went out
+            responded = await _wait_for(lambda: traffic.apply_status is not None, TIMEOUT_MS)
+        if not responded:
             if _is_login_wall(200, page.url):
                 raise PortalNeedsLogin("Naukri login required")
             await self._raise_if_challenge(page)

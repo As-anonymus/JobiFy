@@ -22,7 +22,7 @@ from jobapp.config import Settings, get_settings
 from jobapp.matching import ProfileSpec
 from jobapp.resume_versions import resume_for
 from jobapp.models import WorkdayCompany
-from jobapp.takeover import TakeoverSession, drive
+from jobapp.takeover import TakeoverSession, drive, submit_guard
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError
 from jobapp.portals.naukri.chatbot import Delay, human_delay
 from jobapp.portals.workday import accounts
@@ -298,6 +298,7 @@ class WorkdayAdapter:
             try:
                 async with asyncio.timeout(APPLY_DEADLINE_SECONDS) as deadline:
                     run.deadline = asyncio.get_running_loop().time() + APPLY_DEADLINE_SECONDS
+                    run.takeover = takeover
                     if takeover is not None:
                         takeover.watch(deadline)
                         takeover.after_handover(lambda spent: setattr(run, "deadline", run.deadline + spent))
@@ -396,6 +397,7 @@ class _ApplyRun:
                  url: str, resume: Path, email: str) -> None:
         self.ad, self.job, self.bank, self.site = adapter, job, bank, site
         self.page: ApplyPage | None = None
+        self.takeover: TakeoverSession | None = None
         self.deadline = float("inf")  # loop time
         self.submitted = False  # Submit was (about to be) clicked: every later failure says so
         self.url, self.resume, self.email = url, resume, email
@@ -759,8 +761,9 @@ class _ApplyRun:
             return self._fail("Not submitted: ran out of time on the Review step")
         log.info("Workday apply for %s: submitting", self.company)
         self.submitted = True  # from here on every failure is "Submitted but no confirmation seen"
-        await self.page.click_submit()
-        after = await self._until(lambda s: s.success, SUCCESS_TIMEOUT_S)
+        async with submit_guard(self.takeover):  # an owner's Cancel waits for the confirmation
+            await self.page.click_submit()
+            after = await self._until(lambda s: s.success, SUCCESS_TIMEOUT_S)
         if after.success:
             return ApplyResult("applied")
         errors = after.field_errors or after.page_error
