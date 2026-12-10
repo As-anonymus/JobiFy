@@ -6,6 +6,7 @@ import { apiGet, apiSend } from "../api/client";
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, chipLabel, isApplyPortal } from "../api/format";
 import { AI_PROVIDERS, type AiConnection, type AiProvider } from "../api/resume";
 import type { ApifyConnection, AppSettings, Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
+import { NotificationSettings } from "../components/NotificationSettings";
 import { ThemeControl } from "../components/ThemeControl";
 import { useToast } from "../components/ToastHost";
 
@@ -478,6 +479,7 @@ function Settings() {
         </div>
       </div>
       <OwnerName />
+      <NotificationSettings />
       <SettingsLink to="/profile/pacing" title="Pacing" meta="Scan timing, caps and active hours" />
       <SettingsLink to="#connections" hash title="Connections" meta="Gmail, Apify and Workday accounts" />
       <SettingsLink to="/profile/workday" title="Workday companies" meta="Career sites the app watches" />

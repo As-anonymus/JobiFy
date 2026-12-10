@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, isChallengeFailure } from "../api/apply";
-import { LINKEDIN_LOGIN_MESSAGE, isApplyPortal, relativeTime } from "../api/format";
+import { LINKEDIN_LOGIN_MESSAGE, formatLocal, isApplyPortal, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home as HomeData, PipelineStatus, PortalHealth } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
@@ -200,6 +200,7 @@ export default function Home() {
   if (!data) return <div className="screen"><Skeleton block lines={4} /></div>;
   const { today, worker, needs_you } = data;
   const pipeline = { ...ZERO_PIPELINE, ...data.pipeline };
+  const upcoming = data.upcoming ?? [];
   // Every source gets a card. The cap counts the apply portals only; LinkedIn is both scanned by Apify and applied by Easy Apply.
   const applyPortals = worker.portals.filter((p) => isApplyPortal(p.portal));
   const appliedToday = applyPortals.reduce((n, p) => n + p.applied_today, 0);
@@ -343,6 +344,25 @@ export default function Home() {
           {worker.portals.length === 0 && <div className="muted sm">No portals yet</div>}
         </div>
       </Section>
+
+      {upcoming.length > 0 && (
+        <Section title="Upcoming" collapseKey="home.upcoming">
+          <ul className="upcoming">
+            {upcoming.map((u) => (
+              <li key={u.app_id}>
+                <Link className="card row" to={`/job/${u.app_id}`}>
+                  <div className="main">
+                    <div className="t">{u.company}</div>
+                    <div className="t-meta">{u.title}</div>
+                    {u.note && <div className="t-meta">{u.note}</div>}
+                  </div>
+                  <time className="t-meta" dateTime={u.interview_at}>{formatLocal(u.interview_at)}</time>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <Section title="Live activity" collapseKey="home.activity">
         <ActivityFeed />

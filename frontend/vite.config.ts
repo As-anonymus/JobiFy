@@ -26,7 +26,7 @@ export default defineConfig({
           { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       },
-      workbox: { navigateFallbackDenylist: [/^\/api/, /^\/auth/], globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest,woff2}"] },
+      workbox: { importScripts: ["push-sw.js"], navigateFallbackDenylist: [/^\/api/, /^\/auth/], globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest,woff2}"] },
     }),
   ],
   server: {

@@ -109,6 +109,9 @@ export interface ApplicationCard {
   last_event?: ApplicationEvent | null;
   // Eligible for Take over (the backend decides); a missing value means no.
   can_takeover?: boolean;
+  // Interview date (UTC ISO) and note; set while the status is interview. Optional for an older backend.
+  interview_at?: string | null;
+  interview_note?: string | null;
 }
 
 export interface ApplicationEvent {
@@ -188,6 +191,15 @@ export interface Home {
   needs_you: ApplicationCard[];
   pipeline?: Record<PipelineStatus, number>;
   replies_7d?: number;
+  upcoming?: UpcomingInterview[];
+}
+
+export interface UpcomingInterview {
+  app_id: number;
+  company: string;
+  title: string;
+  interview_at: string;
+  note: string | null;
 }
 
 export type AnswerKind = "text" | "number" | "yes_no" | "choice" | "date" | "month" | "year";

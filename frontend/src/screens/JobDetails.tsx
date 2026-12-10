@@ -11,6 +11,7 @@ import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, Ch
 import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
 import { MatchRing } from "../components/MatchRing";
 import { Chip } from "../components/Chip";
+import { InterviewEditor } from "../components/InterviewEditor";
 import { InviteActions } from "../components/InviteActions";
 import { logoColor, postedAgo, postingUrl } from "../components/JobCard";
 import { Sheet } from "../components/Sheet";
@@ -385,6 +386,8 @@ export default function JobDetails({ back, backLabel = "Back" }: {
           )}
         </section>
       )}
+
+      {data.status === "interview" && <InterviewEditor card={data} />}
 
       {/* An invite's description is its message, already shown with the invite actions. */}
       {description && !(data.invite && description === data.invite.message) && <Description text={description} />}

@@ -67,3 +67,17 @@ export function siteLabel(url: string | null | undefined): string {
 
 /** The shared Naukri inbox page an invite posting stores as its url: not a job page. */
 export const INBOX_URL = "https://www.naukri.com/mnjuser/inbox";
+
+/** A UTC ISO time as local "Fri, 12 Dec, 14:30". */
+export const formatLocal = (iso: string): string =>
+  new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** A UTC ISO time as the local "YYYY-MM-DDTHH:mm" a datetime-local input takes. */
+export function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+/** A datetime-local value (local time) as a UTC ISO string; null when empty. */
+export const fromLocalInput = (v: string): string | null => (v ? new Date(v).toISOString() : null);
