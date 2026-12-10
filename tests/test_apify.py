@@ -18,23 +18,55 @@ def client_for(handler) -> ApifyClient:
     return ApifyClient(http, lambda: "tok")
 
 
-async def test_run_actor_posts_input_with_bearer_header():
-    seen = []
+def run_api(items, statuses=("RUNNING", "SUCCEEDED"), seen=None):
+    """A fake Apify API: start → status polls (one per entry after the first) → dataset items."""
+    states = list(statuses)
 
     def handler(request):
-        seen.append(request)
-        return httpx.Response(200, json=[{"a": 1}])
+        if seen is not None:
+            seen.append(request)
+        path = request.url.path
+        if request.method == "POST" and path.endswith("/runs"):
+            return httpx.Response(201, json={"data": {"id": "r1", "defaultDatasetId": "d1", "status": states.pop(0)}})
+        if path == "/v2/actor-runs/r1":
+            return httpx.Response(200, json={"data": {"id": "r1", "defaultDatasetId": "d1", "status": states.pop(0)}})
+        if path == "/v2/actor-runs/r1/abort":
+            return httpx.Response(200, json={"data": {"id": "r1", "status": "ABORTING"}})
+        if path == "/v2/datasets/d1/items":
+            return items if isinstance(items, httpx.Response) else httpx.Response(200, json=items)
+        return httpx.Response(404)
 
+    return handler
+
+
+async def test_run_actor_starts_a_run_waits_for_it_and_reads_its_dataset():
+    seen = []
     payload = {"keyword": "x", "maxJobs": 5}
-    items = await client_for(handler).run_actor("johnvc~linkedin-jobs-api", payload)
-    req = seen[0]
+    items = await client_for(run_api([{"a": 1}], ("READY", "RUNNING", "SUCCEEDED"), seen)).run_actor(
+        "johnvc~linkedin-jobs-api", payload)
     assert items == [{"a": 1}]
-    assert req.method == "POST"
-    assert req.url.path == "/v2/acts/johnvc~linkedin-jobs-api/run-sync-get-dataset-items"
-    assert req.headers["Authorization"] == "Bearer tok"
-    assert "tok" not in str(req.url)
+    start = seen[0]
+    assert (start.method, start.url.path) == ("POST", "/v2/acts/johnvc~linkedin-jobs-api/runs")
     import json
-    assert json.loads(req.content) == payload
+    assert json.loads(start.content) == payload
+    polls = [r for r in seen if r.url.path == "/v2/actor-runs/r1"]
+    assert len(polls) == 2 and all(r.url.params["waitForFinish"] == "60" for r in polls)
+    assert seen[-1].url.path == "/v2/datasets/d1/items"
+    for r in seen:
+        assert r.headers["Authorization"] == "Bearer tok" and "tok" not in str(r.url)
+
+
+async def test_run_actor_failed_run_raises():
+    with pytest.raises(ApifyError, match="FAILED"):
+        await client_for(run_api([], ("RUNNING", "FAILED"))).run_actor("a~b", {})
+
+
+async def test_run_actor_aborts_a_run_past_the_limit(monkeypatch):
+    seen = []
+    monkeypatch.setattr(apify, "RUN_MAX_SECONDS", -1)
+    with pytest.raises(ApifyError, match="too long"):
+        await client_for(run_api([], ("RUNNING",) * 3, seen)).run_actor("a~b", {})
+    assert seen[-1].url.path == "/v2/actor-runs/r1/abort"
 
 
 @pytest.mark.parametrize("status,exc", [
@@ -137,9 +169,14 @@ async def test_usage_or_skip_fails_closed_on_connect_error():
 @pytest.mark.parametrize("response", [
     httpx.Response(200, text="<html>not json"), httpx.Response(200, json={"a": 1}),
 ])
-async def test_run_actor_rejects_non_list_json(response):
+async def test_run_actor_rejects_non_list_dataset(response):
     with pytest.raises(ApifyError):
-        await client_for(lambda r: response).run_actor("a~b", {})
+        await client_for(run_api(response, ("SUCCEEDED",))).run_actor("a~b", {})
+
+
+async def test_run_actor_rejects_unexpected_start_response():
+    with pytest.raises(ApifyError):
+        await client_for(lambda r: httpx.Response(201, text="<html>")).run_actor("a~b", {})
 
 
 def test_month_treats_naive_as_utc(session):

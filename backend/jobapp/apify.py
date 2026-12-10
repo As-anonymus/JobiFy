@@ -9,6 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+import time
+
 import httpx
 from sqlalchemy.orm import Session
 
@@ -16,7 +18,10 @@ from . import config
 from .models import ApifyUsage, AppSettings
 
 API_BASE = "https://api.apify.com/v2"
-RUN_TIMEOUT_SECONDS = 300.0
+REQUEST_TIMEOUT_SECONDS = 90.0
+WAIT_STEP_SECONDS = 60  # Apify's waitForFinish: the status call blocks up to this long
+RUN_MAX_SECONDS = 30 * 60  # longer than this, the run is aborted and the scan fails
+TERMINAL = {"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"}
 USAGE_TIMEOUT_SECONDS = 30.0
 DEFAULT_CAP_USD = 4.50
 BUDGET_REACHED = "Monthly Apify budget reached"
@@ -79,16 +84,49 @@ class ApifyClient:
         raise ApifyError(f"Apify request failed (HTTP {status})")
 
     async def run_actor(self, actor: str, input: dict) -> list[dict]:
-        response = await self._http.post(
-            f"{API_BASE}/acts/{actor}/run-sync-get-dataset-items",
-            json=input, headers=self._headers(), timeout=RUN_TIMEOUT_SECONDS,
-        )
+        """Start a run, wait for it in bounded steps, then read its dataset.
+
+        A synchronous run call times out on long runs while the run itself finishes (and is paid
+        for), so the run is started asynchronously and followed until it ends.
+        """
+        run = await self._call("POST", f"{API_BASE}/acts/{actor}/runs", json=input)
+        run_id, dataset = run.get("id"), run.get("defaultDatasetId")
+        if not run_id or not dataset:
+            raise ApifyError("Unexpected Apify response")
+        deadline = time.monotonic() + RUN_MAX_SECONDS
+        status = run.get("status")
+        while status not in TERMINAL:
+            if time.monotonic() > deadline:
+                await self._call("POST", f"{API_BASE}/actor-runs/{run_id}/abort")
+                raise ApifyError("Apify run took too long and was stopped")
+            run = await self._call("GET", f"{API_BASE}/actor-runs/{run_id}",
+                                   params={"waitForFinish": WAIT_STEP_SECONDS},
+                                   timeout=WAIT_STEP_SECONDS + REQUEST_TIMEOUT_SECONDS)
+            status = run.get("status")
+        if status != "SUCCEEDED":
+            raise ApifyError(f"Apify run ended {status}")
+        response = await self._http.get(f"{API_BASE}/datasets/{dataset}/items",
+                                        params={"format": "json", "clean": "true"},
+                                        headers=self._headers(), timeout=REQUEST_TIMEOUT_SECONDS)
         self._raise_for(response)
         try:
             data = response.json()
         except ValueError:
             raise ApifyError("Unexpected Apify response") from None
         if not isinstance(data, list):
+            raise ApifyError("Unexpected Apify response")
+        return data
+
+    async def _call(self, method: str, url: str, *, json: dict | None = None, params: dict | None = None,
+                    timeout: float = REQUEST_TIMEOUT_SECONDS) -> dict:
+        response = await self._http.request(method, url, json=json, params=params, headers=self._headers(),
+                                            timeout=timeout)
+        self._raise_for(response)
+        try:
+            data = response.json()["data"]
+        except (ValueError, KeyError, TypeError):
+            raise ApifyError("Unexpected Apify response") from None
+        if not isinstance(data, dict):
             raise ApifyError("Unexpected Apify response")
         return data
 
