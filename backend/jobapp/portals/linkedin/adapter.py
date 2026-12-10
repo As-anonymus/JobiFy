@@ -12,6 +12,7 @@ from jobapp.browser import BrowserManager
 from jobapp.config import Settings
 from jobapp.portals.base import SUBMIT_UNCONFIRMED, ApplyResult, PortalNeedsLogin, is_linkedin_url
 from jobapp.portals.linkedin import easy_apply
+from jobapp.resume_versions import resume_for
 from jobapp.takeover import TakeoverSession, drive
 
 if TYPE_CHECKING:
@@ -31,9 +32,10 @@ async def _no_resume(result: ApplyResult) -> ApplyResult:
 class LinkedInAdapter:
     name = "linkedin"
 
-    def __init__(self, browser: BrowserManager, settings: Settings) -> None:
+    def __init__(self, browser: BrowserManager, settings: Settings, session_factory=None) -> None:
         self._browser = browser
         self._settings = settings
+        self._session_factory = session_factory
 
     async def discover(self, profile):
         raise NotImplementedError("LinkedIn discovery is done by the Apify source")
@@ -56,7 +58,7 @@ class LinkedInAdapter:
                         await page.goto(url, wait_until="domcontentloaded", timeout=GOTO_TIMEOUT_MS)
                     except PlaywrightError as exc:
                         return ApplyResult("failed", reason=f"Could not open the job page: {exc}")
-                    result = await easy_apply.apply_on_page(page, bank, self._settings.resume_path, job.company,
+                    result = await easy_apply.apply_on_page(page, bank, self._resume_for(job), job.company,
                                                             takeover=takeover)
                     if takeover is not None and result.outcome == "failed" and result.reason != SUBMIT_UNCONFIRMED:
                         # A failure before or outside the dialog: the page is still the owner's to finish.
@@ -73,6 +75,12 @@ class LinkedInAdapter:
             return result
         finally:
             await self._close(page)
+
+    def _resume_for(self, job: Job):
+        if self._session_factory is None:
+            return self._settings.resume_path
+        with self._session_factory() as session:
+            return resume_for(session, getattr(job, "id", None), self._settings)
 
     @staticmethod
     async def _screenshot(page) -> bytes | None:

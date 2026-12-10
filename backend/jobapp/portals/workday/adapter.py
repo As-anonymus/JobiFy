@@ -20,6 +20,7 @@ from jobapp import gmail
 from jobapp.browser import BrowserManager
 from jobapp.config import Settings, get_settings
 from jobapp.matching import ProfileSpec
+from jobapp.resume_versions import resume_for
 from jobapp.models import WorkdayCompany
 from jobapp.takeover import TakeoverSession, drive
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError
@@ -265,6 +266,14 @@ class WorkdayAdapter:
 
     # --- Apply ---
 
+    def _resume_for(self, job: Job, settings: Settings) -> Path | None:
+        if not settings.resume_path:
+            return None
+        if self._session_factory is None:
+            return Path(settings.resume_path)
+        with self._session_factory() as session:
+            return resume_for(session, getattr(job, "id", None), settings)
+
     async def apply(self, job: Job, bank: AnswerBank, *, takeover: TakeoverSession | None = None) -> ApplyResult:
         """Apply on the job's Workday site in the portal's own Chrome: sign in (or create the account),
         Autofill with Resume, fill each step from the bank, and Submit on the Review step only.
@@ -275,7 +284,7 @@ class WorkdayAdapter:
         With a `takeover` session, the step it cannot complete (a question, a CAPTCHA, any failure before
         Submit) hands the open page to the owner; "I'm done" re-reads it (see takeover.drive)."""
         settings = self._settings or get_settings()
-        resume = Path(settings.resume_path) if settings.resume_path else None
+        resume = self._resume_for(job, settings)
         if resume is None or not resume.is_file() or not os.access(resume, os.R_OK):
             return ApplyResult("failed", reason=f"Resume file not found: {settings.resume_path}")
         url = job_page_url((job.url if job.portal == "workday" else job.external_url) or "")

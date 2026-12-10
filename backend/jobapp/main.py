@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
 from jobapp.takeover import TakeoverRegistry
-from jobapp.api import activity as activity_api, analytics as analytics_api, answers as answers_api, applications, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, settings as settings_api, workday as workday_api
+from jobapp.api import activity as activity_api, analytics as analytics_api, answers as answers_api, applications, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, workday as workday_api
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
@@ -24,6 +24,8 @@ from jobapp.portals.linkedin.linkcheck import LinkChecker
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
 
+from jobapp.resume_versions import seed_v1
+
 log = logging.getLogger(__name__)
 
 
@@ -33,6 +35,9 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     if engine is None:
         engine = db.make_engine(f"sqlite:///{settings.data_dir / 'jobapp.db'}")
         db.init_db(engine)
+
+    with Session(engine) as seed_session:
+        seed_v1(seed_session, settings)
 
     browser = BrowserManager(settings.data_dir)
     adapters = {"naukri": NaukriAdapter(browser),
@@ -45,7 +50,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     # The apply queue's adapters. LinkedIn is also a discovery source (below, on the Apify schedule), so its
     # apply adapter lives only here and never joins the browser scan loop.
     apply_adapters = dict(adapters)
-    apply_adapters["linkedin"] = LinkedInAdapter(browser, settings)
+    apply_adapters["linkedin"] = LinkedInAdapter(browser, settings, lambda: Session(engine))
     sources = {s.name: s for s in (LinkedInJobsSource(apify_client, lambda: Session(engine)),
                                    CareersSource(apify_client, lambda: Session(engine)),
                                    LinkedInPostsSource(apify_client, lambda: Session(engine)))}
@@ -87,6 +92,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.apply_queue = None
     app.state.takeovers = TakeoverRegistry()
     app.state.link_checker = None
+    app.state.ai_http = None  # tests inject an httpx client with a mock transport
 
     auth.configure_oauth(settings)
     app.add_middleware(
@@ -105,6 +111,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(activity_api.router)
     app.include_router(analytics_api.router)
     app.include_router(resume_api.router)
+    app.include_router(resume_versions_api.router)
     app.include_router(answers_api.router)
     app.include_router(workday_api.router)
     app.include_router(connections_api.router)

@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from jobapp.ai import PROVIDERS, AIClient, AIError, configured_client
 from jobapp.apify import ACTORS, DEFAULT_CAP_USD, _month
 from jobapp.auth import require_owner
 from jobapp.config import delete_secret, has_secret, set_secret
@@ -15,6 +16,8 @@ router = APIRouter(prefix="/api/connections", tags=["connections"], dependencies
 
 MAX_TOKEN_LENGTH = 200
 MAX_CAP_USD = 5.0
+MAX_AI_KEY_LENGTH = 400
+CONNECT_AI_HINT = "Connect an AI provider in Profile › Connections"
 
 
 class TokenIn(BaseModel):
@@ -52,6 +55,19 @@ def _apify(session: Session) -> dict:
     }
 
 
+def _ai(session: Session) -> dict:
+    settings = session.get(AppSettings, 1)
+    provider = settings.ai_provider if settings else None
+    return {"provider": provider, "model": settings.ai_model if settings else None,
+            "connected": bool(provider) and has_secret("ai_key")}
+
+
+class AiIn(BaseModel):
+    provider: str
+    key: str | None = None  # length checked in the handler: a validation error would echo it back
+    model: str | None = None
+
+
 @router.get("")
 def connections(session: Session = Depends(get_session)) -> dict:
     tenants = sorted({t for t in session.scalars(select(WorkdayCompany.tenant))})
@@ -60,6 +76,7 @@ def connections(session: Session = Depends(get_session)) -> dict:
         "gmail": {"connected": has_secret("gmail_refresh_token")},
         "workday_tenants": [{"tenant": t, "has_password": has_secret(f"workday_password:{t}")} for t in tenants],
         "apify": _apify(session),
+        "ai": _ai(session),
     }
 
 
@@ -97,3 +114,71 @@ def put_apify_cap(body: CapIn, session: Session = Depends(get_session)) -> Respo
     settings.apify_cap_usd = body.cap_usd
     session.commit()
     return Response(status_code=204)
+
+
+@router.put("/ai", status_code=204)
+def put_ai(body: AiIn, session: Session = Depends(get_session)) -> Response:
+    if body.provider not in PROVIDERS:
+        raise HTTPException(status_code=422, detail="Unknown AI provider")
+    key = body.key.strip() if body.key is not None else None
+    if key is not None and (not key or len(key) > MAX_AI_KEY_LENGTH):
+        raise HTTPException(status_code=422, detail=f"Key must be 1-{MAX_AI_KEY_LENGTH} characters")
+    settings = session.get(AppSettings, 1)
+    if settings is None:
+        settings = AppSettings(id=1)
+        session.add(settings)
+    if key is not None:
+        try:
+            set_secret("ai_key", key)
+        except RuntimeError:
+            raise HTTPException(status_code=503, detail="Keychain unavailable") from None
+    elif settings.ai_provider != body.provider and not has_secret("ai_key"):
+        raise HTTPException(status_code=422, detail="Paste an API key")
+    if settings.ai_provider != body.provider:
+        settings.ai_model = None  # a model name belongs to one provider
+    settings.ai_provider = body.provider
+    if body.model is not None:
+        settings.ai_model = body.model.strip() or None
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/ai", status_code=204)
+def delete_ai(session: Session = Depends(get_session)) -> Response:
+    try:
+        delete_secret("ai_key")
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="Keychain unavailable") from None
+    settings = session.get(AppSettings, 1)
+    if settings is not None:
+        settings.ai_provider = settings.ai_model = None
+        session.commit()
+    return Response(status_code=204)
+
+
+def _client(request: Request, session: Session, provider: str | None = None) -> AIClient:
+    client = configured_client(session, getattr(request.app.state, "ai_http", None))
+    if client is None:
+        raise HTTPException(status_code=409, detail=CONNECT_AI_HINT)
+    if provider and provider != client.provider:
+        raise HTTPException(status_code=422, detail="Save the key for this provider first")
+    return client
+
+
+@router.get("/ai/models")
+async def ai_models(request: Request, provider: str | None = None, session: Session = Depends(get_session)) -> dict:
+    client = _client(request, session, provider)
+    try:
+        return {"models": await client.list_models()}
+    except AIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+
+
+@router.post("/ai/test")
+async def ai_test(request: Request, session: Session = Depends(get_session)) -> dict:
+    client = _client(request, session)
+    try:
+        await client.complete("Reply with the single word OK.", "Say OK.")
+    except AIError as exc:
+        return {"ok": False, "message": str(exc)}
+    return {"ok": True, "message": "Connected"}

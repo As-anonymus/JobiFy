@@ -202,6 +202,27 @@ class AppSettings(Base):
     # Overall monthly Apify spend ceiling in USD (the plan limit is 5).
     apify_cap_usd: Mapped[float] = mapped_column(default=4.50)
     owner_name: Mapped[str] = mapped_column(default="")
+    # AI resume tailoring: the provider/model choice (the key itself lives in Keychain as `ai_key`).
+    ai_provider: Mapped[str | None] = mapped_column(default=None)
+    ai_model: Mapped[str | None] = mapped_column(default=None)
+    tailor_prompt: Mapped[str | None] = mapped_column(default=None)  # None = DEFAULT_TAILOR_PROMPT
+
+
+class ResumeVersion(Base):
+    """A numbered resume. v1 is the uploaded original (content_json None); the rest are AI-tailored."""
+    __tablename__ = "resume_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number: Mapped[int] = mapped_column(unique=True)
+    label: Mapped[str | None] = mapped_column(default=None)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id"), default=None)
+    created_at: Mapped[datetime] = _tstamp(default=now_utc)
+    provider: Mapped[str | None] = mapped_column(default=None)
+    model: Mapped[str | None] = mapped_column(default=None)
+    prompt: Mapped[str | None] = mapped_column(default=None)
+    content_json: Mapped[dict | None] = mapped_column(JSON, default=None)
+    pdf_path: Mapped[str]
+    is_default: Mapped[bool] = mapped_column(default=False)
 
 
 class ApifyUsage(Base):

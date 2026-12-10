@@ -1103,3 +1103,22 @@ async def test_takeover_cancel_returns_the_question_and_done_resumes_once_then_s
         assert r.outcome == "needs_answer" and [q.text for q in r.questions] == [WORKED]
         assert tk.handed == 1 and tk.watched
         assert "submit" not in names(site)
+
+
+async def test_workday_uploads_the_resume_for_path(make, engine, resume, tmp_path):
+    from sqlalchemy.orm import Session
+
+    from jobapp.models import ResumeVersion
+
+    tailored = tmp_path / "v2.pdf"
+    tailored.write_bytes(b"%PDF tailored for job 7")
+    with Session(engine) as s:
+        s.add(ResumeVersion(number=2, job_id=7, pdf_path=str(tailored)))
+        s.commit()
+    site = FakeSite()
+    ad = make(site)
+    ad._session_factory = lambda: Session(engine)
+    store_password()
+    await ad.apply(job(), full_bank())
+    uploads = [a[1] for a in site.actions if a[0] == "upload"]
+    assert uploads and all(u == b"%PDF tailored for job 7" for u in uploads)
