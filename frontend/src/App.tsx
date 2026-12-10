@@ -71,6 +71,7 @@ export function AppRoutes() {
         <Route path="/profiles" element={<Navigate replace to="/profile" />} />
         <Route path="/profiles/new" element={<Navigate replace to="/profile/search/new" />} />
         <Route path="/profiles/:id" element={<OldProfileRedirect />} />
+        <Route path="*" element={<Navigate replace to="/" />} />
       </Routes>
       <TabBar />
     </div>

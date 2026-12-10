@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { apiGet, apiSend } from "../api/client";
-import { applyKind } from "../api/apply";
+import { appliesHere, applyKind } from "../api/apply";
 import { chipLabel, nextScanLabel, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
@@ -11,6 +11,7 @@ import { InviteActions } from "../components/InviteActions";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/ToastHost";
+import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
 
 type Action = "skip" | "mark-applied" | "apply";
 
@@ -25,7 +26,8 @@ function NeedsAnswer({ busy, onAnswer, onAction }: { busy: boolean; onAnswer: ()
   );
 }
 
-type Segment = "ready" | "needs_answer" | "skipped";
+const SEGMENTS = ["ready", "needs_answer", "skipped"] as const;
+type Segment = (typeof SEGMENTS)[number];
 type Lists = Record<Segment, ApplicationCard[]>;
 interface Filters {
   source: string | null;
@@ -33,10 +35,11 @@ interface Filters {
   place: string | null;
   posted: number | null;
 }
-const NO_FILTERS: Filters = { source: null, mode: null, place: null, posted: null };
 const POSTED_DAYS = [1, 3, 7];
 const MODE_ORDER = ["remote", "hybrid", "office"];
 const DAY_MS = 86_400_000;
+/** Review's skip, mark-applied and apply, so settling can tell whether another is still in flight. */
+const ACT_KEY = ["review-act"];
 
 /** The places in a location ("Pune / Bengaluru, India" → Pune, Bengaluru, India), first spelling kept,
  * deduped ignoring case. */
@@ -87,17 +90,36 @@ const ApplyIcon = () => (
   </svg>
 );
 
+/** The segment and filters live in the URL (`seg`, `source`, `mode`, `place`, `posted`; the search in `q`),
+ * so Back from a job returns to them. */
+function useReviewState() {
+  const [params, update] = useUrlParams();
+  const s = params.get("seg");
+  const seg: Segment = SEGMENTS.find((x) => x === s) ?? "ready";
+  const days = Number(params.get("posted"));
+  const filters: Filters = {
+    source: params.get("source"),
+    mode: params.get("mode"),
+    place: params.get("place"),
+    posted: POSTED_DAYS.includes(days) ? days : null,
+  };
+  const setSeg = (next: Segment) => update({ seg: next === "ready" ? null : next });
+  const toggle = <K extends keyof Filters>(key: K, value: NonNullable<Filters[K]>) =>
+    update({ [key]: filters[key] === value ? null : String(value) });
+  return { seg, setSeg, filters, toggle, update };
+}
+
 export default function Review() {
   const qc = useQueryClient();
   const { show } = useToast();
-  const [seg, setSeg] = useState<Segment>("ready");
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const { seg, setSeg, filters, toggle, update } = useReviewState();
+  const [query, setQuery] = useUrlText("q");
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [answerFor, setAnswerFor] = useState<number | null>(null);
   // Answers per card, kept while its sheet is closed and reopened.
   const [drafts, setDrafts] = useState<Record<number, Answers>>({});
   const review = useQuery({ queryKey: ["review"], queryFn: () => apiGet<ReviewData>("/api/review") });
+  const scroll = useScrollMemory<HTMLDivElement>(!!review.data);
   const home = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
   const fail = (e: unknown) => show({ text: e instanceof Error ? e.message : "Request failed" });
 
@@ -113,6 +135,7 @@ export default function Review() {
   };
 
   const act = useMutation({
+    mutationKey: ACT_KEY,
     mutationFn: ({ id, action }: { id: number; action: Action }) =>
       apiSend<ApplicationCard>("POST", `/api/applications/${id}/${action}`),
     onMutate: async ({ id, action }) => {
@@ -134,19 +157,28 @@ export default function Review() {
       fail(e);
     },
     onSuccess: async (card, { id, action }) => {
+      // The job's details and the Tracker show its new status.
+      qc.invalidateQueries({ queryKey: ["application", String(id)] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
       if (action === "apply") {
-        qc.invalidateQueries({ queryKey: ["review"] });
         show({ text: queuedMessage(await freshHome(qc), card.job.portal) });
         return;
       }
-      // Not a review refetch: the skipped or applied card is already out of the list.
       qc.invalidateQueries({ queryKey: ["home"] });
       if (action === "skip") {
         qc.setQueryData<ReviewData>(["review"], (prev) =>
           prev && { ...prev, skipped: (prev.skipped ?? []).map((c) => (c.id === id ? card : c)) },
         );
         show({ text: "Skipped", undo: () => unskip(id) });
+      } else {
+        show({ text: "Marked applied" });
       }
+    },
+    // Once the last action in flight settles, refetch: a failed action's rollback snapshot can predate
+    // another action's success (a card skipped meanwhile would come back). Refetching while another
+    // action is still in flight would undo its optimistic change, so that one refetches when it settles.
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: ACT_KEY }) === 1) qc.invalidateQueries({ queryKey: ["review"] });
     },
   });
   const saveAnswers = useMutation({
@@ -179,8 +211,6 @@ export default function Review() {
     skipped: lists.skipped.filter((c) => matches(c, query, filters)),
   };
   const list = shown[seg];
-  const toggle = <K extends keyof Filters>(key: K, value: Filters[K]) =>
-    setFilters((f) => ({ ...f, [key]: f[key] === value ? null : value }));
   const menuCard = menuFor === null ? undefined : all.find((c) => c.id === menuFor);
   const answerCard = answerFor === null ? undefined : lists.needs_answer.find((c) => c.id === answerFor);
   const run = (id: number, action: Action) => {
@@ -190,7 +220,7 @@ export default function Review() {
 
   const quickAction = (c: ApplicationCard) => {
     const kind = applyKind(c);
-    if (kind === "workday" || kind === "native") {
+    if (appliesHere(c)) {
       return (
         <button type="button" className="icon-btn pri" aria-label="Apply" onClick={() => act.mutate({ id: c.id, action: "apply" })}>
           <ApplyIcon />
@@ -216,7 +246,7 @@ export default function Review() {
           className="btn ter"
           onClick={() => {
             setQuery("");
-            setFilters(NO_FILTERS);
+            update({ q: null, source: null, mode: null, place: null, posted: null });
           }}
         >
           Clear filters
@@ -229,7 +259,7 @@ export default function Review() {
     );
 
   return (
-    <div className="screen review">
+    <div className="screen review" ref={scroll.ref} onScroll={scroll.onScroll}>
       <h2>Review</h2>
       <input
         type="search"

@@ -245,3 +245,11 @@ test("StickyBar wraps its buttons", () => {
   render(<StickyBar><button type="button">Apply</button></StickyBar>);
   expect(screen.getByRole("button", { name: "Apply" }).closest(".sticky-bar")).not.toBeNull();
 });
+
+test("StickyBar tells the page it is on screen, so the toast can sit above it", () => {
+  const { unmount } = render(<StickyBar><button type="button">Apply</button></StickyBar>);
+  expect(document.body).toHaveClass("has-sticky-bar");
+  unmount();
+  expect(document.body).not.toHaveClass("has-sticky-bar");
+  expect(document.documentElement.style.getPropertyValue("--sticky-bar-h")).toBe("");
+});

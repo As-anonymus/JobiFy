@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
 import { chipLabel, relativeTime } from "../api/format";
-import { useDebounced } from "../hooks";
+import { MOVED, NEXT } from "../api/status";
+import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
 import type { ApplicationCard, ApplicationEvent, ChipKind, Tracker as TrackerData } from "../api/types";
 import { Chip } from "../components/Chip";
 import { logoColor } from "../components/JobCard";
@@ -26,27 +27,6 @@ const GROUPS = [
 ] as const;
 type GroupKey = (typeof GROUPS)[number]["key"];
 const isGroup = (s: string | null): s is GroupKey => GROUPS.some((g) => g.key === s);
-
-/** The statuses a card can move to from its own, in sheet order. Undo moves back through the same endpoint. */
-const NEXT: Record<string, { status: string; label: string }[]> = {
-  applied: [
-    { status: "interview", label: "Interview" },
-    { status: "rejected", label: "Rejected" },
-    { status: "offer", label: "Offer" },
-  ],
-  interview: [
-    { status: "offer", label: "Offer" },
-    { status: "rejected", label: "Rejected" },
-  ],
-  offer: [{ status: "applied", label: "Back to applied" }],
-  rejected: [{ status: "applied", label: "Back to applied" }],
-};
-const MOVED: Record<string, string> = {
-  applied: "Moved back to Applied",
-  interview: "Moved to Interviewing",
-  offer: "Moved to Offer",
-  rejected: "Moved to Rejected",
-};
 
 /** Swipe left this far to open the status sheet; hold this long for the same. */
 const SWIPE_PX = 64;
@@ -224,13 +204,15 @@ function Group({ label, cards, group, onStatus }: { label: string; cards: Applic
 export default function Tracker() {
   const qc = useQueryClient();
   const { show } = useToast();
-  const [params, setParams] = useSearchParams();
+  // The group (`status`, from Home's pipeline), filter and search live in the URL, so Back from a job
+  // returns to them.
+  const [params, update] = useUrlParams();
   const wanted = params.get("status");
   const only = isGroup(wanted) ? GROUPS.find((g) => g.key === wanted)! : null;
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
-  const [text, setText] = useState("");
+  const filter = FILTERS.find((f) => f.key === params.get("filter"))?.key ?? "all";
+  const [text, setText, settled] = useUrlText("q");
   const [sheetFor, setSheetFor] = useState<ApplicationCard | null>(null);
-  const q = useDebounced(text.trim(), 300);
+  const q = settled.trim();
   const { data, isError, error } = useQuery({
     queryKey: ["applications", filter, q],
     queryFn: () => apiGet<TrackerData>(`/api/applications?filter=${filter}&q=${encodeURIComponent(q)}`),
@@ -274,10 +256,11 @@ export default function Tracker() {
     });
   };
 
+  const scroll = useScrollMemory<HTMLDivElement>(!!data);
   const items = data?.items ?? [];
   const inProgress = items.filter((c) => !isGroup(c.status));
   return (
-    <div className="screen">
+    <div className="screen" ref={scroll.ref} onScroll={scroll.onScroll}>
       <h2>Tracker</h2>
       <input
         className="search"
@@ -294,7 +277,7 @@ export default function Tracker() {
             type="button"
             className={`chip ${filter === f.key ? "c-acc" : ""}`.trim()}
             aria-pressed={filter === f.key}
-            onClick={() => setFilter(f.key)}
+            onClick={() => update({ filter: f.key === "all" ? null : f.key })}
           >
             {f.label}
             {data ? ` ${data.counts[f.key]}` : ""}
@@ -307,15 +290,7 @@ export default function Tracker() {
           <button
             type="button"
             className="btn ter"
-            onClick={() =>
-              setParams(
-                (p) => {
-                  p.delete("status");
-                  return p;
-                },
-                { replace: true },
-              )
-            }
+            onClick={() => update({ status: null })}
           >
             Show all
           </button>

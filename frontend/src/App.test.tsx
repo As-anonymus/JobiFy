@@ -52,6 +52,13 @@ test("redirects old More and Profiles routes", async () => {
   }
 });
 
+test("an unknown path redirects to Home", async () => {
+  mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE });
+  renderAt("/no/such/page", <><AppRoutes /><Where /></>);
+  await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/$/));
+  expect(await screen.findByRole("region", { name: "Needs you" })).toBeInTheDocument();
+});
+
 test("redirects to login on 401", async () => {
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });

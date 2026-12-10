@@ -2,9 +2,11 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
+import { appliesHere, isChallengeFailure } from "../api/apply";
 import { lastScanLabel, nextScanLabel } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home as HomeData, PipelineStatus, PortalHealth } from "../api/types";
+import { postingUrl } from "../components/JobCard";
 import { useToast } from "../components/ToastHost";
 
 const greeting = () => {
@@ -83,9 +85,20 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** The apply endpoint refuses recruiter form/mail invites and company-site jobs: those open the job instead. */
-const canRetry = (c: ApplicationCard) =>
-  (!c.invite || c.invite.kind === "direct") && (c.job.external_kind == null || c.job.external_kind === "workday");
+/** A failed apply's action: Retry when the app applies here; the posting when a CAPTCHA or verification
+ * challenge stopped it (a retry would meet it again); otherwise the job's details (the apply endpoint
+ * refuses recruiter form/mail invites and company-site jobs). */
+function FailedAction({ card, retrying, onRetry }: { card: ApplicationCard; retrying: boolean; onRetry: () => void }) {
+  const posting = postingUrl(card);
+  const challenge = isChallengeFailure(card);
+  if (challenge && posting) {
+    return <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Open</a>;
+  }
+  if (appliesHere(card) && !challenge) {
+    return <button type="button" className="btn sec" disabled={retrying} onClick={onRetry}>Retry</button>;
+  }
+  return <Link className="btn sec" to={`/job/${card.id}`}>Open</Link>;
+}
 
 const questionsText = (n: number) => (n === 0 ? "Questions to answer" : n === 1 ? "1 question" : `${n} questions`);
 
@@ -154,9 +167,10 @@ export default function Home() {
   });
   const retry = useMutation({
     mutationFn: (id: number) => apiSend<ApplicationCard>("POST", `/api/applications/${id}/apply`),
-    onSuccess: async (body) => {
+    onSuccess: async (body, id) => {
       invalidate(); // the retried card leaves Needs you now, not at the next poll
       qc.invalidateQueries({ queryKey: ["applications"] });
+      qc.invalidateQueries({ queryKey: ["application", String(id)] });
       toast(queuedMessage(await freshHome(qc), body.job.portal));
     },
     onError: (e) => {
@@ -241,15 +255,7 @@ export default function Home() {
                   title={c.job.title}
                   sub={c.job.company}
                   why={c.last_error || "The apply did not finish"}
-                  action={
-                    canRetry(c) ? (
-                      <button type="button" className="btn sec" disabled={retry.isPending && retry.variables === c.id} onClick={() => retry.mutate(c.id)}>
-                        Retry
-                      </button>
-                    ) : (
-                      <Link className="btn sec" to={`/job/${c.id}`}>Open</Link>
-                    )
-                  }
+                  action={<FailedAction card={c} retrying={retry.isPending && retry.variables === c.id} onRetry={() => retry.mutate(c.id)} />}
                 />
               ) : (
                 <NeedCard

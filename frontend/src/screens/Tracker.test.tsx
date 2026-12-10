@@ -316,3 +316,26 @@ test("unknown id shows not found with a link back", async () => {
   expect(await screen.findByText("Application not found")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Back to Tracker/ })).toHaveAttribute("href", "/tracker");
 });
+
+test("filter and search survive opening a job and Back", async () => {
+  const interview = list({ ...item(8, "interview", "Kite Labs") });
+  const calls = mockFetch({
+    ...ME,
+    [LIST]: TRACKER_LIST,
+    "/api/applications?filter=interview&q=": interview,
+    "/api/applications?filter=interview&q=kite": interview,
+    "/api/applications/8": { ...DETAIL_APPLIED, id: 8, status: "interview", job: { ...DETAIL_APPLIED.job, company: "Kite Labs", title: "Kite Labs role" } },
+    "/api/home": HOME_FIXTURE,
+  });
+  renderAt("/tracker");
+  await screen.findByText("Zeta");
+  await userEvent.click(screen.getByRole("button", { name: /^Interview/ }));
+  await userEvent.type(screen.getByLabelText("Search company or role"), "kite");
+  await waitFor(() => expect(calls).toContainEqual(["GET", "/api/applications?filter=interview&q=kite"]));
+  await userEvent.click(await screen.findByText("Kite Labs role"));
+  expect(await screen.findByText("Timeline")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("link", { name: /Back to Tracker/ }));
+  expect(await screen.findByLabelText("Search company or role")).toHaveValue("kite");
+  expect(screen.getByRole("button", { name: /^Interview/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByText("Zeta")).toBeNull();
+});

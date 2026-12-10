@@ -67,3 +67,14 @@ test("the button focus ring layers on each variant's own shadow instead of repla
   expect(rule(".btn.pri")).toContain("--btn-sh: var(--btn-shadow)");
   expect(rule(".btn.sec")).toContain("--btn-sh: inset 0 0 0 1px var(--line)");
 });
+
+test("the first :root lets iOS draw pickers and selects in dark mode", () => {
+  const block = /:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  expect(block).toMatch(/(^|[\s;])color-scheme:\s*light dark\s*;/);
+});
+
+test("the toast sits above a sticky bar", () => {
+  const rules = [...css.matchAll(/(^|\n)\s*\.toast\s*\{([^}]*)\}/g)].map((m) => m[2]);
+  expect(rules.length).toBeGreaterThan(0);
+  for (const r of rules.filter((r) => /bottom\s*:/.test(r))) expect(r).toMatch(/bottom:[^;]*var\(--sticky-bar-h,\s*0px\)/);
+});

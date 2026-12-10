@@ -141,10 +141,11 @@ describe("JobDetails", () => {
     expect(screen.getByRole("link", { name: "Open form" })).toHaveAttribute("href", FORM_INVITE.form_url);
     expect(button("Mark applied")).toBeInTheDocument();
 
-    // Needs answer: Answer questions, and Skip.
+    // Needs answer: Answer questions, Skip, and Mark applied.
     await openDetails({ ...NEEDS, id: 10 });
     expect(button("Answer questions")).toBeInTheDocument();
     expect(button("Skip")).toBeInTheDocument();
+    expect(button("Mark applied")).toBeInTheDocument();
     noButton("Apply");
 
     // A needs-answer form invite keeps the invite actions.
@@ -277,6 +278,15 @@ describe("JobDetails", () => {
   test("mark applied on a company-site job", async () => {
     const calls = await openDetails({ ...MATCHED, job: EXTERNAL }, { "POST /api/applications/5/mark-applied": { ...MATCHED, status: "applied" } });
     await userEvent.click(button("Mark applied"));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/mark-applied"]));
+    expect(await screen.findByText("Marked applied")).toBeInTheDocument();
+  });
+
+  test("mark applied from the needs-answer bar", async () => {
+    const calls = await openDetails(NEEDS, { "POST /api/applications/5/mark-applied": { ...NEEDS, status: "applied" } });
+    const bar = document.querySelector(".sticky-bar") as HTMLElement;
+    expect(within(bar).getAllByRole("button").map((b) => b.textContent)).toEqual(["Answer questions", "Mark applied", "Skip"]);
+    await userEvent.click(within(bar).getByRole("button", { name: "Mark applied" }));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/mark-applied"]));
     expect(await screen.findByText("Marked applied")).toBeInTheDocument();
   });
@@ -429,5 +439,58 @@ describe("JobDetails from the Tracker", () => {
     mockFetch({ ...base, "/api/applications/9": DETAIL_FAILED });
     renderAt("/tracker/9");
     expect(await screen.findByText("Open job")).toBeInTheDocument();
+  });
+
+  const statusOptions = async (status: string) => {
+    cleanup();
+    const applied = { ...DETAIL_FAILED, status, chips: [status], last_error: "" };
+    mockFetch({ ...base, "/api/applications/9": applied });
+    renderAt("/tracker/9");
+    await userEvent.click(await screen.findByRole("button", { name: "Set status" }));
+    return screen.getAllByRole("menuitem").map((b) => b.textContent);
+  };
+
+  test("Set status offers the Tracker's next statuses only", async () => {
+    expect(await statusOptions("applied")).toEqual(["Interview", "Rejected", "Offer"]);
+    expect(await statusOptions("interview")).toEqual(["Offer", "Rejected"]);
+    expect(await statusOptions("offer")).toEqual(["Back to applied"]);
+    expect(await statusOptions("rejected")).toEqual(["Back to applied"]);
+  });
+
+  test("a status change shows Undo, which restores the previous status", async () => {
+    const interview = { ...DETAIL_FAILED, status: "interview", chips: ["interview"], last_error: "" };
+    const calls = mockFetch({
+      ...base,
+      "/api/applications/9": interview,
+      "POST /api/applications/9/status": { ...interview, status: "offer", chips: ["offer"] },
+    });
+    renderAt("/tracker/9");
+    await userEvent.click(await screen.findByRole("button", { name: "Set status" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Offer" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/status", { status: "offer" }]));
+    const toast = await screen.findByRole("status");
+    expect(toast).toHaveTextContent("Moved to Offer");
+    await userEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/status", { status: "interview" }]));
+  });
+
+  test("a CAPTCHA or email-verification failure offers Open, not Retry", async () => {
+    const workday = { ...DETAIL_FAILED.job, external_kind: "workday", external_url: "https://db.wd3.myworkdayjobs.com/job/1" };
+    for (const reason of [
+      "CAPTCHA on Deutsche Bank \u2014 apply manually",
+      "Verify your email for Deutsche Bank: no Workday email within 3 min",
+      "Verification link didn't work for Deutsche Bank",
+      "Workday still asks to verify the email for Deutsche Bank",
+    ]) {
+      cleanup();
+      mockFetch({ ...base, "/api/applications/9": { ...DETAIL_FAILED, last_error: reason, job: workday } });
+      renderAt("/tracker/9");
+      expect(await screen.findByText(reason)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      const open = screen.getByRole("link", { name: "Open" });
+      expect(open).toHaveAttribute("href", workday.external_url);
+      expect(open).toHaveAttribute("target", "_blank");
+      expect(screen.getByRole("button", { name: "Mark applied" })).toBeInTheDocument();
+    }
   });
 });

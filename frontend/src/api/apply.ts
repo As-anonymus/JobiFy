@@ -19,3 +19,19 @@ export const appliesHere = (c: ApplicationCard): boolean => {
 
 export const isEmail = (v: string | null | undefined): v is string =>
   !!v && /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v);
+
+/** The failure reasons the backend writes when a CAPTCHA or an email-verification challenge stopped the
+ * apply (backend/jobapp/portals/workday/adapter.py: `_captcha` and `_verify`). A retry would meet the same
+ * challenge, so these open the posting for the owner instead. Naukri's CAPTCHA/OTP never fails a job: it
+ * stops the portal as needs_login and requeues the job. "Connect Gmail …" is not here: connecting Gmail
+ * and retrying works. */
+const CHALLENGE_REASONS = [
+  /^CAPTCHA on /,
+  /^Workday still asks to verify the email for /,
+  /^Verify your email for /,
+  /^Verification link didn't work for /,
+];
+
+/** A failed apply that a CAPTCHA or verification challenge stopped. */
+export const isChallengeFailure = (c: ApplicationCard): boolean =>
+  c.status === "failed" && CHALLENGE_REASONS.some((re) => re.test(c.last_error));

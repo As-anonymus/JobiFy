@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, test, vi } from "vitest";
@@ -172,7 +173,7 @@ const FAILED: ApplicationCard = {
   ...CARD_92,
   id: 9,
   status: "failed",
-  last_error: "CAPTCHA on the apply page",
+  last_error: "Apply button not found",
   job: { ...CARD_92.job, title: "Platform Engineer", company: "Orbit" },
 };
 const FAILED_EXTERNAL: ApplicationCard = {
@@ -238,7 +239,7 @@ describe("Home Needs you", () => {
     });
     renderHome();
     const strip = await screen.findByRole("region", { name: "Needs you" });
-    expect(within(strip).getByText("CAPTCHA on the apply page")).toBeInTheDocument();
+    expect(within(strip).getByText("Apply button not found")).toBeInTheDocument();
     await userEvent.click(within(strip).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/apply"]));
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
@@ -289,6 +290,41 @@ describe("Home Needs you", () => {
     expect(within(strip).queryByRole("button", { name: "Retry" })).toBeNull();
     await userEvent.click(within(strip).getByRole("link", { name: "Open" }));
     expect(await screen.findByText("at /job/10")).toBeInTheDocument();
+  });
+
+  test("a CAPTCHA or email-verification failure opens the posting instead of Retry", async () => {
+    const workday = { ...FAILED.job, external_kind: "workday", external_url: "https://db.wd3.myworkdayjobs.com/job/1" };
+    const captcha = { ...FAILED, last_error: "CAPTCHA on Deutsche Bank \u2014 apply manually", job: workday };
+    const verify = { ...FAILED, id: 11, last_error: "Verify your email for Deutsche Bank: no Workday email within 3 min", job: { ...workday, title: "SRE" } };
+    const other = { ...FAILED, id: 12, job: { ...FAILED.job, title: "Data Engineer" } };
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [captcha, verify, other] } });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    const cardOf = (title: string) => within(strip).getByText(title).closest(".need") as HTMLElement;
+    for (const title of [captcha.job.title, "SRE"]) {
+      expect(within(cardOf(title)).queryByRole("button", { name: "Retry" })).toBeNull();
+      const open = within(cardOf(title)).getByRole("link", { name: "Open" });
+      expect(open).toHaveAttribute("href", workday.external_url);
+      expect(open).toHaveAttribute("target", "_blank");
+    }
+    expect(within(cardOf("Data Engineer")).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
+
+  test("Retry refreshes the job's details too", async () => {
+    const spy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    try {
+      mockFetch({
+        "/api/me": { email: "a@b.c" },
+        "/api/home": { ...home(), needs_you: [FAILED] },
+        "POST /api/applications/9/apply": { ...FAILED, status: "queued" },
+      });
+      renderHome();
+      const strip = await screen.findByRole("region", { name: "Needs you" });
+      await userEvent.click(within(strip).getByRole("button", { name: "Retry" }));
+      await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["application", "9"] }));
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("a portal that needs a login gets a card whose action tells the worker it is back", async () => {

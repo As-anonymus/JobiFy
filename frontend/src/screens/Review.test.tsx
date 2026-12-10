@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useParams } from "react-router-dom";
 import { describe, expect, test, vi } from "vitest";
@@ -140,10 +141,14 @@ describe("Review", () => {
   });
 
   test("undoing a needs-answer skip puts it back in Needs answer", async () => {
+    let review = rv([], [CARD_NEEDS_ANSWER]);
     const calls = mockFetch({
       ...base,
-      "/api/review": rv([], [CARD_NEEDS_ANSWER]),
-      "POST /api/applications/3/skip": { ...CARD_NEEDS_ANSWER, status: "skipped" },
+      get "/api/review"() { return review; },
+      get "POST /api/applications/3/skip"() {
+        review = rv([], [], [{ ...CARD_NEEDS_ANSWER, status: "skipped" }]);
+        return { ...CARD_NEEDS_ANSWER, status: "skipped" };
+      },
       "POST /api/applications/3/unskip": { ...CARD_NEEDS_ANSWER, status: "needs_answer" },
     });
     renderAt("/review");
@@ -198,11 +203,18 @@ describe("Review", () => {
   });
 
   test("skip shows Undo and unskip restores", async () => {
+    let review = rv([CARD_92, CARD_60]);
     const calls = mockFetch({
       ...base,
-      "/api/review": rv([CARD_92, CARD_60]),
-      "POST /api/applications/1/skip": { ...CARD_92, status: "skipped" },
-      "POST /api/applications/1/unskip": { ...CARD_92, status: "matched" },
+      get "/api/review"() { return review; },
+      get "POST /api/applications/1/skip"() {
+        review = rv([CARD_60], [], [{ ...CARD_92, status: "skipped" }]);
+        return { ...CARD_92, status: "skipped" };
+      },
+      get "POST /api/applications/1/unskip"() {
+        review = rv([CARD_92, CARD_60]);
+        return { ...CARD_92, status: "matched" };
+      },
     });
     renderAt("/review");
     const sheet = await openMenu(CARD_92.job.title);
@@ -294,7 +306,15 @@ describe("Review", () => {
 
     test("an external job links to the company site and offers Mark applied, no Apply", async () => {
       const ext = { ...CARD_60, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } };
-      const calls = mockFetch({ ...base, "/api/review": rv([ext]), "POST /api/applications/2/mark-applied": { ...ext, status: "applied" } });
+      let review = rv([ext]);
+      const calls = mockFetch({
+        ...base,
+        get "/api/review"() { return review; },
+        get "POST /api/applications/2/mark-applied"() {
+          review = rv();
+          return { ...ext, status: "applied" };
+        },
+      });
       renderAt("/review");
       const c = await card(ext.job.title);
       const a = within(c).getByRole("link", { name: "Company site" });
@@ -556,10 +576,15 @@ describe("Review needs answer escape hatches", () => {
     ["Skip", "skip"],
     ["Mark applied", "mark-applied"],
   ])("%s on a needs-answer card calls %s", async (label, action) => {
+    const done = { ...CARD_NEEDS_ANSWER, status: action === "skip" ? "skipped" : "applied" };
+    let review = rv([], [CARD_NEEDS_ANSWER]);
     const calls = mockFetch({
       ...base,
-      "/api/review": rv([], [CARD_NEEDS_ANSWER]),
-      [`POST /api/applications/3/${action}`]: { ...CARD_NEEDS_ANSWER, status: "skipped" },
+      get "/api/review"() { return review; },
+      get [`POST /api/applications/3/${action}`]() {
+        review = action === "skip" ? rv([], [], [done]) : rv();
+        return done;
+      },
     });
     renderAt("/review");
     await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
@@ -659,5 +684,112 @@ describe("Review needs answer escape hatches", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Needs answer/ }));
     expect(await screen.findByText("Open form")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Answer questions" })).toBeNull();
+  });
+});
+
+describe("Review state and refreshes", () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  test("segment, search and filters survive opening a job and Back", async () => {
+    const other = { ...CARD_NEEDS_ANSWER, id: 6, job: { ...CARD_NEEDS_ANSWER.job, title: "Other Role", company: "Kite" } };
+    const remote = { ...CARD_NEEDS_ANSWER, id: 4, job: { ...CARD_NEEDS_ANSWER.job, title: "Remote Role", work_mode: "remote" } };
+    mockFetch({
+      ...base,
+      "/api/review": rv([CARD_92, CARD_60], [CARD_NEEDS_ANSWER, other, remote]),
+      "/api/applications/3": { ...CARD_NEEDS_ANSWER, events: [] },
+      "/api/resume": { name: "r.pdf" },
+    });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    await userEvent.click(screen.getByRole("button", { name: /^Needs answer/ }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search jobs" }), "zeta");
+    await userEvent.click(within(screen.getByRole("group", { name: "Filters" })).getByRole("button", { name: "Hybrid" }));
+    await sleep(400); // the search reaches the URL once typing pauses
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    await userEvent.click(screen.getByRole("link", { name: CARD_NEEDS_ANSWER.job.title }));
+    await screen.findByRole("heading", { name: CARD_NEEDS_ANSWER.job.title, level: 2 });
+    await userEvent.click(screen.getByRole("link", { name: "‹ Back" }));
+    expect(await screen.findByRole("heading", { name: "Review" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Needs answer/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("searchbox", { name: "Search jobs" })).toHaveValue("zeta");
+    expect(within(screen.getByRole("group", { name: "Filters" })).getByRole("button", { name: "Hybrid" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.queryByRole("article", { name: "Other Role" })).toBeNull();
+    expect(screen.queryByRole("article", { name: "Remote Role" })).toBeNull();
+  });
+
+  test("skip, apply and mark applied refresh the job's details and the Tracker", async () => {
+    const spy = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    try {
+      mockFetch({
+        ...base,
+        "/api/review": rv([CARD_92, CARD_60]),
+        "POST /api/applications/1/skip": { ...CARD_92, status: "skipped" },
+        "POST /api/applications/2/mark-applied": { ...CARD_60, status: "applied" },
+      });
+      renderAt("/review");
+      await userEvent.click(within(await openMenu(CARD_92.job.title)).getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["application", "1"] }));
+      expect(spy).toHaveBeenCalledWith({ queryKey: ["applications"] });
+      await userEvent.click(within(await openMenu(CARD_60.job.title)).getByRole("button", { name: "Mark applied" }));
+      await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["application", "2"] }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("a failed action's rollback cannot bring back a card skipped meanwhile", async () => {
+    mockFetch({ ...base, "/api/review": rv([CARD_92, CARD_60]) });
+    renderAt("/review");
+    await card(CARD_60.job.title);
+    // The server from here on: job 1's skip fails (held in flight), job 2's skip succeeds.
+    mockFetch({
+      ...base,
+      "/api/review": rv([CARD_92], [], [{ ...CARD_60, status: "skipped" }]),
+      "POST /api/applications/1/skip": [500, { detail: "Server error" }],
+      "POST /api/applications/2/skip": { ...CARD_60, status: "skipped" },
+    });
+    const inner = globalThis.fetch;
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/applications/1/skip") await gate;
+      return inner(input, init);
+    });
+    await userEvent.click(within(await openMenu(CARD_92.job.title)).getByRole("button", { name: "Skip" }));
+    await userEvent.click(within(await openMenu(CARD_60.job.title)).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Skipped"));
+    release();
+    expect(await screen.findByText("Server error")).toBeInTheDocument();
+    // The rolled-back snapshot still held job 2 in New; the refetch after settling drops it.
+    await waitFor(() => expect(screen.queryByRole("article", { name: CARD_60.job.title })).toBeNull());
+    expect(await card(CARD_92.job.title)).toBeInTheDocument();
+    expect(segment("Skipped 1")).toBeInTheDocument();
+  });
+
+  test("mark applied says so, from the menu and from an invite", async () => {
+    const inv = { ...CARD_92, id: 4, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
+    mockFetch({
+      ...base,
+      "/api/review": rv([CARD_60, inv]),
+      "POST /api/applications/2/mark-applied": { ...CARD_60, status: "applied" },
+      "POST /api/applications/4/mark-applied": { ...inv, status: "applied" },
+    });
+    renderAt("/review");
+    await userEvent.click(within(await openMenu(CARD_60.job.title)).getByRole("button", { name: "Mark applied" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Marked applied");
+    cleanup();
+    mockFetch({ ...base, "/api/review": rv([inv]), "POST /api/applications/4/mark-applied": { ...inv, status: "applied" } });
+    renderAt("/review");
+    await userEvent.click(within(await card(inv.job.title)).getByRole("button", { name: "Mark applied" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Marked applied");
+  });
+
+  test("mark applied on a needs-answer card says so", async () => {
+    mockFetch({ ...base, "/api/review": rv([], [CARD_NEEDS_ANSWER]), "POST /api/applications/3/mark-applied": { ...CARD_NEEDS_ANSWER, status: "applied" } });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: /^Needs answer/ }));
+    await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: "Mark applied" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Marked applied");
   });
 });

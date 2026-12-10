@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark; /* iOS draws date pickers, selects and scrollbars to match the mode */
   --bg:#f2f3f7; --phone:#ffffff; --surface:#ffffff; --surface2:#f5f6fa; --line:#e6e8ef;
   --text:#151826; --muted:#5f6578; --accent:#2f5bea; --accent-soft:#e8eeff;
   --ok:#12a150; --ok-soft:#e3f6ea; --warn:#d97706; --warn-soft:#fff3dc;
@@ -81,7 +82,7 @@ h3 { font-size: 12.5px; font-weight: 700; margin: 20px 0 8px 4px; color: var(--m
   .shell > .tabs .tab.on { background: var(--accent-soft); }
   .shell > .tabs .badge { position: static; margin-left: auto; box-shadow: none; }
   .screen { max-width: 760px; margin: 0 auto; }
-  .toast { bottom: var(--space-4); }
+  .toast { bottom: calc(var(--space-4) + var(--sticky-bar-h, 0px)); }
 }
 
 /* Cards */
@@ -190,7 +191,8 @@ a.row:active { opacity: .7; }
 .card.tl.none::before, .tl.none > div::before { display: none; }
 
 /* Toast */
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(78px + env(safe-area-inset-bottom)); max-width: calc(100% - 32px); display: flex; align-items: center; gap: var(--space-3); background: var(--text); color: var(--phone); padding: 12px 16px; border-radius: 14px; font-size: 13.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 30; animation: toast-in var(--dur) var(--ease); }
+/* --sticky-bar-h: the StickyBar on screen, if any (set by StickyBar.tsx), so the toast sits above it. */
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(78px + env(safe-area-inset-bottom) + var(--sticky-bar-h, 0px)); max-width: calc(100% - 32px); display: flex; align-items: center; gap: var(--space-3); background: var(--text); color: var(--phone); padding: 12px 16px; border-radius: 14px; font-size: 13.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.18); z-index: 30; animation: toast-in var(--dur) var(--ease); }
 .toast .undo { position: relative; flex: none; min-height: 32px; padding: 0 4px; color: var(--phone); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
 .toast .undo::after { content: ""; position: absolute; inset: -6px -8px; } /* 44px target */
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }

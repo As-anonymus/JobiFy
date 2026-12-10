@@ -2,9 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
-import { appliesHere, applyKind } from "../api/apply";
+import { appliesHere, applyKind, isChallengeFailure } from "../api/apply";
 import { chipLabel, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
+import { MOVED, NEXT } from "../api/status";
 import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, ChipKind } from "../api/types";
 import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
 import { Chip } from "../components/Chip";
@@ -19,12 +20,6 @@ interface ResumeInfo {
   name: string;
 }
 
-const SETTABLE = ["applied", "interview", "rejected", "offer"];
-const OUTCOMES = [
-  { value: "interview", label: "Interview" },
-  { value: "rejected", label: "Rejected" },
-  { value: "offer", label: "Offer" },
-];
 /** Statuses the Review flow acts on; any other shows the status chips and the timeline. */
 const REVIEW = ["matched", "needs_answer"];
 /** Past this many lines (or characters, where the page cannot measure) the description starts collapsed. */
@@ -111,8 +106,9 @@ function Header({ card }: { card: ApplicationCard }) {
 
 /**
  * Job details (`/job/:appId`, and the Tracker's `/tracker/:appId`): header, match, description and skills;
- * a sticky bar of what can be done now (Apply · Skip · Company site; Answer questions; or invite actions),
- * and for any other status the status chips and the timeline. Apply asks first, naming the resume.
+ * a sticky bar of what can be done now (Apply · Skip · Company site; Answer questions · Mark applied · Skip;
+ * or invite actions), and for any other status the status chips and the timeline. Apply asks first,
+ * naming the resume.
  */
 export default function JobDetails({ back, backLabel = "Back" }: {
   /** Where Back goes when the page was opened directly (no in-app history). */
@@ -204,9 +200,23 @@ export default function JobDetails({ back, backLabel = "Back" }: {
     },
     onError: fail,
   });
+  const postStatus = (status: string) => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/status`, { status });
+  // The Tracker's moves (NEXT), with the same toast and Undo back to the status it had.
   const setStatus = useMutation({
-    mutationFn: (status: string) => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/status`, { status }),
-    onSuccess: refresh,
+    mutationFn: ({ to }: { to: string; from: string }) => postStatus(to),
+    onSuccess: (_card, { to, from }) => {
+      refresh();
+      show({
+        text: MOVED[to],
+        undo: async () => {
+          try {
+            await postStatus(from);
+          } finally {
+            refresh();
+          }
+        },
+      });
+    },
     onError: fail,
   });
 
@@ -248,6 +258,9 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   const description = data.description ?? "";
   const events = [...data.events].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
   const resumeName = resume.data?.name ?? "your resume";
+  const moves = NEXT[data.status] ?? [];
+  // A CAPTCHA or verification challenge would stop a retry the same way: the owner applies on the posting.
+  const challenge = isChallengeFailure(data);
 
   let bar: ReactNode = null;
   if (inReview && kind !== "invite") {
@@ -255,6 +268,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       bar = (
         <>
           <button type="button" className="btn pri" onClick={() => setAnswering(true)}>Answer questions</button>
+          <button type="button" className="btn sec" disabled={busy} onClick={() => markApplied.mutate()}>Mark applied</button>
           <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
         </>
       );
@@ -307,7 +321,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
             {posting && (
               <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Open job</a>
             )}
-            {SETTABLE.includes(data.status) && (
+            {moves.length > 0 && (
               <button type="button" className="btn sec" onClick={() => setMenu((m) => !m)} disabled={setStatus.isPending}>
                 Set status
               </button>
@@ -322,24 +336,26 @@ export default function JobDetails({ back, backLabel = "Back" }: {
                 </a>
               )}
               <div className="btns">
-                {appliesHere(data) && (
-                  <button type="button" className="btn pri" onClick={applyOnce} disabled={busy}>Retry</button>
-                )}
+                {challenge
+                  ? posting && <a className="btn pri" href={posting} target="_blank" rel="noopener noreferrer">Open</a>
+                  : appliesHere(data) && (
+                      <button type="button" className="btn pri" onClick={applyOnce} disabled={busy}>Retry</button>
+                    )}
                 <button type="button" className="btn sec" onClick={() => markApplied.mutate()} disabled={busy}>Mark applied</button>
               </div>
             </>
           )}
           {menu && (
             <div className="sheet" role="menu">
-              {OUTCOMES.map((o) => (
+              {moves.map((o) => (
                 <button
-                  key={o.value}
+                  key={o.status}
                   type="button"
                   role="menuitem"
                   className="btn sec"
                   onClick={() => {
                     setMenu(false);
-                    setStatus.mutate(o.value);
+                    setStatus.mutate({ to: o.status, from: data.status });
                   }}
                 >
                   {o.label}
