@@ -94,6 +94,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.link_checker = None
     app.state.browser = browser
     app.state.tailor_drafts = {}
+    app.state.tailor_saved = {}  # draft id -> saved version number (makes Save idempotent)
     app.state.ai_http = None  # tests inject an httpx client with a mock transport
 
     auth.configure_oauth(settings)

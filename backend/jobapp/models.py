@@ -206,6 +206,8 @@ class AppSettings(Base):
     ai_provider: Mapped[str | None] = mapped_column(default=None)
     ai_model: Mapped[str | None] = mapped_column(default=None)
     tailor_prompt: Mapped[str | None] = mapped_column(default=None)  # None = DEFAULT_TAILOR_PROMPT
+    # Highest resume version number ever issued: numbers are never reused after a delete.
+    last_version_number: Mapped[int] = mapped_column(default=0)
 
 
 class ResumeVersion(Base):

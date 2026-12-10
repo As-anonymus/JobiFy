@@ -182,3 +182,36 @@ def test_ai_models_and_test_endpoints_hide_key(owner_client, fake_keyring):
     assert owner_client.get("/api/connections/ai/models?provider=openai").json() == {"models": ["m-1"]}
     r = owner_client.post("/api/connections/ai/test")
     assert r.json() == {"ok": False, "message": "AI key rejected"} and KEY not in r.text
+
+
+def test_resume_for_skips_missing_version_file_and_handles_missing_original(session, settings, make_job):
+    seed_v1(session, settings)  # original file does not exist
+    job = make_job()
+    p2 = add_version(session, settings, 2, job_id=job.id)
+    p3 = add_version(session, settings, 3, job_id=job.id)
+    p3.unlink()
+    assert resume_for(session, job.id, settings) == p2
+    p2.unlink()
+    assert resume_for(session, job.id, settings) == settings.resume_path  # caller reports "not found"
+    settings.resume_path = None
+    assert not resume_for(session, job.id, settings).is_file()
+
+
+def test_switching_provider_drops_the_old_key(owner_client, fake_keyring):
+    owner_client.put("/api/connections/ai", json={"provider": "openai", "key": KEY, "model": "m"})
+    assert owner_client.put("/api/connections/ai", json={"provider": "gemini"}).status_code == 204
+    assert ("jobapp", "ai_key") not in fake_keyring
+    ai = owner_client.get("/api/connections").json()["ai"]
+    assert ai == {"provider": "gemini", "model": None, "connected": False}
+    assert owner_client.get("/api/connections/ai/models").status_code == 409
+
+
+def test_non_ascii_key_is_a_clean_400(owner_client, fake_keyring):
+    r = owner_client.put("/api/connections/ai", json={"provider": "openai", "key": "sk-\u201cquote"})
+    assert r.status_code == 400 and "quote" not in r.text and ("jobapp", "ai_key") not in fake_keyring
+
+
+async def test_non_ascii_key_in_client_maps_to_key_rejected():
+    c = AIClient("openai", "sk-\u201cx", "m", httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200))))
+    with pytest.raises(AIError, match="AI key rejected"):
+        await c.list_models()

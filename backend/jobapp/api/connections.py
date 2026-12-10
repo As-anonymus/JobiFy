@@ -128,12 +128,18 @@ def put_ai(body: AiIn, session: Session = Depends(get_session)) -> Response:
         settings = AppSettings(id=1)
         session.add(settings)
     if key is not None:
+        if not key.isascii():
+            raise HTTPException(status_code=400, detail="Key contains characters an API key can't have")
         try:
             set_secret("ai_key", key)
         except RuntimeError:
             raise HTTPException(status_code=503, detail="Keychain unavailable") from None
-    elif settings.ai_provider != body.provider and not has_secret("ai_key"):
-        raise HTTPException(status_code=422, detail="Paste an API key")
+    elif settings.ai_provider != body.provider:
+        # Never send one provider's key to another: drop it, so the UI asks for a key again.
+        try:
+            delete_secret("ai_key")
+        except RuntimeError:
+            raise HTTPException(status_code=503, detail="Keychain unavailable") from None
     if settings.ai_provider != body.provider:
         settings.ai_model = None  # a model name belongs to one provider
     settings.ai_provider = body.provider

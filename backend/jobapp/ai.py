@@ -52,6 +52,8 @@ class AIClient:
                     resp = await http.request(method, url, headers=self._headers(), timeout=TIMEOUT_S, **kw)
         except httpx.TimeoutException:
             raise AIError("AI took too long") from None
+        except UnicodeEncodeError:  # a non-ASCII character pasted into the key
+            raise AIAuthError("AI key rejected") from None
         except httpx.HTTPError:
             raise AIError("AI provider error (network)") from None
         if resp.status_code in (401, 403):

@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import Settings, get_settings
-from .models import ResumeVersion
+from .models import AppSettings, ResumeVersion
 
 
 class VersionError(Exception):
@@ -30,6 +30,18 @@ def seed_v1(session: Session, settings: Settings) -> None:
     session.commit()
 
 
+def next_number(session: Session) -> int:
+    """The next version number: above every number ever issued, so a deleted number stays retired."""
+    row = session.get(AppSettings, 1)
+    if row is None:
+        row = AppSettings(id=1)
+        session.add(row)
+        session.flush()
+    highest = max(session.scalar(select(func.max(ResumeVersion.number))) or 0, row.last_version_number or 0)
+    row.last_version_number = highest + 1
+    return highest + 1
+
+
 def _usable(version: ResumeVersion | None) -> Path | None:
     if version is None:
         return None
@@ -40,15 +52,16 @@ def _usable(version: ResumeVersion | None) -> Path | None:
 def resume_for(session: Session, job_id: int | None, settings: Settings | None = None) -> Path:
     """The file to upload for `job_id`: its newest saved version, else the default, else the original."""
     if job_id is not None:
-        newest = session.scalar(select(ResumeVersion).where(ResumeVersion.job_id == job_id)
-                                .order_by(ResumeVersion.number.desc()).limit(1))
-        if (path := _usable(newest)) is not None:
-            return path
+        for version in session.scalars(select(ResumeVersion).where(ResumeVersion.job_id == job_id)
+                                       .order_by(ResumeVersion.number.desc())):
+            if (path := _usable(version)) is not None:
+                return path
     default = session.scalar(select(ResumeVersion).where(ResumeVersion.is_default.is_(True)))
     if (path := _usable(default)) is not None:
         return path
     settings = settings or get_settings()
-    return Path(settings.resume_path)
+    # The original may be missing or unset: callers check is_file() and report "resume not found".
+    return Path(settings.resume_path or settings.data_dir / "resume" / "Resume_Person.pdf")
 
 
 def set_default(session: Session, number: int) -> None:
