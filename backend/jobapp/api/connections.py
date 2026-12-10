@@ -90,6 +90,10 @@ def delete_apify_token() -> Response:
 
 @router.put("/apify/cap", status_code=204)
 def put_apify_cap(body: CapIn, session: Session = Depends(get_session)) -> Response:
-    session.get(AppSettings, 1).apify_cap_usd = body.cap_usd
+    settings = session.get(AppSettings, 1)
+    if settings is None:
+        settings = AppSettings(id=1)
+        session.add(settings)
+    settings.apify_cap_usd = body.cap_usd
     session.commit()
     return Response(status_code=204)

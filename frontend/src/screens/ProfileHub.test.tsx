@@ -192,6 +192,9 @@ test("Apify row: not connected shows a token field; saving shows usage and a row
   expect(await within(conn).findByText("$1.23 of $4.50 this month")).toBeInTheDocument();
   expect(calls).toContainEqual(["PUT", "/api/connections/apify", { token: "apify_api_secret" }]);
   expect(within(conn).queryByLabelText("Apify token")).toBeNull();
+  const replace = within(conn).getByLabelText("Replace Apify token");
+  expect(replace).toHaveAttribute("type", "password");
+  expect(within(conn).getByRole("button", { name: "Replace token" })).toBeInTheDocument();
   const scans = within(conn).getAllByRole("button", { name: "Scan now" });
   expect(scans).toHaveLength(3);
   expect(within(conn).getByText("Company careers")).toBeInTheDocument();

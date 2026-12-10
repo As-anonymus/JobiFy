@@ -216,7 +216,7 @@ function ApifyRow({ apify }: { apify: ApifyConnection }) {
         </div>
         {apify.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
       </div>
-      {!apify.connected && (
+      {(
         <form
           className="btns"
           onSubmit={(e) => {
@@ -227,13 +227,13 @@ function ApifyRow({ apify }: { apify: ApifyConnection }) {
           <input
             type="password"
             autoComplete="off"
-            aria-label="Apify token"
-            placeholder="Apify API token"
+            aria-label={apify.connected ? "Replace Apify token" : "Apify token"}
+            placeholder={apify.connected ? "Paste a new token to replace" : "Apify API token"}
             maxLength={200}
             value={token}
             onChange={(e) => setToken(e.target.value)}
           />
-          <button type="submit" className="btn pri" disabled={!token.trim() || save.isPending}>Save token</button>
+          <button type="submit" className="btn pri" disabled={!token.trim() || save.isPending}>{apify.connected ? "Replace token" : "Save token"}</button>
         </form>
       )}
       {apify.connected && (
