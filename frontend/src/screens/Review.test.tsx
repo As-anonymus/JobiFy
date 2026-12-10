@@ -1,84 +1,317 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Route, Routes, useParams } from "react-router-dom";
 import { describe, expect, test } from "vitest";
+import type { ApplicationCard } from "../api/types";
+import { ToastHost } from "../components/ToastHost";
 import { CARD_60, CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
+import Review from "./Review";
 
 const base = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE };
+const rv = (ready: ApplicationCard[] = [], needs_answer: ApplicationCard[] = [], skipped: ApplicationCard[] = []) => ({ ready, needs_answer, skipped });
+const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+
+/** The card for a job title. */
+const card = async (title: string) => screen.findByRole("article", { name: title });
+
+/** Opens a card's ⋯ menu and returns the sheet. */
+async function openMenu(title: string) {
+  await userEvent.click(within(await card(title)).getByRole("button", { name: "More actions" }));
+  return screen.getByRole("dialog");
+}
+
+const segment = (name: string) => screen.getByRole("button", { name });
 
 describe("Review", () => {
-  test("skip removes card and calls API", async () => {
+  test("filters by search text", async () => {
+    mockFetch({ ...base, "/api/review": rv([CARD_92, CARD_60]) });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    const search = screen.getByRole("searchbox", { name: "Search jobs" });
+    await userEvent.type(search, "ZETA");
+    expect(screen.getByRole("article", { name: CARD_92.job.title })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: CARD_60.job.title })).toBeNull();
+    await userEvent.clear(search);
+    await userEvent.type(search, "fastapi"); // a skill only CARD_92 matched
+    expect(screen.getByRole("article", { name: CARD_92.job.title })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: CARD_60.job.title })).toBeNull();
+    await userEvent.clear(search);
+    await userEvent.type(search, "data eng");
+    expect(screen.queryByRole("article", { name: CARD_92.job.title })).toBeNull();
+    expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.type(search, "python");
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+  });
+
+  test("source chip filters", async () => {
+    const reco = { ...CARD_92, found_via: "reco_handpicked", found_label: "Handpicked" };
+    mockFetch({ ...base, "/api/review": rv([reco, CARD_60]) });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    const filters = screen.getByRole("group", { name: "Filters" });
+    const handpicked = within(filters).getByRole("button", { name: "Handpicked" });
+    expect(within(filters).getByRole("button", { name: "Search" })).toBeInTheDocument();
+    await userEvent.click(handpicked);
+    expect(handpicked).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("article", { name: CARD_92.job.title })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: CARD_60.job.title })).toBeNull();
+    await userEvent.click(handpicked);
+    expect(handpicked).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+  });
+
+  test("work mode and posted chips combine with AND", async () => {
+    const fresh = { ...CARD_92, job: { ...CARD_92.job, posted_at: ago(2), work_mode: "hybrid" } };
+    const old = { ...CARD_60, job: { ...CARD_60.job, posted_at: ago(24 * 5), work_mode: "remote" } };
+    mockFetch({ ...base, "/api/review": rv([fresh, old]) });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    const filters = screen.getByRole("group", { name: "Filters" });
+    expect(within(filters).queryByRole("button", { name: "Office" })).toBeNull(); // only modes present
+    await userEvent.click(within(filters).getByRole("button", { name: "Posted ≤ 1d" }));
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("article", { name: CARD_92.job.title })).toBeInTheDocument();
+    await userEvent.click(within(filters).getByRole("button", { name: "Posted ≤ 7d" }));
+    expect(within(filters).getByRole("button", { name: "Posted ≤ 1d" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    await userEvent.click(within(filters).getByRole("button", { name: "Remote" }));
+    expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: CARD_92.job.title })).toBeNull();
+    await userEvent.click(within(filters).getByRole("button", { name: "Posted ≤ 3d" }));
+    expect(screen.queryAllByRole("article")).toHaveLength(0);
+    expect(screen.getByText("No jobs match.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+  });
+
+  test("segments show counts and lists", async () => {
+    const skipped = { ...CARD_60, id: 4, status: "skipped", job: { ...CARD_60.job, title: "Old Skipped Role" } };
+    mockFetch({ ...base, "/api/review": rv([CARD_92], [CARD_NEEDS_ANSWER, { ...CARD_NEEDS_ANSWER, id: 6 }], [skipped]) });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    expect(segment("New 1")).toHaveAttribute("aria-pressed", "true");
+    expect(segment("Needs answer 2")).toHaveAttribute("aria-pressed", "false");
+    expect(segment("Skipped 1")).toBeInTheDocument();
+    expect(screen.queryByText("Old Skipped Role")).toBeNull();
+    await userEvent.click(segment("Skipped 1"));
+    const sk = await card("Old Skipped Role");
+    expect(screen.queryByRole("article", { name: CARD_92.job.title })).toBeNull();
+    expect(within(sk).queryByRole("button", { name: "Apply" })).toBeNull();
+    await userEvent.click(segment("Needs answer 2"));
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+  });
+
+  test("a skipped card's menu has only the posting link", async () => {
+    const sk = { ...CARD_92, status: "skipped" };
+    const inboxOnly = { ...sk, id: 8, invite: { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null }, job: { ...CARD_92.job, title: "Inbox Role", url: "https://www.naukri.com/mnjuser/inbox", external_url: null } };
+    mockFetch({ ...base, "/api/review": rv([], [], [sk, inboxOnly]) });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: "Skipped 2" }));
+    expect(within(await card("Inbox Role")).queryByRole("button", { name: "More actions" })).toBeNull();
+    const sheet = await openMenu(CARD_92.job.title);
+    expect(within(sheet).getByRole("link", { name: "Company site" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Skip" })).toBeNull();
+  });
+
+  test("an older backend without skipped still renders", async () => {
+    mockFetch({ ...base, "/api/review": { ready: [CARD_92], needs_answer: [] } });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    expect(segment("Skipped 0")).toBeInTheDocument();
+  });
+
+  test("skip shows Undo and unskip restores", async () => {
     const calls = mockFetch({
       ...base,
-      "/api/review": { ready: [CARD_92, CARD_60], needs_answer: [] },
+      "/api/review": rv([CARD_92, CARD_60]),
       "POST /api/applications/1/skip": { ...CARD_92, status: "skipped" },
+      "POST /api/applications/1/unskip": { ...CARD_92, status: "matched" },
     });
     renderAt("/review");
-    await userEvent.click((await screen.findAllByText("Skip"))[0]);
-    await waitFor(() => expect(screen.queryByText(CARD_92.job.title)).toBeNull());
+    const sheet = await openMenu(CARD_92.job.title);
+    await userEvent.click(within(sheet).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(screen.queryByRole("article", { name: CARD_92.job.title })).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(calls).toContainEqual(["POST", "/api/applications/1/skip"]);
+    expect(segment("Skipped 1")).toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(1));
+    const toast = await screen.findByRole("status");
+    expect(toast).toHaveTextContent("Skipped");
+    await userEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/1/unskip"]));
+    expect(await card(CARD_92.job.title)).toBeInTheDocument();
+    expect(segment("Skipped 0")).toBeInTheDocument();
+  });
+
+  test("an unskip the server refuses says Can't undo", async () => {
+    mockFetch({
+      ...base,
+      "/api/review": rv([CARD_92]),
+      "POST /api/applications/1/skip": { ...CARD_92, status: "skipped" },
+      "POST /api/applications/1/unskip": [409, { detail: "Can't undo" }],
+    });
+    renderAt("/review");
+    const sheet = await openMenu(CARD_92.job.title);
+    await userEvent.click(within(sheet).getByRole("button", { name: "Skip" }));
+    await userEvent.click(await within(await screen.findByRole("status")).findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Can't undo")).toBeInTheDocument();
+  });
+
+  test("tapping card opens job details", async () => {
+    function JobProbe() {
+      return <p>Job page {useParams().appId}</p>;
+    }
+    mockFetch({ ...base, "/api/review": rv([CARD_92]) });
+    renderAt(
+      "/review",
+      <ToastHost>
+        <Routes>
+          <Route path="/review" element={<Review />} />
+          <Route path="/job/:appId" element={<JobProbe />} />
+        </Routes>
+      </ToastHost>,
+    );
+    const c = await card(CARD_92.job.title);
+    expect(within(c).getByRole("link", { name: CARD_92.job.title })).toHaveAttribute("href", "/job/1");
+    await userEvent.click(within(c).getByText(/Zeta · Bengaluru/));
+    expect(await screen.findByText("Job page 1")).toBeInTheDocument();
+  });
+
+  test("the card's buttons do not open job details", async () => {
+    mockFetch({ ...base, "/api/review": rv([CARD_92]) });
+    renderAt(
+      "/review",
+      <ToastHost>
+        <Routes>
+          <Route path="/review" element={<Review />} />
+          <Route path="/job/:appId" element={<p>Job page</p>} />
+        </Routes>
+      </ToastHost>,
+    );
+    await openMenu(CARD_92.job.title);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByText("Job page")).toBeNull();
+  });
+
+  describe("quick Apply follows existing rules", () => {
+    test("a Naukri job applies here", async () => {
+      const calls = mockFetch({ ...base, "/api/review": rv([CARD_92]), "POST /api/applications/1/apply": { ...CARD_92, status: "queued" } });
+      renderAt("/review");
+      await userEvent.click(within(await card(CARD_92.job.title)).getByRole("button", { name: "Apply" }));
+      await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/1/apply"]));
+    });
+
+    test("a Naukri to Workday job offers Apply, which the app does itself", async () => {
+      const wd = { ...CARD_60, job: { ...CARD_60.job, external_kind: "workday", external_url: "https://x.wd3.myworkdayjobs.com/S/job/A_1" } };
+      const calls = mockFetch({ ...base, "/api/review": rv([wd]), [`POST /api/applications/${wd.id}/apply`]: { ...wd, status: "queued" } });
+      renderAt("/review");
+      const c = await card(wd.job.title);
+      expect(within(c).queryByRole("link", { name: "Company site" })).toBeNull();
+      const sheet = await openMenu(wd.job.title);
+      expect(within(sheet).getByRole("link", { name: "Company site" })).toHaveAttribute("href", "https://x.wd3.myworkdayjobs.com/S/job/A_1");
+      expect(within(sheet).queryByRole("button", { name: "Mark applied" })).toBeNull();
+      await userEvent.keyboard("{Escape}");
+      await userEvent.click(within(c).getByRole("button", { name: "Apply" }));
+      await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/${wd.id}/apply`]));
+    });
+
+    test("an external job links to the company site and offers Mark applied, no Apply", async () => {
+      const ext = { ...CARD_60, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } };
+      const calls = mockFetch({ ...base, "/api/review": rv([ext]), "POST /api/applications/2/mark-applied": { ...ext, status: "applied" } });
+      renderAt("/review");
+      const c = await card(ext.job.title);
+      const a = within(c).getByRole("link", { name: "Company site" });
+      expect(a).toHaveAttribute("href", "https://careers.x.com/a");
+      expect(a).toHaveAttribute("target", "_blank");
+      expect(a).toHaveAttribute("rel", "noopener noreferrer");
+      expect(within(c).queryByRole("button", { name: "Apply" })).toBeNull();
+      const sheet = await openMenu(ext.job.title);
+      expect(within(sheet).getByRole("link", { name: "Company site" })).toHaveAttribute("href", "https://careers.x.com/a");
+      await userEvent.click(within(sheet).getByRole("button", { name: "Mark applied" }));
+      await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/2/mark-applied"]));
+      await waitFor(() => expect(screen.queryByRole("article", { name: ext.job.title })).toBeNull());
+    });
+
+    test("a form invite has no Apply", async () => {
+      const inv = { ...CARD_92, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
+      mockFetch({ ...base, "/api/review": rv([inv]) });
+      renderAt("/review");
+      const c = await card(inv.job.title);
+      expect(within(c).getByText("Open form")).toBeInTheDocument();
+      expect(within(c).queryByRole("button", { name: "Apply" })).toBeNull();
+    });
+
+    test("a direct invite keeps Apply", async () => {
+      const inv = { ...CARD_92, invite: { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null } };
+      mockFetch({ ...base, "/api/review": rv([inv]) });
+      renderAt("/review");
+      const c = await card(inv.job.title);
+      expect(within(c).getByRole("button", { name: "Apply" })).toBeInTheDocument();
+      expect(within(await openMenu(inv.job.title)).getByRole("button", { name: "Skip" })).toBeInTheDocument();
+    });
   });
 
   test("failed mark-applied restores card and toasts", async () => {
     mockFetch({
       ...base,
-      "/api/review": { ready: [CARD_60], needs_answer: [] },
+      "/api/review": rv([CARD_60]),
       "POST /api/applications/2/mark-applied": [409, { detail: "Cannot change from skipped" }],
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Mark applied"));
+    const sheet = await openMenu(CARD_60.job.title);
+    await userEvent.click(within(sheet).getByRole("button", { name: "Mark applied" }));
     expect(await screen.findByText("Cannot change from skipped")).toBeInTheDocument();
-    expect(screen.getByText(CARD_60.job.title)).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
   });
 
-  test("job chips show proper-case labels", async () => {
-    mockFetch({ ...base, "/api/review": { ready: [CARD_92], needs_answer: [] } });
+  test("job tags show proper-case labels", async () => {
+    mockFetch({ ...base, "/api/review": rv([{ ...CARD_92, portal_label: "" }]) });
     renderAt("/review");
-    expect(await screen.findByText("Naukri")).toBeInTheDocument();
-    expect(screen.getByText("Hybrid")).toBeInTheDocument();
-    expect(screen.getByText("Full-time")).toBeInTheDocument();
-  });
-
-  test("external job shows company site link and mark applied", async () => {
-    mockFetch({ ...base, "/api/review": { ready: [CARD_60], needs_answer: [] } });
-    renderAt("/review");
-    const a = (await screen.findByText("Company site")).closest("a");
-    expect(a).toHaveAttribute("href", CARD_60.job.external_url);
-    expect(screen.getByText("Mark applied")).toBeInTheDocument();
-    expect(screen.queryByText("Apply")).toBeNull();
+    const c = await card(CARD_92.job.title);
+    expect(within(c).getByText("Naukri")).toBeInTheDocument();
+    expect(within(c).getByText("Hybrid")).toBeInTheDocument();
   });
 
   test("apply queues and toasts", async () => {
     const calls = mockFetch({
       ...base,
-      "/api/review": { ready: [CARD_92], needs_answer: [] },
+      "/api/review": rv([CARD_92]),
       "POST /api/applications/1/apply": { ...CARD_92, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Apply"));
+    await userEvent.click(within(await card(CARD_92.job.title)).getByRole("button", { name: "Apply" }));
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
     expect(calls).toContainEqual(["POST", "/api/applications/1/apply"]);
     await waitFor(() => expect(calls.filter((c) => c[1] === "/api/review").length).toBeGreaterThan(1));
   });
 
-  test("title links to the posting", async () => {
-    mockFetch({ ...base, "/api/review": { ready: [CARD_92], needs_answer: [] } });
+  test("the menu links to the posting", async () => {
+    mockFetch({ ...base, "/api/review": rv([CARD_92]) });
     renderAt("/review");
-    const a = (await screen.findByText(CARD_92.job.title)).closest("a");
+    const a = within(await openMenu(CARD_92.job.title)).getByRole("link", { name: "Company site" });
     expect(a).toHaveAttribute("href", CARD_92.job.url);
     expect(a).toHaveAttribute("target", "_blank");
-    expect(a).toHaveAttribute("rel", "noopener");
+    expect(a).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  test("an invite from the inbox has no posting link", async () => {
+    const inv = { ...CARD_92, invite: { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null }, job: { ...CARD_92.job, url: "https://www.naukri.com/mnjuser/inbox", external_url: null } };
+    mockFetch({ ...base, "/api/review": rv([inv]) });
+    renderAt("/review");
+    expect(within(await openMenu(inv.job.title)).queryByRole("link", { name: "Company site" })).toBeNull();
   });
 
   test("needs answer renders choice pills and posts answers", async () => {
     const calls = mockFetch({
       ...base,
-      "/api/review": { ready: [], needs_answer: [CARD_NEEDS_ANSWER] },
+      "/api/review": rv([], [CARD_NEEDS_ANSWER]),
       "POST /api/applications/3/answers": { ...CARD_NEEDS_ANSWER, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await screen.findByRole("button", { name: "Needs answer 1" });
+    await userEvent.click(segment("Needs answer 1"));
     expect(screen.getByText("Saved to your answer bank")).toBeInTheDocument();
     await userEvent.click(screen.getByText("30 days"));
     await userEvent.type(screen.getByLabelText("Expected CTC (LPA)"), "40");
@@ -91,8 +324,15 @@ describe("Review", () => {
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
   });
 
+  test("a needs-answer card has no quick Apply", async () => {
+    mockFetch({ ...base, "/api/review": rv([], [CARD_NEEDS_ANSWER]) });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
+    expect(within(await card(CARD_NEEDS_ANSWER.job.title)).queryByRole("button", { name: "Apply" })).toBeNull();
+  });
+
   test("date questions show a picker of their granularity and post ISO answers", async () => {
-    const card = {
+    const c = {
       ...CARD_NEEDS_ANSWER,
       pending_questions: [
         { text: "Work Experience — From", kind: "date", options: ["month"] },
@@ -102,11 +342,11 @@ describe("Review", () => {
     };
     const calls = mockFetch({
       ...base,
-      "/api/review": { ready: [], needs_answer: [card] },
-      "POST /api/applications/3/answers": { ...card, status: "queued" },
+      "/api/review": rv([], [c]),
+      "POST /api/applications/3/answers": { ...c, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
     const month = screen.getByLabelText("Work Experience — From") as HTMLInputElement;
     const day = screen.getByLabelText("Date of birth") as HTMLInputElement;
     const year = screen.getByLabelText("Education — To") as HTMLInputElement;
@@ -132,18 +372,18 @@ describe("Review", () => {
   });
 
   test("a year answer needs four digits", async () => {
-    const card = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Education — To", kind: "date", options: ["year"] }] };
-    mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [card] } });
+    const c = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Education — To", kind: "date", options: ["year"] }] };
+    mockFetch({ ...base, "/api/review": rv([], [c]) });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
     await userEvent.type(screen.getByLabelText("Education — To"), "201");
     expect(screen.getByText("Save & Apply")).toBeDisabled();
   });
 
   test("save and apply disabled until all answered", async () => {
-    mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [CARD_NEEDS_ANSWER] } });
+    mockFetch({ ...base, "/api/review": rv([], [CARD_NEEDS_ANSWER]) });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
     const save = screen.getByText("Save & Apply");
     expect(save).toBeDisabled();
     await userEvent.click(screen.getByText("Immediate"));
@@ -152,54 +392,45 @@ describe("Review", () => {
     expect(save).toBeEnabled();
   });
 
-  test("external job shows company-site chip and Company site uses external_url in a new tab", async () => {
-    mockFetch({
-      ...base,
-      "/api/review": { ready: [{ ...CARD_60, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } }], needs_answer: [] },
-    });
+  test("an external job shows its company-site tag", async () => {
+    const ext = { ...CARD_60, portal_label: "Naukri → company site", job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } };
+    mockFetch({ ...base, "/api/review": rv([ext]) });
     renderAt("/review");
-    expect(await screen.findByText("Apply on company site")).toBeInTheDocument();
-    const a = screen.getByText("Company site").closest("a");
-    expect(a).toHaveAttribute("href", "https://careers.x.com/a");
-    expect(a).toHaveAttribute("target", "_blank");
-    expect(a).toHaveAttribute("rel", "noopener noreferrer");
-  });
-
-  test("Naukri to Workday job offers Apply, which the app does itself", async () => {
-    const card = { ...CARD_60, job: { ...CARD_60.job, external_kind: "workday", external_url: "https://x.wd3.myworkdayjobs.com/S/job/A_1" } };
-    const calls = mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] }, [`POST /api/applications/${card.id}/apply`]: { ...card, status: "queued" } });
-    renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/${card.id}/apply`]));
-    expect(screen.getByText("Company site").closest("a")).toHaveAttribute("href", "https://x.wd3.myworkdayjobs.com/S/job/A_1");
-    expect(screen.queryByText("Mark applied")).toBeNull();
+    expect(within(await card(ext.job.title)).getByText("Naukri → company site")).toBeInTheDocument();
   });
 
   test("segmented control switches lists; empty state shows next scan", async () => {
-    mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [CARD_60] } });
+    mockFetch({ ...base, "/api/review": rv([], [CARD_60]) });
     renderAt("/review");
-    expect(await screen.findByText("Needs answer · 1")).toBeInTheDocument();
-    expect(await screen.findByText(/No new matches\. Next scan in \d+ min\./)).toBeInTheDocument();
-    await userEvent.click(screen.getByText("Needs answer · 1"));
-    expect(screen.getByText(CARD_60.job.title)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Needs answer 1" })).toBeInTheDocument();
+    expect(await screen.findByText(/^All caught up\. Next scan in \d+ min$/)).toBeInTheDocument();
+    await userEvent.click(segment("Needs answer 1"));
+    expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
+  });
+
+  test("empty state uses the soonest scan over portals", async () => {
+    const soon = { ...NAUKRI_PORTAL, portal: "workday", next_scan_at: new Date(Date.now() + 2.5 * 60000).toISOString() };
+    mockFetch({ ...base, "/api/home": { ...HOME_FIXTURE, worker: { paused: false, portals: [NAUKRI_PORTAL, soon] } }, "/api/review": rv() });
+    renderAt("/review");
+    expect(await screen.findByText("All caught up. Next scan in 3 min")).toBeInTheDocument();
   });
 
   test("empty state says an overdue scan is overdue", async () => {
     const overdue = { ...HOME_FIXTURE, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, next_scan_at: new Date(Date.now() - 60000).toISOString() }] } };
-    mockFetch({ ...base, "/api/home": overdue, "/api/review": { ready: [], needs_answer: [] } });
+    mockFetch({ ...base, "/api/home": overdue, "/api/review": rv() });
     renderAt("/review");
-    expect(await screen.findByText("No new matches. Scan overdue.")).toBeInTheDocument();
+    expect(await screen.findByText("All caught up. Scan overdue")).toBeInTheDocument();
   });
 
   test("multi-select sends an array", async () => {
-    const card = { ...CARD_NEEDS_ANSWER, id: 5, pending_questions: [{ text: "Skills?", kind: "multi", options: ["Go", "Rust", "Python"] }] };
+    const c = { ...CARD_NEEDS_ANSWER, id: 5, pending_questions: [{ text: "Skills?", kind: "multi", options: ["Go", "Rust", "Python"] }] };
     const calls = mockFetch({
       ...base,
-      "/api/review": { ready: [], needs_answer: [card] },
-      "POST /api/applications/5/answers": { ...card, status: "queued" },
+      "/api/review": rv([], [c]),
+      "POST /api/applications/5/answers": { ...c, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
     await userEvent.click(screen.getByText("Go"));
     await userEvent.click(screen.getByText("Python"));
     await userEvent.click(screen.getByText("Save & Apply"));
@@ -216,25 +447,25 @@ describe("Review needs answer escape hatches", () => {
   ])("%s on a needs-answer card calls %s", async (label, action) => {
     const calls = mockFetch({
       ...base,
-      "/api/review": { ready: [], needs_answer: [CARD_NEEDS_ANSWER] },
+      "/api/review": rv([], [CARD_NEEDS_ANSWER]),
       [`POST /api/applications/3/${action}`]: { ...CARD_NEEDS_ANSWER, status: "skipped" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Needs answer · 1"));
-    await userEvent.click(screen.getByText(label));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
+    await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: label }));
     await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/3/${action}`]));
     await waitFor(() => expect(screen.queryByText("Notice period?")).toBeNull());
   });
 
   test("a choice question without options is answered as text", async () => {
-    const card = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Shift?", kind: "choice", options: [] }] };
+    const c = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Shift?", kind: "choice", options: [] }] };
     const calls = mockFetch({
       ...base,
-      "/api/review": { ready: [], needs_answer: [card] },
-      "POST /api/applications/3/answers": { ...card, status: "queued" },
+      "/api/review": rv([], [c]),
+      "POST /api/applications/3/answers": { ...c, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Needs answer · 1"));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
     await userEvent.type(screen.getByLabelText("Shift?"), "Day");
     await userEvent.click(screen.getByText("Save & Apply"));
     await waitFor(() =>
@@ -246,34 +477,35 @@ describe("Review needs answer escape hatches", () => {
     mockFetch({
       ...base,
       "/api/home": { ...HOME_FIXTURE, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, queued: 1, queue_wait: "Outside active hours" }] } },
-      "/api/review": { ready: [CARD_92], needs_answer: [] },
+      "/api/review": rv([CARD_92]),
       "POST /api/applications/1/apply": { ...CARD_92, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByText("Apply"));
+    await userEvent.click(within(await card(CARD_92.job.title)).getByRole("button", { name: "Apply" }));
     expect(await screen.findByText("Queued — will apply in active hours")).toBeInTheDocument();
   });
 
   test("form invite shows Open form and Mark applied, no Apply", async () => {
-    const card = { ...CARD_92, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
+    const inv = { ...CARD_92, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
     const calls = mockFetch({
       ...base,
-      "/api/review": { ready: [card], needs_answer: [] },
-      "POST /api/applications/1/mark-applied": { ...card, status: "applied" },
+      "/api/review": rv([inv]),
+      "POST /api/applications/1/mark-applied": { ...inv, status: "applied" },
     });
     renderAt("/review");
-    const a = (await screen.findByText("Open form")).closest("a");
+    const c = await card(inv.job.title);
+    const a = within(c).getByText("Open form").closest("a");
     expect(a).toHaveAttribute("href", "https://forms.example/x");
     expect(a).toHaveAttribute("target", "_blank");
     expect(a).toHaveAttribute("rel", expect.stringContaining("noopener"));
-    expect(screen.queryByText("Apply")).toBeNull();
-    await userEvent.click(screen.getByText("Mark applied"));
+    expect(within(c).queryByRole("button", { name: "Apply" })).toBeNull();
+    await userEvent.click(within(c).getByRole("button", { name: "Mark applied" }));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/1/mark-applied"]));
   });
 
   test("form invite with non-https url shows no link", async () => {
-    const card = { ...CARD_92, invite: { kind: "form" as const, source: "pro", form_url: "javascript:alert(1)", message: "", reply_to: null } };
-    mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] } });
+    const inv = { ...CARD_92, invite: { kind: "form" as const, source: "pro", form_url: "javascript:alert(1)", message: "", reply_to: null } };
+    mockFetch({ ...base, "/api/review": rv([inv]) });
     renderAt("/review");
     await screen.findByText("Mark applied");
     expect(screen.queryByText("Open form")).toBeNull();
@@ -281,8 +513,8 @@ describe("Review needs answer escape hatches", () => {
 
   test("mail invite shows message and mailto", async () => {
     const message = "Line1\nLine2\nLine3\nLine4\nLine5 <b>x</b>";
-    const card = { ...CARD_92, invite: { kind: "mail" as const, source: "nvite", form_url: null, message, reply_to: "hr@acme.com" } };
-    mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] } });
+    const inv = { ...CARD_92, invite: { kind: "mail" as const, source: "nvite", form_url: null, message, reply_to: "hr@acme.com" } };
+    mockFetch({ ...base, "/api/review": rv([inv]) });
     renderAt("/review");
     expect(await screen.findByText("hr@acme.com")).toHaveAttribute("href", "mailto:hr@acme.com");
     expect(screen.getByText(/Line4/)).toBeInTheDocument();
@@ -290,30 +522,30 @@ describe("Review needs answer escape hatches", () => {
     await userEvent.click(screen.getByText("Show more"));
     expect(screen.getByText(/Line5 <b>x<\/b>/)).toBeInTheDocument();
     expect(screen.getByText("Mark applied")).toBeInTheDocument();
-    expect(screen.queryByText("Apply")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
   });
 
   test("direct invite keeps Apply and Skip", async () => {
-    const card = { ...CARD_92, invite: { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null } };
-    mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] } });
+    const inv = { ...CARD_92, invite: { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null } };
+    mockFetch({ ...base, "/api/review": rv([inv]) });
     renderAt("/review");
-    expect(await screen.findByText("Apply")).toBeInTheDocument();
-    expect(screen.getByText("Skip")).toBeInTheDocument();
+    expect(within(await card(inv.job.title)).getByRole("button", { name: "Apply" })).toBeInTheDocument();
+    expect(within(await openMenu(inv.job.title)).getByRole("button", { name: "Skip" })).toBeInTheDocument();
   });
 
   test("malformed reply_to gets no mailto link", async () => {
-    const card = { ...CARD_92, invite: { kind: "mail" as const, source: "pro", form_url: null, message: "hi", reply_to: "a@b.com?bcc=x@y.com" } };
-    mockFetch({ ...base, "/api/review": { ready: [card], needs_answer: [] } });
+    const inv = { ...CARD_92, invite: { kind: "mail" as const, source: "pro", form_url: null, message: "hi", reply_to: "a@b.com?bcc=x@y.com" } };
+    mockFetch({ ...base, "/api/review": rv([inv]) });
     renderAt("/review");
     const el = await screen.findByText("a@b.com?bcc=x@y.com");
     expect(el.closest("a")).toBeNull();
   });
 
   test("needs_answer form invite shows invite actions, not Save & Apply", async () => {
-    const card = { ...CARD_NEEDS_ANSWER, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
-    mockFetch({ ...base, "/api/review": { ready: [], needs_answer: [card] } });
+    const inv = { ...CARD_NEEDS_ANSWER, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
+    mockFetch({ ...base, "/api/review": rv([], [inv]) });
     renderAt("/review");
-    await userEvent.click(await screen.findByText(/Needs answer/));
+    await userEvent.click(await screen.findByRole("button", { name: /Needs answer/ }));
     expect(await screen.findByText("Open form")).toBeInTheDocument();
     expect(screen.queryByText(/Save & Apply/)).toBeNull();
   });

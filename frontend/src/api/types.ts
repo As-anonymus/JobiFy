@@ -116,6 +116,8 @@ export interface ApplicationDetail extends ApplicationCard {
 export interface Review {
   ready: ApplicationCard[];
   needs_answer: ApplicationCard[];
+  // Server default; optional so an older backend still renders.
+  skipped?: ApplicationCard[];
 }
 
 export interface Tracker {

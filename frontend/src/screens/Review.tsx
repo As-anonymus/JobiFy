@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { apiGet, apiSend } from "../api/client";
-import { nextScanLabel } from "../api/format";
+import { chipLabel, nextScanLabel } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
-import { JobCard } from "../components/JobCard";
+import { postingUrl, ReviewCard } from "../components/JobCard";
 import { QuestionInput, isAnswered, type AnswerValue } from "../components/QuestionInput";
-import { useToast } from "../components/Toast";
+import { Segmented } from "../components/Segmented";
+import { Sheet } from "../components/Sheet";
+import { useToast } from "../components/ToastHost";
 
 type Action = "skip" | "mark-applied" | "apply";
 type Answers = Record<string, AnswerValue>;
@@ -74,37 +76,115 @@ function InviteActions({ card, onSkip, onMark }: { card: ApplicationCard; onSkip
   );
 }
 
+type Segment = "ready" | "needs_answer" | "skipped";
+type Lists = Record<Segment, ApplicationCard[]>;
+interface Filters {
+  source: string | null;
+  mode: string | null;
+  posted: number | null;
+}
+const NO_FILTERS: Filters = { source: null, mode: null, posted: null };
+const POSTED_DAYS = [1, 3, 7];
+const MODE_ORDER = ["remote", "hybrid", "office"];
+const DAY_MS = 86_400_000;
+
+/** How a job is applied to: an invite answered off-app (form or mail), Workday (the app applies),
+ * another company site (the owner applies there, then marks it), or here on the portal. */
+type ApplyKind = "invite" | "workday" | "external" | "native";
+function applyKind(c: ApplicationCard): ApplyKind {
+  if (c.invite && c.invite.kind !== "direct") return "invite";
+  if (c.job.external_kind === "workday") return "workday";
+  if (c.job.external_kind) return "external";
+  return "native";
+}
+
+/** Case-insensitive search over title, company and skills, AND every chosen filter chip. */
+function matches(c: ApplicationCard, query: string, f: Filters): boolean {
+  const q = query.trim().toLowerCase();
+  if (q && ![c.job.title, c.job.company, ...c.matched_keywords].some((s) => s.toLowerCase().includes(q))) return false;
+  if (f.source !== null && c.found_label !== f.source) return false;
+  if (f.mode !== null && c.job.work_mode !== f.mode) return false;
+  if (f.posted !== null && !(c.job.posted_at && Date.now() - new Date(c.job.posted_at).getTime() <= f.posted * DAY_MS)) return false;
+  return true;
+}
+
+/** Puts `card` back in the ready list in score order (the server's primary sort). */
+function insertByScore(list: ApplicationCard[], card: ApplicationCard): ApplicationCard[] {
+  const rest = list.filter((c) => c.id !== card.id);
+  const i = rest.findIndex((c) => c.score < card.score);
+  return i < 0 ? [...rest, card] : [...rest.slice(0, i), card, ...rest.slice(i)];
+}
+
+function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className={`chip fchip${on ? " on" : ""}`} aria-pressed={on} onClick={onClick}>
+      {on && <span aria-hidden="true">✓</span>}
+      {children}
+    </button>
+  );
+}
+
+const ApplyIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M22 2 11 13" />
+    <path d="M22 2 15 22l-4-9-9-4 20-7z" />
+  </svg>
+);
+
 export default function Review() {
   const qc = useQueryClient();
-  const toast = useToast();
-  const [tab, setTab] = useState<"ready" | "needs_answer">("ready");
+  const { show } = useToast();
+  const [seg, setSeg] = useState<Segment>("ready");
+  const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [menuFor, setMenuFor] = useState<number | null>(null);
   const review = useQuery({ queryKey: ["review"], queryFn: () => apiGet<ReviewData>("/api/review") });
   const home = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
+  const fail = (e: unknown) => show({ text: e instanceof Error ? e.message : "Request failed" });
+
+  const unskip = async (id: number) => {
+    const card = await apiSend<ApplicationCard>("POST", `/api/applications/${id}/unskip`);
+    qc.setQueryData<ReviewData>(["review"], (prev) =>
+      prev && { ...prev, ready: insertByScore(prev.ready, card), skipped: (prev.skipped ?? []).filter((c) => c.id !== id) },
+    );
+    qc.invalidateQueries({ queryKey: ["review"] });
+    qc.invalidateQueries({ queryKey: ["home"] });
+  };
 
   const act = useMutation({
     mutationFn: ({ id, action }: { id: number; action: Action }) =>
       apiSend<ApplicationCard>("POST", `/api/applications/${id}/${action}`),
-    onMutate: async ({ id }) => {
+    onMutate: async ({ id, action }) => {
       await qc.cancelQueries({ queryKey: ["review"] });
       const previous = qc.getQueryData<ReviewData>(["review"]);
       if (previous) {
+        const moved = [...previous.ready, ...previous.needs_answer].find((c) => c.id === id);
+        const skipped = previous.skipped ?? [];
         qc.setQueryData<ReviewData>(["review"], {
           ready: previous.ready.filter((c) => c.id !== id),
           needs_answer: previous.needs_answer.filter((c) => c.id !== id),
+          skipped: action === "skip" && moved ? [{ ...moved, status: "skipped" }, ...skipped.filter((c) => c.id !== id)] : skipped,
         });
       }
       return { previous };
     },
     onError: (e, _v, ctx) => {
       if (ctx?.previous) qc.setQueryData(["review"], ctx.previous);
-      toast(e instanceof Error ? e.message : "Request failed");
+      fail(e);
     },
-    onSuccess: async (card, { action }) => {
+    onSuccess: async (card, { id, action }) => {
       if (action === "apply") {
         qc.invalidateQueries({ queryKey: ["review"] });
-        toast(queuedMessage(await freshHome(qc), card.job.portal));
-      } else {
-        qc.invalidateQueries({ queryKey: ["home"] });
+        show({ text: queuedMessage(await freshHome(qc), card.job.portal) });
+        return;
+      }
+      // Not a review refetch: the skipped or applied card is already out of the list.
+      qc.invalidateQueries({ queryKey: ["home"] });
+      if (action === "skip") {
+        qc.setQueryData<ReviewData>(["review"], (prev) =>
+          prev && { ...prev, skipped: (prev.skipped ?? []).map((c) => (c.id === id ? card : c)) },
+        );
+        show({ text: "Skipped", undo: () => unskip(id) });
       }
     },
   });
@@ -115,64 +195,145 @@ export default function Review() {
       }),
     onSuccess: async (card) => {
       qc.invalidateQueries({ queryKey: ["review"] });
-      toast(queuedMessage(await freshHome(qc), card.job.portal));
+      show({ text: queuedMessage(await freshHome(qc), card.job.portal) });
     },
-    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+    onError: fail,
   });
 
   if (review.isError) return <div className="screen"><p className="muted">{review.error instanceof Error ? review.error.message : "Failed to load"}</p></div>;
   if (!review.data) return <div className="screen"><p className="muted">Loading…</p></div>;
-  const { ready, needs_answer } = review.data;
-  const list = tab === "ready" ? ready : needs_answer;
-  return (
-    <div className="screen">
-      <h2>Review</h2>
-      <div className="seg">
-        <button type="button" className={tab === "ready" ? "on" : ""} onClick={() => setTab("ready")}>Ready · {ready.length}</button>
-        <button type="button" className={tab === "needs_answer" ? "on" : ""} onClick={() => setTab("needs_answer")}>Needs answer · {needs_answer.length}</button>
+
+  const lists: Lists = { ready: review.data.ready, needs_answer: review.data.needs_answer, skipped: review.data.skipped ?? [] };
+  const all = [...lists.ready, ...lists.needs_answer, ...lists.skipped];
+  // Chip choices come from every list, so a chosen chip stays visible (and clearable) in any segment.
+  const sources = [...new Set(all.map((c) => c.found_label).filter(Boolean))];
+  const modes = MODE_ORDER.filter((m) => all.some((c) => c.job.work_mode === m));
+  const shown: Lists = {
+    ready: lists.ready.filter((c) => matches(c, query, filters)),
+    needs_answer: lists.needs_answer.filter((c) => matches(c, query, filters)),
+    skipped: lists.skipped.filter((c) => matches(c, query, filters)),
+  };
+  const list = shown[seg];
+  const toggle = <K extends keyof Filters>(key: K, value: Filters[K]) =>
+    setFilters((f) => ({ ...f, [key]: f[key] === value ? null : value }));
+  const menuCard = menuFor === null ? undefined : all.find((c) => c.id === menuFor);
+  const run = (id: number, action: Action) => {
+    setMenuFor(null);
+    act.mutate({ id, action });
+  };
+
+  const quickAction = (c: ApplicationCard) => {
+    const kind = applyKind(c);
+    if (kind === "workday" || kind === "native") {
+      return (
+        <button type="button" className="icon-btn pri" aria-label="Apply" onClick={() => act.mutate({ id: c.id, action: "apply" })}>
+          <ApplyIcon />
+        </button>
+      );
+    }
+    if (kind === "external") {
+      return (
+        <a className="icon-btn" aria-label="Company site" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">
+          <span aria-hidden="true">↗</span>
+        </a>
+      );
+    }
+    return null;
+  };
+
+  const empty =
+    lists[seg].length > 0 ? (
+      <div className="empty-filter">
+        <p className="muted">No jobs match.</p>
+        <button
+          type="button"
+          className="btn ter"
+          onClick={() => {
+            setQuery("");
+            setFilters(NO_FILTERS);
+          }}
+        >
+          Clear filters
+        </button>
       </div>
-      {list.length === 0 && (
-        <p className="muted">No new matches. {nextScanLabel(home.data?.worker.portals ?? []).replace(/^./, (c) => c.toUpperCase())}.</p>
-      )}
-      {list.map((c) => (
-        <JobCard
-          key={c.id}
-          card={c}
-          actions={
-            c.invite && c.invite.kind !== "direct" ? (
-              <InviteActions
-                card={c}
-                onSkip={() => act.mutate({ id: c.id, action: "skip" })}
-                onMark={() => act.mutate({ id: c.id, action: "mark-applied" })}
-              />
-            ) : tab === "needs_answer" ? (
+    ) : seg === "ready" ? (
+      <p className="muted">All caught up. {nextScanLabel(home.data?.worker.portals ?? []).replace(/^./, (c) => c.toUpperCase())}</p>
+    ) : (
+      <p className="muted">{seg === "needs_answer" ? "Nothing needs an answer." : "No skipped jobs."}</p>
+    );
+
+  return (
+    <div className="screen review">
+      <h2>Review</h2>
+      <input
+        type="search"
+        className="search"
+        aria-label="Search jobs"
+        placeholder="Search title, company or skill"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <div className="fchips" role="group" aria-label="Filters">
+        {sources.map((s) => (
+          <FilterChip key={`s:${s}`} on={filters.source === s} onClick={() => toggle("source", s)}>{s}</FilterChip>
+        ))}
+        {modes.map((m) => (
+          <FilterChip key={`m:${m}`} on={filters.mode === m} onClick={() => toggle("mode", m)}>{chipLabel(m)}</FilterChip>
+        ))}
+        {POSTED_DAYS.map((d) => (
+          <FilterChip key={`p:${d}`} on={filters.posted === d} onClick={() => toggle("posted", d)}>{`Posted ≤ ${d}d`}</FilterChip>
+        ))}
+      </div>
+      <Segmented<Segment>
+        label="Review lists"
+        value={seg}
+        onChange={setSeg}
+        options={[
+          { value: "ready", label: "New", count: shown.ready.length },
+          { value: "needs_answer", label: "Needs answer", count: shown.needs_answer.length },
+          { value: "skipped", label: "Skipped", count: shown.skipped.length },
+        ]}
+      />
+      {list.length === 0 && empty}
+      {list.map((c) => {
+        const kind = applyKind(c);
+        return (
+          <ReviewCard
+            key={c.id}
+            card={c}
+            action={seg === "ready" ? quickAction(c) : null}
+            onMore={c.status !== "skipped" || postingUrl(c) ? () => setMenuFor(c.id) : undefined}
+          >
+            {seg === "skipped" ? null : kind === "invite" ? (
+              <InviteActions card={c} onSkip={() => run(c.id, "skip")} onMark={() => run(c.id, "mark-applied")} />
+            ) : seg === "needs_answer" ? (
               <NeedsAnswer
                 card={c}
                 busy={saveAnswers.isPending && saveAnswers.variables?.id === c.id}
                 onSubmit={(answers) => saveAnswers.mutate({ id: c.id, answers })}
-                onAction={(action) => act.mutate({ id: c.id, action })}
+                onAction={(action) => run(c.id, action)}
               />
-            ) : (
-              <div className="btns">
-                <button type="button" className="btn" onClick={() => act.mutate({ id: c.id, action: "skip" })}>Skip</button>
-                {c.job.external_kind === "workday" ? (
-                  <>
-                    <a className="btn" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">Company site</a>
-                    <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "apply" })}>Apply</button>
-                  </>
-                ) : c.job.external_kind ? (
-                  <>
-                    <a className="btn" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">Company site</a>
-                    <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "mark-applied" })}>Mark applied</button>
-                  </>
-                ) : (
-                  <button type="button" className="btn pri" onClick={() => act.mutate({ id: c.id, action: "apply" })}>Apply</button>
-                )}
-              </div>
-            )
-          }
-        />
-      ))}
+            ) : null}
+          </ReviewCard>
+        );
+      })}
+      <Sheet open={!!menuCard} onClose={() => setMenuFor(null)} title={menuCard?.job.title ?? ""}>
+        {menuCard && (
+          <div className="sheet">
+            {menuCard.status !== "skipped" && (
+              <button type="button" className="btn sec" onClick={() => run(menuCard.id, "skip")}>Skip</button>
+            )}
+            {postingUrl(menuCard) && (
+              <a className="btn sec" href={postingUrl(menuCard)!} target="_blank" rel="noopener noreferrer" onClick={() => setMenuFor(null)}>
+                Company site
+              </a>
+            )}
+            {menuCard.status !== "skipped" && applyKind(menuCard) === "external" && (
+              <button type="button" className="btn sec" onClick={() => run(menuCard.id, "mark-applied")}>Mark applied</button>
+            )}
+          </div>
+        )}
+      </Sheet>
     </div>
   );
 }
