@@ -14,6 +14,7 @@ const CHIPS: Record<ChipKind, { label: string; cls: string }> = {
   offer: { label: "Offer", cls: "c-ok" },
   failed: { label: "Failed", cls: "c-bad" },
   takeover: { label: "Taking over", cls: "c-acc" },
+  takeover_queued: { label: "Take over queued", cls: "c-acc" },
 };
 
 export function Chip({ kind }: { kind: ChipKind }) {
