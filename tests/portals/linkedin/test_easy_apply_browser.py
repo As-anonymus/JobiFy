@@ -281,6 +281,23 @@ async def test_page_with_no_apply_button_at_all_gives_up_after_the_wait(page, re
     assert result.outcome == "failed" and result.reason == "Apply button not found"
 
 
+YES_NO = """<dialog open><div><p>Have you worked with Example Corp in the past ?*</p>
+<fieldset role="radiogroup">
+ <div><div><input id="y1" aria-label="Have you worked with Example Corp in the past ?" type="radio" name="rg1">
+   <label for="y1"></label></div><div><p>Yes</p></div></div>
+ <div><div><input id="n1" aria-label="Have you worked with Example Corp in the past ?" type="radio" name="rg1">
+   <label for="n1"></label></div><div><p>No</p></div></div>
+</fieldset></div><button type="button"><span>Next</span></button></dialog>"""
+
+
+async def test_yes_no_radio_options_read_their_visible_text_not_the_question(page, resume):
+    await page.set_content(YES_NO)
+    fields = await page.locator("dialog").first.evaluate(easy_apply.READ_JS)
+    group = next(f for f in fields if f["kind"] == "radio")
+    assert group["label"].startswith("Have you worked with Example Corp")
+    assert [o["label"] for o in group["options"]] == ["Yes", "No"]
+
+
 NEXT_BUTTON = "<button type='button'><span>Next</span></button>"
 
 

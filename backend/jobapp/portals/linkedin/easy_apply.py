@@ -61,7 +61,20 @@ READ_JS = """
   const named = e => clean(e.getAttribute('aria-label')) ||
     clean((e.getAttribute('aria-labelledby') || '').split(' ').map(textOf).join(' '));
   const fieldLabel = e => forLabel(e) || named(e) || wrapLabel(e);
-  const optionLabel = e => forLabel(e) || clean(e.getAttribute('aria-label')) || wrapLabel(e);
+  // LinkedIn's yes/no radios: an empty <label for>, aria-label = the question, the option text in a sibling <p>.
+  const ownText = e => {
+    for (let p = e.parentElement; p && p !== dlg; p = p.parentElement) {
+      if (p.querySelectorAll('input[type="radio"]').length > 1) break;
+      const t = clean(p.textContent); if (t) return t;
+    }
+    return '';
+  };
+  const bare = t => t.replace(/[\s*]+/g, ' ').trim().toLowerCase();
+  const optionLabel = (e, group) => {
+    const aria = clean(e.getAttribute('aria-label'));
+    const ariaIsQuestion = aria && bare(group).startsWith(bare(aria));
+    return forLabel(e) || wrapLabel(e) || (aria && !ariaIsQuestion ? aria : '') || ownText(e) || aria;
+  };
   const groupLabel = (e, fs) => {
     if (fs) {
       const lg = fs.querySelector('legend');
@@ -92,8 +105,9 @@ READ_JS = """
       }
       if (e.required) g.required = true;
       const oi = tag(e);
-      g.options.push({idx: oi, label: optionLabel(e), checked: e.checked});
-      if (e.checked) g.value = optionLabel(e);
+      const ol = optionLabel(e, g.label);
+      g.options.push({idx: oi, label: ol, checked: e.checked});
+      if (e.checked) g.value = ol;
       continue;
     }
     const f = {idx: tag(e), label: fieldLabel(e), required: e.required || e.getAttribute('aria-required') === 'true',
