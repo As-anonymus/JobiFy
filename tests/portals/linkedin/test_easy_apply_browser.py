@@ -99,6 +99,11 @@ def bank(*pairs: tuple[str, str], kind: str = "text") -> AnswerBank:
                        for i, (label, answer) in enumerate(pairs, start=1)])
 
 
+@pytest.fixture(autouse=True)
+def short_page_wait(monkeypatch):
+    monkeypatch.setattr(easy_apply, "PAGE_MS", 2_000)
+
+
 @pytest.fixture
 def resume(tmp_path) -> Path:
     path = tmp_path / "Resume_Person.pdf"
@@ -254,6 +259,26 @@ async def test_easy_apply_button_opens_the_dialog_and_applies(page, resume):
     }""")
     result = await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
     assert result.outcome == "applied"
+
+
+async def test_waits_for_the_apply_button_of_a_job_page_still_rendering(page, resume):
+    await load(page, "job_easy_apply.html", "step_review.html")
+    await page.evaluate("""() => {
+      const b = document.querySelector('button'); b.remove();
+      setTimeout(() => {
+        document.body.appendChild(b);
+        b.addEventListener('click', () => document.body.insertAdjacentHTML('beforeend', window.__steps[1]));
+      }, 1500);
+    }""")
+    result = await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
+    assert result.outcome == "applied"
+
+
+async def test_page_with_no_apply_button_at_all_gives_up_after_the_wait(page, resume, monkeypatch):
+    monkeypatch.setattr(easy_apply, "PAGE_MS", 300)
+    await page.set_content("<main><h1>Job</h1></main>")
+    result = await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
+    assert result.outcome == "failed" and result.reason == "Apply button not found"
 
 
 NEXT_BUTTON = "<button type='button'><span>Next</span></button>"

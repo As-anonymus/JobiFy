@@ -41,6 +41,7 @@ MAX_STEPS = 12
 DIALOG_MS = 10_000
 ADVANCE_MS = 8_000
 LOAD_MS = 15_000
+PAGE_MS = 20_000  # the job page renders its Apply button after domcontentloaded
 CONFIRM_MS = 15_000
 UPLOAD_MS = 10_000
 CLICK_MS = 5_000
@@ -196,6 +197,10 @@ def unwrap_link(href: str) -> str:
 async def apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company: str) -> ApplyResult:
     """From an opened job page: Easy Apply through the dialog, or hand back the external Apply link."""
     await raise_if_challenge(page)
+    try:
+        await page.locator(f"{EASY_APPLY}, {EXTERNAL_APPLY}").first.wait_for(state="attached", timeout=PAGE_MS)
+    except PlaywrightError:
+        pass  # decided below: a challenge, or no Apply button at all
     button = page.locator(EASY_APPLY).first
     if not await button.count():
         await raise_if_challenge(page, check_text=True)
