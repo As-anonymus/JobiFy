@@ -35,9 +35,9 @@ class ActorSpec:
         return self.max_items * self.usd_per_item
 
 
-# Per-item prices are the published "from" prices; the live check confirms them.
+# Values come from the plan's Global Constraints; Task 6 (live check) confirms them.
 ACTORS: dict[str, ActorSpec] = {
-    "linkedin": ActorSpec("johnvc~linkedin-jobs-api", 0.005, 0.50, 50, timedelta(hours=6)),
+    "linkedin": ActorSpec("johnvc~linkedin-jobs-api", 0.00001, 0.50, 50, timedelta(hours=6)),
     "careers": ActorSpec("pk07007~ats-jobs-api", 0.001, 2.00, 40, timedelta(hours=24)),
     "linkedin_posts": ActorSpec("harvestapi~linkedin-post-search", 0.0015, 2.00, 20, timedelta(hours=24)),
 }
@@ -84,7 +84,10 @@ class ApifyClient:
             json=input, headers=self._headers(), timeout=RUN_TIMEOUT_SECONDS,
         )
         self._raise_for(response)
-        data = response.json()
+        try:
+            data = response.json()
+        except ValueError:
+            raise ApifyError("Unexpected Apify response") from None
         if not isinstance(data, list):
             raise ApifyError("Unexpected Apify response")
         return data
@@ -101,7 +104,7 @@ class ApifyClient:
 
 
 def _month(now: datetime) -> str:
-    return now.astimezone(timezone.utc).strftime("%Y-%m")
+    return (now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)).strftime("%Y-%m")
 
 
 def check_budget(session: Session, source: str, spec: ActorSpec, apify_usage_usd: float,
@@ -138,5 +141,5 @@ async def usage_or_skip(client: ApifyClient) -> float:
         return await client.monthly_usage_usd()
     except ApifyAuthError:
         raise
-    except (ApifyError, httpx.TimeoutException):
+    except (ApifyError, httpx.HTTPError):
         raise BudgetSkip("Couldn't read Apify usage") from None

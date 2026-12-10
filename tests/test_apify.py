@@ -114,3 +114,34 @@ def test_source_portals_seeded(session):
     for p in SOURCE_PORTALS:
         assert session.get(PortalState, p) is not None
     assert set(ACTORS) == set(SOURCE_PORTALS)
+
+
+def test_actor_specs_match_constraints():
+    from datetime import timedelta
+    got = {k: (v.usd_per_item, v.sub_budget_usd, v.max_items, v.interval) for k, v in ACTORS.items()}
+    assert got == {
+        "linkedin": (0.00001, 0.50, 50, timedelta(hours=6)),
+        "careers": (0.001, 2.00, 40, timedelta(hours=24)),
+        "linkedin_posts": (0.0015, 2.00, 20, timedelta(hours=24)),
+    }
+
+
+async def test_usage_or_skip_fails_closed_on_connect_error():
+    def boom(request):
+        raise httpx.ConnectError("down", request=request)
+
+    with pytest.raises(BudgetSkip, match="Couldn't read Apify usage"):
+        await usage_or_skip(client_for(boom))
+
+
+@pytest.mark.parametrize("response", [
+    httpx.Response(200, text="<html>not json"), httpx.Response(200, json={"a": 1}),
+])
+async def test_run_actor_rejects_non_list_json(response):
+    with pytest.raises(ApifyError):
+        await client_for(lambda r: response).run_actor("a~b", {})
+
+
+def test_month_treats_naive_as_utc(session):
+    record_usage(session, "careers", 1, ACTORS["careers"], datetime(2026, 12, 31, 23, 0))
+    assert session.get(ApifyUsage, ("2026-12", "careers")) is not None
