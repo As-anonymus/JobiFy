@@ -298,6 +298,14 @@ async def test_yes_no_radio_options_read_their_visible_text_not_the_question(pag
     assert [o["label"] for o in group["options"]] == ["Yes", "No"]
 
 
+async def test_offscreen_radio_is_still_selected(page, resume):
+    await page.set_content(YES_NO.replace('type="radio"', 'type="radio" style="position:fixed;top:-900px;left:-900px"'))
+    fields = await page.locator("dialog").first.evaluate(easy_apply.READ_JS)
+    group = next(f for f in fields if f["kind"] == "radio")
+    assert await easy_apply._apply_value(page, page.locator("dialog").first, group, group["label"], "No") is None
+    assert await page.evaluate("document.getElementById('n1').checked") is True
+
+
 NEXT_BUTTON = "<button type='button'><span>Next</span></button>"
 
 

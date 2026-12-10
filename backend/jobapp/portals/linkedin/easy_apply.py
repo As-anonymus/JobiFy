@@ -389,7 +389,7 @@ async def _fill(page: Page, dlg, fields: list[dict], bank: AnswerBank, resume_pa
             if hit is not None and str(hit.value).strip().lower() in YES:
                 plan.used.append(hit.entry_id)
                 if not f["checked"]:
-                    await dlg.locator(f'[data-ea="{f["idx"]}"]').check(timeout=CLICK_MS)
+                    await _tick(dlg.locator(f'[data-ea="{f["idx"]}"]'))
             elif required:  # a pre-ticked box is no answer either
                 plan.questions.append(q)
             continue
@@ -425,6 +425,19 @@ async def _fill(page: Page, dlg, fields: list[dict], bank: AnswerBank, resume_pa
 NOT_AMONG_OPTIONS = "not among options"
 
 
+async def _tick(box) -> None:
+    """Check a radio/checkbox. LinkedIn hides the real input off-screen (Playwright: "outside of the viewport"),
+    so fall back to a DOM click, which fires the same change event, and verify it took."""
+    try:
+        await box.check(force=True, timeout=CLICK_MS)
+        return
+    except PlaywrightError:
+        pass
+    await box.evaluate("e => { if (!e.checked) e.click(); }")
+    if not await box.is_checked():
+        raise PlaywrightError("Could not select the option")
+
+
 async def _apply_value(page: Page, dlg, f: dict, label: str, value: str) -> str | None:
     target = dlg.locator(f'[data-ea="{f["idx"]}"]') if f["kind"] != "radio" else None
     if f["kind"] == "select":
@@ -439,7 +452,7 @@ async def _apply_value(page: Page, dlg, f: dict, label: str, value: str) -> str 
         for o in f["options"]:
             if o["label"] == value:
                 radio = dlg.locator(f'[data-ea="{o["idx"]}"]')
-                await radio.check(force=True, timeout=CLICK_MS)
+                await _tick(radio)
                 return None
         return NOT_AMONG_OPTIONS
     elif f["kind"] == "typeahead":
@@ -470,7 +483,7 @@ async def _resume(page: Page, dlg, group: dict, resume_path: Path) -> str | None
     for o in group["options"]:
         if o["label"].casefold() == name:
             if not o["checked"]:
-                await dlg.locator(f'[data-ea="{o["idx"]}"]').check(force=True, timeout=CLICK_MS)
+                await _tick(dlg.locator(f'[data-ea="{o["idx"]}"]'))
             return None
     file_input = dlg.locator('input[type="file"]')
     if await file_input.count():
