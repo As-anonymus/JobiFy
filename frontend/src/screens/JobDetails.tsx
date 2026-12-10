@@ -128,19 +128,21 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   const [answering, setAnswering] = useState(false);
   const [draft, setDraft] = useState<Answers>({}); // kept while the answer sheet is closed and reopened
   const [menu, setMenu] = useState(false);
-  const applying = useRef(false); // set at once, so a double tap on Confirm apply or Retry sends one request
+  // The apply lock for Confirm apply and Retry, set at once so a double tap sends one request: "sending"
+  // while in flight, then the moment it succeeded, held until a refetch after that lands. An error frees it.
+  const applying = useRef<null | "sending" | number>(null);
 
-  const { data, isError, error } = useQuery({
+  const { data, isError, error, dataUpdatedAt, errorUpdatedAt } = useQuery({
     queryKey: ["application", appId],
     queryFn: () => apiGet<Detail>(`/api/applications/${appId}`),
     refetchInterval: (q) => (["queued", "applying"].includes(q.state.data?.status ?? "") ? 5_000 : false),
   });
-  // A sent apply stays sent until the job's status moves on (queued, then applied or failed again), so a
-  // second tap before the refetch lands cannot send it twice; an error frees it at once.
-  const status = data?.status;
+  // Free the lock once the page shows data fetched after the apply succeeded, whatever the status says
+  // (a fast failure can go failed → failed without queued ever being seen). A failed refetch frees it too.
   useEffect(() => {
-    applying.current = false;
-  }, [status]);
+    const sentAt = applying.current;
+    if (typeof sentAt === "number" && Math.max(dataUpdatedAt, errorUpdatedAt) >= sentAt) applying.current = null;
+  }, [dataUpdatedAt, errorUpdatedAt]);
   const resume = useQuery({ queryKey: ["resume"], queryFn: () => apiGet<ResumeInfo>("/api/resume"), retry: false });
 
   /** After an action: this job, and the lists and counts it appears in. */
@@ -159,11 +161,12 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   const apply = useMutation({
     mutationFn: () => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/apply`),
     onSuccess: (card) => {
+      applying.current = Date.now(); // before queued() refetches, so that refetch frees it
       setConfirm(false);
       return queued(card);
     },
     onError: (e) => {
-      applying.current = false;
+      applying.current = null;
       fail(e);
     },
   });
@@ -177,8 +180,8 @@ export default function JobDetails({ back, backLabel = "Back" }: {
     onError: fail,
   });
   const applyOnce = () => {
-    if (applying.current) return;
-    applying.current = true;
+    if (applying.current !== null) return;
+    applying.current = "sending";
     apply.mutate();
   };
   const unskip = async () => {

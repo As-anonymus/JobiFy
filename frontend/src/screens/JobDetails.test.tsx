@@ -1,6 +1,8 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { useNavigate } from "react-router-dom";
+import { describe, expect, test, vi } from "vitest";
+import { AppRoutes } from "../App";
 import type { ApplicationDetail } from "../api/types";
 import { CARD_92, DETAIL_FAILED, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
@@ -37,6 +39,20 @@ async function openDetails(detail: ApplicationDetail, extra: Record<string, unkn
   renderAt(`/job/${detail.id}`);
   await screen.findByRole("heading", { name: detail.job.title });
   return calls;
+}
+
+const posts = (calls: unknown[][], path: string) => calls.filter(([m, p]) => m === "POST" && p === path);
+
+/** Holds `POST path` in flight until the returned release() is called; other requests go through. */
+function holdPost(path: string) {
+  const real = globalThis.fetch;
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === path && (init?.method ?? "GET").toUpperCase() === "POST") await held;
+    return real(input, init);
+  });
+  return () => release();
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -161,6 +177,41 @@ describe("JobDetails", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  test("Confirm apply: a double tap while the request is in flight sends one POST", async () => {
+    const calls = await openDetails(MATCHED, { "POST /api/applications/5/apply": { ...MATCHED, status: "queued" } });
+    const release = holdPost("/api/applications/5/apply");
+    await userEvent.click(button("Apply"));
+    const sheet = await screen.findByRole("dialog", { name: "Apply with Resume_Person.pdf?" });
+    const confirm = within(sheet).getByRole("button", { name: "Confirm apply" });
+    await userEvent.dblClick(confirm);
+    await userEvent.click(confirm);
+    release();
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+    expect(posts(calls, "/api/applications/5/apply")).toHaveLength(1);
+  });
+
+  test("navigating to another job does not carry the answers across", async () => {
+    function GoTo6() {
+      const navigate = useNavigate();
+      return <button type="button" onClick={() => navigate("/job/6")}>Go to 6</button>;
+    }
+    const other = { ...NEEDS, id: 6, job: { ...NEEDS.job, title: "Other Role" } };
+    mockFetch({ ...base, "/api/applications/5": NEEDS, "/api/applications/6": other });
+    renderAt("/job/5", <><AppRoutes /><GoTo6 /></>);
+    await screen.findByRole("heading", { name: NEEDS.job.title });
+    await userEvent.click(button("Answer questions"));
+    let sheet = await screen.findByRole("dialog", { name: "Answer questions" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "30 days" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Next" }));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(button("Go to 6"));
+    await screen.findByRole("heading", { name: "Other Role" });
+    await userEvent.click(button("Answer questions"));
+    sheet = await screen.findByRole("dialog", { name: "Answer questions" });
+    expect(within(sheet).getByText("1 of 2")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "30 days" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   test("apply confirm without a resume file still names the resume", async () => {
     await openDetails(MATCHED, { "/api/resume": 404 });
     await userEvent.click(button("Apply"));
@@ -266,9 +317,41 @@ describe("JobDetails from the Tracker", () => {
     const failed = { ...DETAIL_FAILED, job: { ...DETAIL_FAILED.job, external_kind: "workday", external_url: "https://db.wd3.myworkdayjobs.com/job/1" } };
     const calls = mockFetch({ ...base, "/api/applications/9": failed, "POST /api/applications/9/apply": { ...failed, status: "queued" } });
     renderAt("/tracker/9");
-    await userEvent.dblClick(await screen.findByRole("button", { name: "Retry" }));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    // Held in flight, as a real double tap is: once a refetch lands after success, Retry is free again.
+    const release = holdPost("/api/applications/9/apply");
+    await userEvent.dblClick(retry);
+    release();
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
     expect(calls.filter(([m, p]) => m === "POST" && p === "/api/applications/9/apply")).toHaveLength(1);
+  });
+
+  test("Retry: a double tap while the request is in flight sends one POST", async () => {
+    const calls = mockFetch({ ...base, "/api/applications/9": DETAIL_FAILED, "POST /api/applications/9/apply": { ...DETAIL_FAILED, status: "queued" } });
+    renderAt("/tracker/9");
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    const release = holdPost("/api/applications/9/apply");
+    await userEvent.dblClick(retry);
+    await userEvent.click(retry);
+    release();
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+    expect(posts(calls, "/api/applications/9/apply")).toHaveLength(1);
+  });
+
+  test("after a successful Retry, a refetch that still says failed frees Retry again", async () => {
+    // The worker failed fast: the refetch after the apply never sees queued.
+    const calls = mockFetch({ ...base, "/api/applications/9": DETAIL_FAILED, "POST /api/applications/9/apply": { ...DETAIL_FAILED, status: "queued" } });
+    renderAt("/tracker/9");
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    await userEvent.click(retry);
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+    const gets = () => calls.filter(([m, p]) => m === "GET" && p === "/api/applications/9").length;
+    await waitFor(() => expect(gets()).toBe(2)); // the refetch after the apply
+    // Tap until the lock frees (a tap while it is held sends nothing), never more than once after.
+    await waitFor(async () => {
+      if (posts(calls, "/api/applications/9/apply").length < 2) await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(posts(calls, "/api/applications/9/apply")).toHaveLength(2);
+    });
   });
 
   test("a failed form invite or company-site job offers no Retry", async () => {

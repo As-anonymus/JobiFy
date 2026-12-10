@@ -28,6 +28,12 @@ function OldProfileRedirect() {
   return <Navigate replace to={`/profile/search/${id}`} />;
 }
 
+/** Job details, remounted per job so one job's answer draft and apply lock never carry to the next. */
+function JobDetailsRoute(props: { back: string; backLabel?: string }) {
+  const { appId } = useParams();
+  return <JobDetails key={appId} {...props} />;
+}
+
 export function AppRoutes() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me"), retry: false });
   if (me.isError) {
@@ -49,8 +55,8 @@ export function AppRoutes() {
         <Route path="/" element={<Home />} />
         <Route path="/review" element={<Review />} />
         <Route path="/tracker" element={<Tracker />} />
-        <Route path="/tracker/:appId" element={<JobDetails back="/tracker" backLabel="Back to Tracker" />} />
-        <Route path="/job/:appId" element={<JobDetails back="/review" />} />
+        <Route path="/tracker/:appId" element={<JobDetailsRoute back="/tracker" backLabel="Back to Tracker" />} />
+        <Route path="/job/:appId" element={<JobDetailsRoute back="/review" />} />
         <Route path="/profile" element={<ProfileHub />} />
         <Route path="/profile/search/new" element={<ProfileEdit />} />
         <Route path="/profile/search/:id" element={<ProfileEdit />} />
