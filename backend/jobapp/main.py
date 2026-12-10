@@ -14,6 +14,7 @@ from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
 from jobapp.portals.apify_sources import CareersSource, LinkedInJobsSource, LinkedInPostsSource
+from jobapp.portals.linkedin.adapter import LinkedInAdapter
 from jobapp.portals.workday.adapter import WorkdayAdapter
 from jobapp.config import Settings, get_secret, get_settings
 from jobapp.locks import PortalLocks
@@ -42,9 +43,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     # The apply queue's adapters. LinkedIn is also a discovery source (below, on the Apify schedule), so its
     # apply adapter lives only here and never joins the browser scan loop.
     apply_adapters = dict(adapters)
-    # TODO(Task 2): register the LinkedIn Easy Apply adapter here, e.g. a lazy import of
-    # jobapp.portals.linkedin.adapter. Until it exists a queued LinkedIn job simply waits: the queue
-    # skips a portal that has no apply adapter.
+    apply_adapters["linkedin"] = LinkedInAdapter(browser, settings)
     sources = {s.name: s for s in (LinkedInJobsSource(apify_client, lambda: Session(engine)),
                                    CareersSource(apify_client, lambda: Session(engine)),
                                    LinkedInPostsSource(apify_client, lambda: Session(engine)))}

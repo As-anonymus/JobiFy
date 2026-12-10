@@ -1081,3 +1081,22 @@ async def test_scan_now_for_source_uses_naukri_hours(engine, monkeypatch):
         assert sched.scan_now("linkedin") == "inactive"
     finally:
         sched.shutdown()
+
+
+async def test_needs_login_on_an_apify_source_does_not_stop_discovery(session, profile_row):
+    """LinkedIn's apply login (a challenge) pauses Easy Apply only; Apify discovery does not use the account."""
+    session.get(PortalState, "linkedin").health = "needs_login"
+    session.commit()
+    adapter = _InlineAdapter([posting("L1", portal="linkedin", url="https://www.linkedin.com/jobs/view/1",
+                                      external_url="https://boards.greenhouse.io/x/jobs/1")])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert stats.get("skipped") is None and adapter.calls == 1
+    assert session.get(PortalState, "linkedin").health == "needs_login"  # the apply stop is not cleared
+
+
+async def test_apify_source_still_skips_when_paused(session, profile_row):
+    session.get(AppSettings, 1).paused = True
+    session.commit()
+    adapter = _InlineAdapter([posting("L1", portal="linkedin")])
+    assert await run_scan(session, adapter, NOW, no_sleep, no_sleep) == {"skipped": "paused"}
+    assert adapter.calls == 0

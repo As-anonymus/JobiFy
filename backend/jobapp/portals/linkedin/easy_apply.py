@@ -1,0 +1,405 @@
+"""LinkedIn Easy Apply as pure page logic: the apply dialog stepper, driven through a Playwright page.
+
+Nothing here knows how the page was opened, so browser tests drive it over `set_content` fixtures.
+LinkedIn's class names are obfuscated and change, so everything is found by role, aria-label, label
+text and input type. A required question the answer bank cannot answer is returned as `needs_answer`
+and the dialog is discarded; "Submit application" is clicked only on the review page, and the job
+counts as applied only once LinkedIn shows its "sent" confirmation."""
+from __future__ import annotations
+
+import asyncio
+import re
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import Page
+
+from jobapp.answers import AnswerBank, Question
+from jobapp.portals.base import ApplyResult, PortalNeedsLogin
+
+NEEDS_LOGIN_MESSAGE = "LinkedIn needs you to sign in or verify — open the app's LinkedIn window"
+CHALLENGE_TEXT = re.compile(
+    r"security verification|quick security check|unusual activity|verify (that )?you.?re (a )?human|"
+    r"let.?s do a quick security check", re.I)
+SENT_TEXT = re.compile(r"your application was sent|application (was )?submitted|application sent", re.I)
+EASY_APPLY = 'button[aria-label^="Easy Apply"], a[aria-label^="Easy Apply"]'
+EXTERNAL_APPLY = ('a[aria-label^="Apply"]:not([aria-label^="Easy Apply"]), '
+                  'button[aria-label^="Apply"]:not([aria-label^="Easy Apply"])')
+SIGNED_OUT = 'input[name="session_key"], form[action*="login-submit"]'
+DIALOG = "dialog[open]"
+FILE_NAME = re.compile(r"\.(pdf|docx?)$", re.I)
+YES = {"yes", "y", "true", "ok", "agree", "i agree"}
+MAX_STEPS = 12
+DIALOG_MS = 10_000
+ADVANCE_MS = 8_000
+CONFIRM_MS = 15_000
+UPLOAD_MS = 10_000
+CLICK_MS = 5_000
+
+READ_JS = """
+(dlg) => {
+  const clean = s => (s || '').replace(/\\s+/g, ' ').trim();
+  const doc = dlg.ownerDocument;
+  const visible = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const textOf = id => { const e = id && doc.getElementById(id); return e ? clean(e.textContent) : ''; };
+  const forLabel = e => {
+    if (!e.id) return '';
+    const l = dlg.querySelector('label[for="' + CSS.escape(e.id) + '"]');
+    return l ? clean(l.textContent) : '';
+  };
+  const wrapLabel = e => { const l = e.closest('label'); return l ? clean(l.textContent) : ''; };
+  const named = e => clean(e.getAttribute('aria-label')) ||
+    clean((e.getAttribute('aria-labelledby') || '').split(' ').map(textOf).join(' '));
+  const fieldLabel = e => forLabel(e) || named(e) || wrapLabel(e);
+  const optionLabel = e => forLabel(e) || clean(e.getAttribute('aria-label')) || wrapLabel(e);
+  const groupLabel = (e, fs) => {
+    if (fs) {
+      const lg = fs.querySelector('legend');
+      if (lg && clean(lg.textContent)) return clean(lg.textContent);
+      const n = named(fs); if (n) return n;
+      const prev = fs.previousElementSibling;
+      if (prev && clean(prev.textContent)) return clean(prev.textContent);
+    }
+    return named(e);
+  };
+  let n = 0;
+  const tag = e => { e.setAttribute('data-ea', String(n)); return n++; };
+  const out = [], groups = new Map();
+  for (const e of dlg.querySelectorAll('input, select, textarea')) {
+    const t = (e.getAttribute('type') || '').toLowerCase();
+    const tagName = e.tagName.toLowerCase();
+    if (tagName === 'input' && ['hidden', 'file', 'submit', 'button', 'image', 'reset', 'password'].includes(t)) continue;
+    const box = t === 'radio' || t === 'checkbox';
+    if (!box && !visible(e)) continue;
+    if (t === 'radio') {
+      const fs = e.closest('fieldset');
+      const key = e.name || (fs ? 'fs' : 'g');
+      let g = groups.get(key);
+      if (!g) {
+        g = {kind: 'radio', label: groupLabel(e, fs), required: !!(fs && fs.getAttribute('aria-required') === 'true'),
+             value: '', options: []};
+        groups.set(key, g); out.push(g);
+      }
+      if (e.required) g.required = true;
+      const oi = tag(e);
+      g.options.push({idx: oi, label: optionLabel(e), checked: e.checked});
+      if (e.checked) g.value = optionLabel(e);
+      continue;
+    }
+    const f = {idx: tag(e), label: fieldLabel(e), required: e.required || e.getAttribute('aria-required') === 'true',
+               value: '', options: []};
+    if (t === 'checkbox') { f.kind = 'checkbox'; f.checked = e.checked; f.value = e.checked ? 'yes' : ''; }
+    else if (tagName === 'select') {
+      f.kind = 'select';
+      for (const o of e.options) {
+        const txt = clean(o.textContent);
+        if (o.value === '' || /^select an option$/i.test(txt)) continue;
+        f.options.push({label: txt || o.value, value: o.value});
+      }
+      const cur = e.selectedOptions[0];
+      f.value = cur && cur.value !== '' && !/^select an option$/i.test(clean(cur.textContent)) ? clean(cur.textContent) : '';
+    } else if (tagName === 'textarea') { f.kind = 'textarea'; f.value = e.value; }
+    else {
+      const combo = e.getAttribute('role') === 'combobox' || e.getAttribute('aria-autocomplete') === 'list' ||
+                    e.getAttribute('aria-haspopup') === 'listbox';
+      f.kind = combo ? 'typeahead' : (t === 'number' || e.getAttribute('inputmode') === 'numeric' ||
+                                      e.getAttribute('inputmode') === 'decimal') ? 'numeric' : 'text';
+      f.value = e.value;
+    }
+    out.push(f);
+  }
+  return out;
+}
+"""
+
+# The text of the step: "2/4 pages" (progress) plus the first heading-ish line; changes when a step advances.
+SIGNATURE_JS = """
+(dlg) => {
+  const t = (dlg.innerText || '').replace(/\\s+/g, ' ');
+  const m = t.match(/(\\d+)\\s*\\/\\s*(\\d+)\\s*pages?/i) || t.match(/(\\d+)\\s*percent complete/i);
+  return (m ? m[0] : '') + '|' + t.slice(0, 300);
+}
+"""
+
+ERROR_JS = """
+(dlg) => {
+  const bad = [...dlg.querySelectorAll('[aria-invalid="true"], [role="alert"]')].map(e => e.getAttribute('aria-label') || e.textContent);
+  const t = (dlg.innerText || '').replace(/\\s+/g, ' ');
+  const m = t.match(/(invalid input|please enter[^.]*|enter a (valid|decimal)[^.]*|make a selection[^.]*|required)/i);
+  return (bad.join(' ').trim() || (m ? m[0] : '')).slice(0, 200);
+}
+"""
+
+
+@dataclass
+class _Plan:
+    questions: list[Question] = field(default_factory=list)
+    used: list[int] = field(default_factory=list)
+
+
+def is_challenge_url(url: str) -> bool:
+    path = urlparse(url).path.lower()
+    return "/checkpoint/" in path or "/authwall" in path or path.startswith(("/login", "/uas/"))
+
+
+async def raise_if_challenge(page: Page, check_text: bool = False) -> None:
+    """A checkpoint, authwall, login page or CAPTCHA means the owner has to act: never fill or solve it."""
+    if is_challenge_url(page.url):
+        raise PortalNeedsLogin(NEEDS_LOGIN_MESSAGE)
+    if check_text:
+        if await page.locator(SIGNED_OUT).count():
+            raise PortalNeedsLogin(NEEDS_LOGIN_MESSAGE)
+        try:
+            body = await page.locator("body").inner_text(timeout=CLICK_MS)
+        except PlaywrightError:
+            return
+        if CHALLENGE_TEXT.search(body) or await page.locator('iframe[src*="captcha" i]').count():
+            raise PortalNeedsLogin(NEEDS_LOGIN_MESSAGE)
+
+
+def unwrap_link(href: str) -> str:
+    """LinkedIn wraps outbound links as /safety/go/?url=<encoded target>; the target is what we want."""
+    parsed = urlparse(href)
+    if parsed.path.startswith("/safety/go"):
+        target = parse_qs(parsed.query).get("url")
+        if target:
+            return unquote(target[0])
+    return href
+
+
+async def apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company: str) -> ApplyResult:
+    """From an opened job page: Easy Apply through the dialog, or hand back the external Apply link."""
+    await raise_if_challenge(page)
+    button = page.locator(EASY_APPLY).first
+    if not await button.count():
+        await raise_if_challenge(page, check_text=True)
+        link = page.locator(EXTERNAL_APPLY).first
+        href = await link.get_attribute("href") if await link.count() else None
+        if href:
+            return ApplyResult("failed", reason="Not Easy Apply", external_url=unwrap_link(href))
+        return ApplyResult("failed", reason="Apply button not found")
+    await button.click(timeout=CLICK_MS)
+    try:
+        await page.locator(DIALOG).first.wait_for(state="visible", timeout=DIALOG_MS)
+    except PlaywrightError:
+        await raise_if_challenge(page, check_text=True)
+        return ApplyResult("failed", reason="Easy Apply dialog did not open")
+    return await run_dialog(page, bank, resume_path, company)
+
+
+async def run_dialog(page: Page, bank: AnswerBank, resume_path: Path, company: str,
+                     confirm_ms: int = CONFIRM_MS) -> ApplyResult:
+    used: list[int] = []  # answer-bank entries used on any step
+    for _ in range(MAX_STEPS):
+        await raise_if_challenge(page)
+        dlg = page.locator(DIALOG).first
+        if await dlg.get_by_role("button", name="Submit application", exact=True).count():
+            return await _review_and_submit(page, dlg, confirm_ms, used)
+        fields = await dlg.evaluate(READ_JS)
+        plan = _Plan(used=used)
+        failure = await _fill(page, dlg, fields, bank, resume_path, plan)
+        if failure:
+            return await _stop(page, dlg, ApplyResult("failed", reason=failure, used_entry_ids=tuple(plan.used)))
+        if plan.questions:
+            return await _stop(page, dlg, ApplyResult("needs_answer", questions=tuple(plan.questions),
+                                                      used_entry_ids=tuple(plan.used)))
+        advance = dlg.get_by_role("button", name=re.compile(r"^(Next|Review|Continue)$"))
+        if not await advance.count():
+            return await _stop(page, dlg, ApplyResult("failed", reason="No Next button in the Easy Apply dialog",
+                                                      used_entry_ids=tuple(plan.used)))
+        before = await dlg.evaluate(SIGNATURE_JS)
+        await advance.first.click(timeout=CLICK_MS)
+        if not await _changed(page, before):
+            problem = await _error_text(page)
+            return await _stop(page, dlg, ApplyResult(
+                "failed", reason="Easy Apply step did not advance" + (f": {problem}" if problem else ""),
+                used_entry_ids=tuple(plan.used)))
+    return await _stop(page, page.locator(DIALOG).first, ApplyResult("failed", reason="Easy Apply has too many steps"))
+
+
+async def _changed(page: Page, before: str) -> bool:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + ADVANCE_MS / 1000
+    while loop.time() < deadline:
+        dlg = page.locator(DIALOG).first
+        try:
+            if not await dlg.count() or await dlg.evaluate(SIGNATURE_JS) != before:
+                return True
+        except PlaywrightError:
+            return True  # the dialog was replaced under us: it moved
+        await asyncio.sleep(0.15)
+    return False
+
+
+async def _error_text(page: Page) -> str:
+    try:
+        return str(await page.locator(DIALOG).first.evaluate(ERROR_JS))
+    except PlaywrightError:
+        return ""
+
+
+async def _stop(page: Page, dlg, result: ApplyResult) -> ApplyResult:
+    """End without submitting: keep the dialog HTML for local debugging, then discard the draft."""
+    html = None
+    try:
+        html = await dlg.evaluate("e => e.outerHTML")
+    except PlaywrightError:
+        pass
+    await discard(page)
+    return replace(result, page_html=html)
+
+
+async def discard(page: Page) -> None:
+    """Close the dialog and choose Discard (never Save) when LinkedIn asks about the draft."""
+    try:
+        dismiss = page.locator(DIALOG).first.get_by_role("button", name="Dismiss")
+        if await dismiss.count():
+            await dismiss.first.click(timeout=CLICK_MS)
+            discard_button = page.get_by_role("button", name="Discard", exact=True)
+            try:
+                await discard_button.first.wait_for(state="visible", timeout=1500)
+                await discard_button.first.click(timeout=CLICK_MS)
+            except PlaywrightError:
+                pass
+    except PlaywrightError:
+        pass
+
+
+async def _review_and_submit(page: Page, dlg, confirm_ms: int, used: list[int]) -> ApplyResult:
+    follow = dlg.locator('input[type="checkbox"][aria-label^="Follow"]')
+    for i in range(await follow.count()):
+        box = follow.nth(i)
+        if await box.is_checked():
+            await box.uncheck(timeout=CLICK_MS)
+    await dlg.get_by_role("button", name="Submit application", exact=True).click(timeout=CLICK_MS)
+    sent = page.get_by_text(SENT_TEXT).first
+    try:
+        await sent.wait_for(state="visible", timeout=confirm_ms)
+    except PlaywrightError:
+        await raise_if_challenge(page, check_text=True)
+        return ApplyResult("failed", reason="No confirmation after submit", used_entry_ids=tuple(used))
+    await _close_confirmation(page)
+    return ApplyResult("applied", used_entry_ids=tuple(used))
+
+
+async def _close_confirmation(page: Page) -> None:
+    for name in ("Done", "Dismiss"):
+        button = page.get_by_role("button", name=name, exact=True)
+        try:
+            if await button.count():
+                await button.first.click(timeout=CLICK_MS)
+                return
+        except PlaywrightError:
+            return
+
+
+def _clean(label: str) -> tuple[str, bool]:
+    text = " ".join((label or "").split())
+    star = text.endswith("*")
+    return text.rstrip("*").strip(), star
+
+
+def _is_resume_group(f: dict) -> bool:
+    return f["kind"] == "radio" and bool(f["options"]) and all(FILE_NAME.search(o["label"]) for o in f["options"])
+
+
+async def _fill(page: Page, dlg, fields: list[dict], bank: AnswerBank, resume_path: Path, plan: _Plan) -> str | None:
+    """Fill what the bank can answer; queue each required unanswered field as a Question.
+    Returns a failure reason, or None."""
+    for f in fields:
+        label, star = _clean(f["label"])
+        required = f["required"] or star
+        if _is_resume_group(f):
+            reason = await _resume(page, dlg, f, resume_path)
+            if reason:
+                return reason
+            continue
+        if f["kind"] == "checkbox":
+            if f["checked"]:
+                continue
+            q = Question(label, "choice", ("Yes", "No"))
+            hit = bank.resolve(q, exact_only=True)  # R17: consent-style boxes only from an exact answer
+            if hit is not None and str(hit.value).strip().lower() in YES:
+                await dlg.locator(f'[data-ea="{f["idx"]}"]').check(timeout=CLICK_MS)
+                plan.used.append(hit.entry_id)
+            elif required:
+                plan.questions.append(q)
+            continue
+        if f["value"] and f["value"].strip():
+            continue  # keep what LinkedIn prefilled
+        if not required and not label:
+            continue
+        if f["kind"] in ("select", "radio"):
+            options = tuple(o["label"] for o in f["options"])
+            q = Question(label, "choice", options)
+        elif f["kind"] == "numeric" or (f["kind"] == "text" and re.match(r"how many|number of", label, re.I)):
+            q = Question(label, "number")
+        else:
+            q = Question(label, "text")
+        hit = bank.resolve(q)
+        if hit is None:
+            if required:
+                plan.questions.append(q)
+            continue
+        value = str(hit.value)
+        plan.used.append(hit.entry_id)
+        reason = await _apply_value(page, dlg, f, label, value)
+        if reason:
+            return reason
+    return None
+
+
+async def _apply_value(page: Page, dlg, f: dict, label: str, value: str) -> str | None:
+    target = dlg.locator(f'[data-ea="{f["idx"]}"]') if f["kind"] != "radio" else None
+    if f["kind"] == "select":
+        await target.select_option(label=value, timeout=CLICK_MS)
+    elif f["kind"] == "radio":
+        for o in f["options"]:
+            if o["label"] == value:
+                radio = dlg.locator(f'[data-ea="{o["idx"]}"]')
+                await radio.check(force=True, timeout=CLICK_MS)
+                return None
+        return f"Option '{value}' not found for '{label}'"
+    elif f["kind"] == "typeahead":
+        await target.click(timeout=CLICK_MS)
+        await target.press_sequentially(value, delay=40)
+        option = page.get_by_role("option").filter(has_text=re.compile(re.escape(value), re.I)).first
+        try:
+            await option.wait_for(state="visible", timeout=ADVANCE_MS)
+        except PlaywrightError:
+            return f"No suggestion for '{label}'"
+        await option.click(timeout=CLICK_MS)
+    else:
+        await target.fill(value, timeout=CLICK_MS)
+    return None
+
+
+async def _resume(page: Page, dlg, group: dict, resume_path: Path) -> str | None:
+    """Select our resume when LinkedIn lists a file of the same name, else upload `resume_path`."""
+    name = resume_path.name.casefold()
+    for o in group["options"]:
+        if o["label"].casefold() == name:
+            if not o["checked"]:
+                await dlg.locator(f'[data-ea="{o["idx"]}"]').check(force=True, timeout=CLICK_MS)
+            return None
+    file_input = dlg.locator('input[type="file"]')
+    if await file_input.count():
+        await file_input.first.set_input_files(str(resume_path))
+    else:
+        upload = dlg.get_by_role("button", name=re.compile(r"upload resume", re.I))
+        if not await upload.count():
+            return "No resume upload control in the Easy Apply dialog"
+        async with page.expect_file_chooser(timeout=UPLOAD_MS) as chooser:
+            await upload.first.click(timeout=CLICK_MS)
+        await (await chooser.value).set_files(str(resume_path))
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + UPLOAD_MS / 1000
+    while loop.time() < deadline:
+        labels = await dlg.locator('input[type="radio"]').evaluate_all(
+            "els => els.filter(e => e.checked).map(e => e.getAttribute('aria-label') || '')")
+        if any(label.casefold() == name for label in labels):
+            return None
+        await asyncio.sleep(0.2)
+    return "Resume upload was not confirmed"

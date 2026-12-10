@@ -44,6 +44,10 @@ export function firstName(email: string | undefined): string | null {
 /** The portals fed by Apify (no login, no apply queue). */
 export const SOURCE_PORTALS = ["linkedin", "careers", "linkedin_posts"];
 export const isSource = (portal: string): boolean => SOURCE_PORTALS.includes(portal);
+/** The portals the apply queue works: the browser portals, plus LinkedIn (a source that is also applied by Easy Apply). */
+export const isApplyPortal = (portal: string): boolean => !isSource(portal) || portal === "linkedin";
+/** What a LinkedIn challenge asks of the owner (the backend stores the same text as the portal's last_error). */
+export const LINKEDIN_LOGIN_MESSAGE = "LinkedIn needs you to sign in or verify \u2014 open the app's LinkedIn window";
 export const SOURCE_LABELS: Record<string, string> = {
   linkedin: "LinkedIn",
   careers: "Company careers",

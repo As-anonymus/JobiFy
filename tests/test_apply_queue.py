@@ -709,3 +709,19 @@ async def test_queued_linkedin_job_without_adapter_waits(session, make_applicati
     await q._run("linkedin")
     assert q.scheduled == [] and _status(session, app) == "queued"
     assert _events(session, app.id, "failed") == []
+
+
+async def test_linkedin_challenge_stops_linkedin_applying_and_the_queue_skips_it(session, make_application, tmp_path, at):
+    app = _li_app(make_application)
+    session.commit()
+    li = FakeApplyAdapter([PortalNeedsLogin()], name="linkedin")
+    q = _li_queue(session, tmp_path, li)
+    await q._run("linkedin")
+    session.expire_all()
+    assert session.get(PortalState, "linkedin").health == "needs_login"
+    assert session.get(Application, app.id).status == "queued"
+    assert ApplyQueue.wait_reason(session, "linkedin") == "Log in to Linkedin on the Mac"
+    session.get(PortalState, "linkedin").next_apply_at = None
+    session.commit()
+    await q._run("linkedin")
+    assert li.applied == [app.job_id]  # the second run never reached the adapter

@@ -39,6 +39,17 @@ describe("Home", () => {
     expect(await screen.findByText("Log in to Naukri on the Mac")).toBeInTheDocument();
   });
 
+  test("LinkedIn shows in the portal cards with its sign-in message and no Scan now button", async () => {
+    const li = { ...NAUKRI_PORTAL, portal: "linkedin", health: "needs_login", applied_today: 3, daily_apply_cap: 10 };
+    const data = { ...HOME_FIXTURE, worker: { paused: false, portals: [NAUKRI_PORTAL, li] }, needs_you: [] };
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": data });
+    renderAt("/");
+    const portals = within(await screen.findByRole("region", { name: "Portals" }));
+    expect(portals.getByText("LinkedIn needs you to sign in or verify \u2014 open the app's LinkedIn window")).toBeInTheDocument();
+    expect(portals.getByText("LinkedIn daily cap · 3 / 10")).toBeInTheDocument();
+    expect(portals.getAllByRole("button", { name: "Scan now" })).toHaveLength(1); // Naukri only: Apify scans are scheduled
+  });
+
   test("shows applied/cap, cap and pending scan", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ next_scan_at: null }) });
     renderAt("/");

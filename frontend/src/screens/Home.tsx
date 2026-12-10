@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, isChallengeFailure } from "../api/apply";
-import { SOURCE_LABELS, isSource, lastScanLabel, nextScanLabel } from "../api/format";
+import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, isApplyPortal, isSource, lastScanLabel, nextScanLabel } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home as HomeData, PipelineStatus, PortalHealth } from "../api/types";
 import { postingUrl } from "../components/JobCard";
@@ -15,8 +15,10 @@ const greeting = () => {
 };
 
 
+const loginText = (portal: string) => (portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : `Log in to ${cap(portal)} on the Mac`);
+
 function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string } {
-  if (p.health === "needs_login") return { cls: "bad", text: `Log in to ${cap(p.portal)} on the Mac` };
+  if (p.health === "needs_login") return { cls: "bad", text: loginText(p.portal) };
   if (p.health === "error") return { cls: "bad", text: p.last_error || "Error" };
   if (paused || p.health === "paused") return { cls: "warn", text: "Paused" };
   return { cls: "ok", text: "Online" };
@@ -38,7 +40,7 @@ const SCAN_REASONS: Record<string, string> = {
   inactive: "Outside active hours",
 };
 const reasonText = (reason: string, portal: string) =>
-  reason === "needs_login" ? `Log in to ${cap(portal)} on the Mac` : (SCAN_REASONS[reason] ?? reason);
+  reason === "needs_login" ? loginText(portal) : (SCAN_REASONS[reason] ?? reason);
 const WATCH_GIVE_UP_MS = 60_000;
 
 // A scan started from this phone: shown as Scanning… until the worker has been seen scanning and then idle.
@@ -54,12 +56,14 @@ function PortalRow({ p, paused, onScan, scanning }: { p: PortalHealth; paused: b
         <div className="main">
           <b>{st.text}</b> <span className="muted sm">· {nextScanLabel([p])}</span>
         </div>
-        <button className="pill" type="button" onClick={onScan} disabled={scanning}>
-          {scanning ? "Scanning…" : "Scan now"}
-        </button>
+        {!isSource(p.portal) && (
+          <button className="pill" type="button" onClick={onScan} disabled={scanning}>
+            {scanning ? "Scanning…" : "Scan now"}
+          </button>
+        )}
       </div>
       <div className="sm muted cap">
-        {cap(p.portal)} daily cap · {p.applied_today} / {p.daily_apply_cap}
+        {SOURCE_LABELS[p.portal] ?? cap(p.portal)} daily cap · {p.applied_today} / {p.daily_apply_cap}
       </div>
       <div className="bar">
         <i style={{ width: `${pct}%` }} />
@@ -199,8 +203,9 @@ export default function Home() {
   const { today, worker, needs_you } = data;
   const pipeline = { ...ZERO_PIPELINE, ...data.pipeline };
   const pipelineTotal = PIPELINE.reduce((n, s) => n + pipeline[s.key], 0);
-  // The Apify sources have no login, applies or daily cap: they show up here only when they need a token.
-  const applyPortals = worker.portals.filter((p) => !isSource(p.portal));
+  // The other Apify sources have no login, applies or daily cap: they show up here only when they need a token.
+  // LinkedIn is both: scanned by Apify, applied by Easy Apply in the app's own LinkedIn window.
+  const applyPortals = worker.portals.filter((p) => isApplyPortal(p.portal));
   const appliedToday = applyPortals.reduce((n, p) => n + p.applied_today, 0);
   const dailyCap = applyPortals.reduce((n, p) => n + p.daily_apply_cap, 0);
   const loggedOut = worker.portals.filter((p) => p.health === "needs_login");
@@ -240,9 +245,9 @@ export default function Home() {
               <NeedCard
                 key={`login-${p.portal}`}
                 chip="Logged out"
-                title={cap(p.portal)}
-                sub="Log in on the Mac"
-                why="Scans and applies wait until you do."
+                title={SOURCE_LABELS[p.portal] ?? cap(p.portal)}
+                sub={p.portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : "Log in on the Mac"}
+                why={p.portal === "linkedin" ? "Easy Apply waits until you do; job discovery keeps running." : "Scans and applies wait until you do."}
                 action={
                   <button type="button" className="btn sec" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
                     I've logged in again

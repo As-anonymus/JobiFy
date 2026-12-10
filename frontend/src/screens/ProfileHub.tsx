@@ -2,7 +2,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
-import { chipLabel, isSource } from "../api/format";
+import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, chipLabel, isApplyPortal } from "../api/format";
 import type { ApifyConnection, Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
 import { useToast } from "../components/ToastHost";
 
@@ -99,13 +99,14 @@ function Resume() {
 
 function portalStatus(p: PortalHealth): string {
   if (p.health === "ok") return p.portal === "naukri" ? "Logged in on the Mac" : "Online";
+  if (p.portal === "linkedin" && p.health === "needs_login") return LINKEDIN_LOGIN_MESSAGE;
   return `Needs attention: ${p.health}${p.last_error ? ` — ${p.last_error}` : ""}`;
 }
 
 function Portals({ home }: { home: Home | undefined }) {
   const qc = useQueryClient();
   const { show } = useToast();
-  const portals = (home?.worker.portals ?? []).filter((p) => !isSource(p.portal));
+  const portals = (home?.worker.portals ?? []).filter((p) => isApplyPortal(p.portal));
   const settings = useQueries({
     queries: portals.map((p) => ({
       queryKey: ["portal-settings", p.portal],
@@ -113,7 +114,7 @@ function Portals({ home }: { home: Home | undefined }) {
     })),
   });
   const loginOk = useMutation({
-    mutationFn: () => apiSend<void>("POST", "/api/portals/naukri/login-ok"),
+    mutationFn: (portal: string) => apiSend<void>("POST", `/api/portals/${portal}/login-ok`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["home"] }),
     onError: (e) => show({ text: e instanceof Error ? e.message : "Request failed" }),
   });
@@ -128,15 +129,15 @@ function Portals({ home }: { home: Home | undefined }) {
           <div key={p.portal}>
             <div className="set">
               <div className="main">
-                <div className="t">{chipLabel(p.portal)}</div>
+                <div className="t">{SOURCE_LABELS[p.portal] ?? chipLabel(p.portal)}</div>
                 <div className="xs muted">{portalStatus(p)}</div>
                 <div className="xs muted">{hours}{p.applied_today} / {p.daily_apply_cap} today</div>
               </div>
               <span className={`chip ${healthy ? "c-ok" : "c-bad"}`} aria-hidden="true">●</span>
             </div>
-            {p.portal === "naukri" && !healthy && (
+            {(p.portal === "naukri" || p.portal === "linkedin") && !healthy && (
               <div className="btns">
-                <button type="button" className="btn pri" disabled={loginOk.isPending} onClick={() => loginOk.mutate()}>
+                <button type="button" className="btn pri" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
                   I've logged in again
                 </button>
               </div>

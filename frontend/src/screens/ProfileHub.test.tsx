@@ -218,3 +218,20 @@ test("Portals & pacing leaves the Apify sources out", async () => {
   expect(await within(portals).findByText("Naukri")).toBeInTheDocument();
   expect(within(portals).queryByText("Linkedin")).toBeNull();
 });
+
+test("LinkedIn shows as an apply portal with its sign-in message and a login-ok button", async () => {
+  const li = { ...NAUKRI_PORTAL, portal: "linkedin", health: "needs_login", applied_today: 2, daily_apply_cap: 10 };
+  const home = { ...HOME_FIXTURE, worker: { paused: false, portals: [NAUKRI_PORTAL, li] } };
+  const calls = mockFetch({
+    ...BASE, "/api/home": home,
+    "/api/settings/portals/naukri": PS_DEFAULT, "/api/settings/portals/linkedin": PS_DEFAULT,
+    "POST /api/portals/linkedin/login-ok": 204,
+  });
+  renderAt("/profile");
+  const portals = within(await screen.findByRole("region", { name: "Portals & pacing" }));
+  expect(await portals.findByText("LinkedIn")).toBeInTheDocument();
+  expect(portals.getByText("LinkedIn needs you to sign in or verify — open the app's LinkedIn window")).toBeInTheDocument();
+  expect(portals.getByText(/2 \/ 10 today/)).toBeInTheDocument();
+  await userEvent.click(portals.getByRole("button", { name: "I've logged in again" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/linkedin/login-ok"]));
+});

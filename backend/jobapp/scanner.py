@@ -33,6 +33,10 @@ STOPPED_PREFIX = "Stopped after"
 
 
 def apply_stopped(state: PortalState) -> bool:
+    """The apply queue stopped this portal (an apply error, or LinkedIn's login challenge): a scan
+    must not overwrite that with its own result."""
+    if state.health == "needs_login" and state.portal in SOURCE_PORTALS:
+        return True
     return state.health == "error" and (state.last_error or "").startswith(STOPPED_PREFIX)
 
 
@@ -97,7 +101,8 @@ async def run_scan(
     app_settings = session.get(AppSettings, 1)
     if app_settings is not None and app_settings.paused:
         return {"skipped": "paused"}
-    if state.health == "needs_login":
+    # A needs_login on an Apify source is LinkedIn's apply login: it pauses applying, not discovery.
+    if state.health == "needs_login" and adapter.name not in SOURCE_PORTALS:
         return {"skipped": "needs_login"}
 
     profiles = session.scalars(
@@ -316,7 +321,7 @@ class ScanScheduler:
             if app_settings is not None and app_settings.paused:
                 return "paused"
             state = session.get(PortalState, portal)
-            if state is not None and state.health == "needs_login":
+            if state is not None and state.health == "needs_login" and portal not in SOURCE_PORTALS:
                 return "needs_login"
             if not is_active(_hours(session, portal), now_utc()):
                 return "inactive"
