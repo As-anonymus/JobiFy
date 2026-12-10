@@ -16,7 +16,7 @@ test("ProfileHub shows the six cards and links to the existing editors", async (
   });
   renderAt("/profile");
   expect(await screen.findByRole("heading", { level: 2, name: "Profile" })).toBeInTheDocument();
-  const titles = ["Search profiles", "Resume", "Answer bank", "Portals & pacing", "Workday companies", "Connections"];
+  const titles = ["Search profiles", "Resume", "Answer bank", "Portals & pacing", "Settings", "Connections"];
   expect(screen.getAllByRole("region").map((r) => r.querySelector("h3")?.textContent)).toEqual(titles);
 
   // Search profiles: each profile opens its editor; "New profile" opens a blank one.
@@ -26,8 +26,10 @@ test("ProfileHub shows the six cards and links to the existing editors", async (
   expect(within(card("Search profiles")).getByRole("link", { name: /New profile/ })).toHaveAttribute("href", "/profile/search/new");
 
   expect(within(card("Answer bank")).getByRole("link")).toHaveAttribute("href", "/profile/answers");
-  expect(within(card("Workday companies")).getByRole("link")).toHaveAttribute("href", "/profile/workday");
-  expect(within(card("Portals & pacing")).getByRole("link", { name: /Pacing/ })).toHaveAttribute("href", "/profile/pacing");
+  expect(within(card("Settings")).getByRole("link", { name: /Workday companies/ })).toHaveAttribute("href", "/profile/workday");
+  expect(within(card("Settings")).getByRole("link", { name: /Pacing/ })).toHaveAttribute("href", "/profile/pacing");
+  expect(within(card("Settings")).getByRole("link", { name: /Connections/ })).toHaveAttribute("href", "#connections");
+  expect(within(card("Settings")).getByRole("group", { name: "Theme" })).toBeInTheDocument();
 
   // Portals: status, active hours and cap.
   const portals = card("Portals & pacing");
@@ -107,7 +109,7 @@ test("answer bank row navigates", async () => {
 test("pacing link navigates", async () => {
   mockFetch({ ...BASE, "/api/settings/portals/naukri": PS_DEFAULT, "/api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false } });
   renderAt("/profile");
-  await userEvent.click(within(await screen.findByRole("region", { name: "Portals & pacing" })).getByRole("link", { name: /Pacing/ }));
+  await userEvent.click(within(await screen.findByRole("region", { name: "Settings" })).getByRole("link", { name: /Pacing/ }));
   expect(await screen.findByRole("heading", { level: 2, name: "Pacing" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Back to Profile/ })).toHaveAttribute("href", "/profile");
 });
@@ -141,7 +143,7 @@ test("tenant shows account tick without secret", async () => {
 test("workday companies row navigates", async () => {
   mockFetch({ ...BASE, "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [] }, "/api/workday/companies": [] });
   renderAt("/profile");
-  await userEvent.click(within(await screen.findByRole("region", { name: "Workday companies" })).getByRole("link"));
+  await userEvent.click(within(await screen.findByRole("region", { name: "Settings" })).getByRole("link", { name: /Workday companies/ }));
   expect(await screen.findByRole("heading", { level: 2, name: "Workday companies" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Back to Profile/ })).toHaveAttribute("href", "/profile");
 });
@@ -234,4 +236,21 @@ test("LinkedIn shows as an apply portal with its sign-in message and a login-ok 
   expect(portals.getByText(/2 \/ 10 today/)).toBeInTheDocument();
   await userEvent.click(portals.getByRole("button", { name: "I've logged in again" }));
   await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/linkedin/login-ok"]));
+});
+
+test("owner name loads, saves through the settings endpoint and refreshes the greeting", async () => {
+  const calls = mockFetch({
+    ...BASE,
+    "/api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false, owner_name: "Asha" },
+    "PUT /api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false, owner_name: "Adi" },
+  });
+  renderAt("/profile");
+  const input = await screen.findByLabelText("Owner name");
+  await waitFor(() => expect(input).toHaveValue("Asha"));
+  expect(screen.getByRole("button", { name: "Save name" })).toBeDisabled();
+  await userEvent.clear(input);
+  await userEvent.type(input, " Adi ");
+  await userEvent.click(screen.getByRole("button", { name: "Save name" }));
+  await waitFor(() => expect(calls).toContainEqual(["PUT", "/api/settings/app", { daily_mail_cap: 15, tailor_enabled: false, owner_name: "Adi" }]));
+  expect(await screen.findByText("Name saved")).toBeInTheDocument();
 });

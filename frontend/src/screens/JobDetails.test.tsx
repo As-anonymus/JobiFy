@@ -69,9 +69,13 @@ describe("JobDetails", () => {
     // Portal, source, work mode, job type and salary (the Review card no longer shows the last two).
     expect(tags("Job tags")).toEqual(["Naukri", "Search", "Hybrid", "Full-time", "₹30-40 LPA"]);
 
-    const match = screen.getByRole("region", { name: "Match" });
+    const match = screen.getByRole("region", { name: "Why this matches" });
     expect(within(match).getByText("92")).toBeInTheDocument();
+    expect(within(match).getByRole("img", { name: "Match 92%" })).toBeInTheDocument();
     expect(tags("Matched keywords")).toEqual(["python", "fastapi"]);
+    // The profile that matched, and a sentence built from the card's own data.
+    expect(within(match).getByText("Profile: Backend")).toBeInTheDocument();
+    expect(within(match).getByText("Scores 92 for your Backend profile because the posting asks for python and fastapi.")).toBeInTheDocument();
 
     expect(tags("Skills")).toEqual(["Python", "FastAPI", "PostgreSQL"]);
 
@@ -317,7 +321,7 @@ describe("JobDetails from the Tracker", () => {
     });
     renderAt("/tracker/9");
     expect(await screen.findByText("Apply button not found")).toBeInTheDocument();
-    expect(screen.getByRole("img")).toHaveAttribute("src", "/api/applications/9/screenshot");
+    expect(screen.getByRole("img", { name: /Screenshot/ })).toHaveAttribute("src", "/api/applications/9/screenshot");
     await userEvent.click(screen.getByText("Retry"));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/apply"]));
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();

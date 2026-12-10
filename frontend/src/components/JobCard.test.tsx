@@ -26,6 +26,14 @@ describe("ReviewCard", () => {
     expect(within(card).getByText("Zeta · Bengaluru · 3h ago")).toBeInTheDocument();
   });
 
+  test("shows the match ring, salary and up to 3 matched skills", () => {
+    renderCard({ ...CARD_92, matched_keywords: ["python", "fastapi", "sql", "aws"] });
+    const card = screen.getByRole("article", { name: CARD_92.job.title });
+    expect(within(card).getByRole("img", { name: "Match 92%" })).toBeInTheDocument();
+    expect(within(card).getByText("₹30-40 LPA")).toBeInTheDocument();
+    expect(within(within(card).getByRole("list", { name: "Matched skills" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["python", "fastapi", "sql"]);
+  });
+
   test("shows up to 3 tags: portal, source and work mode", () => {
     renderCard(CARD_92);
     expect(tags()).toEqual(["Naukri", "Search", "Hybrid"]);

@@ -9,6 +9,7 @@ import { freshHome, queuedMessage } from "../api/queued";
 import { MOVED, NEXT } from "../api/status";
 import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, ChipKind } from "../api/types";
 import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
+import { MatchRing } from "../components/MatchRing";
 import { Chip } from "../components/Chip";
 import { InviteActions } from "../components/InviteActions";
 import { logoColor, postedAgo, postingUrl } from "../components/JobCard";
@@ -42,6 +43,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       {children}
     </section>
   );
+}
+
+/** One sentence from the card's own score, profile and keywords. */
+function whySentence(c: ApplicationCard): string {
+  const k = c.matched_keywords;
+  const list = k.length > 2 ? `${k.slice(0, 2).join(", ")} and ${k.length - 2} more` : k.join(" and ");
+  const via = c.profile_name ? ` for your ${c.profile_name} profile` : "";
+  return k.length ? `Scores ${Math.round(c.score)}${via} because the posting asks for ${list}.` : `Scores ${Math.round(c.score)}${via}; no keywords matched directly.`;
 }
 
 function Tags({ label, items }: { label: string; items: string[] }) {
@@ -297,16 +306,21 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       {backLink}
       <Header card={data} />
 
-      <section className="card jd-sec jd-match" aria-label="Match">
+      <section className="card jd-sec jd-match" aria-label="Why this matches">
+        <h3 className="t-section">Why this matches</h3>
         <div className="jd-score">
-          <b>{data.score}</b>
-          <span className="t-meta">match{data.profile_name ? ` · ${data.profile_name}` : ""}</span>
+          <MatchRing score={data.score} size={56} />
+          <div>
+            <div className="t-meta">Match score</div>
+            <div className="t-meta">{data.profile_name ? `Profile: ${data.profile_name}` : "No profile recorded"}</div>
+          </div>
         </div>
         {data.matched_keywords.length > 0 ? (
           <Tags label="Matched keywords" items={data.matched_keywords} />
         ) : (
           <div className="t-meta">No keyword matches</div>
         )}
+        <p className="jd-why">{whySentence(data)}</p>
       </section>
 
       {inReview && kind === "invite" && (

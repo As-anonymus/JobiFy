@@ -451,7 +451,8 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 .jd-tags .chip { min-height: 28px; padding: 0 10px; border-radius: var(--radius-chip); margin: 0; }
 .jd-sec h3 { margin: 0 0 var(--space-2); color: var(--text); text-transform: none; letter-spacing: 0; }
 .jd-sec .jd-tags:first-child, .jd-sec h3 + .jd-tags { margin-top: 0; }
-.jd-score { display: flex; align-items: baseline; gap: var(--space-1); }
+.jd-score { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.jd-why { margin: var(--space-2) 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
 .jd-score b { font-size: 20px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .jd-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
 .jd-desc.clamp { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
@@ -596,3 +597,39 @@ a.fr:hover { background: var(--surface2); }
   .home { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--space-4); align-content: start; }
   .home > .home-head, .home > .span2 { grid-column: 1 / -1; }
 }
+
+/* Review card: the ring sits at the right of the card body */
+.jc-main > .ring { align-self: flex-start; }
+.jc-salary { color: var(--text); font-weight: 600; }
+.jc-tags .chip.c-acc { margin: 0; }
+
+/* Tracker: head with the List/Board toggle, and the Kanban board at 900px and wider */
+.tr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.tr-head .seg { margin-bottom: 0; min-width: 180px; }
+.kb { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 1fr); gap: var(--space-2); align-items: start; overflow-x: auto; padding-bottom: var(--space-2); }
+.kb-col { background: var(--fill); border-radius: var(--radius-card); padding: var(--space-2); min-height: 160px; transition: opacity var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.kb-col > h3 { display: flex; align-items: baseline; gap: var(--space-1); margin: 0 0 var(--space-2); font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
+.kb-col > h3 .n { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kb-col.dim { opacity: .4; }
+.kb-col.ok { box-shadow: inset 0 0 0 1px var(--accent); }
+.kb-col.over { background: var(--accent-soft); }
+.kb-list { display: flex; flex-direction: column; gap: var(--space-1); }
+.kb-card { margin: 0; padding: var(--space-2); }
+.kb-card[draggable="true"] { cursor: grab; }
+.kb-link { display: flex; align-items: flex-start; gap: var(--space-2); color: inherit; text-decoration: none; -webkit-user-drag: none; }
+.kb-link .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.kb-link:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--ring); border-radius: 8px; }
+.owner-form { padding: var(--space-1) 0; }
+.owner-form .btns { margin-top: var(--space-1); }
+.owner-form input { flex: 1; min-width: 0; }
+@media (min-width: 900px) {
+  .screen.tracker.board { max-width: 1200px; }
+}
+
+/* Collapsible Home sections (Live activity) */
+.sect-toggle { all: unset; display: flex; align-items: center; justify-content: space-between; width: 100%;
+  min-height: 44px; cursor: pointer; font: inherit; color: inherit; }
+.sect-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.sect-toggle .chev { color: var(--muted); transition: transform .18s ease; transform: rotate(-90deg); }
+.sect-toggle .chev.open { transform: none; }
+@media (prefers-reduced-motion: reduce) { .sect-toggle .chev { transition: none; } }

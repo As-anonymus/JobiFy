@@ -2,6 +2,7 @@ import { useId, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { chipLabel, INBOX_URL } from "../api/format";
 import type { ApplicationCard } from "../api/types";
+import { MatchRing } from "./MatchRing";
 
 const LOGO_COLORS = ["#0ea5e9", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6366f1"];
 
@@ -29,8 +30,8 @@ export function postingUrl(card: ApplicationCard): string | null {
 }
 
 /**
- * The Review list card: letter logo, title, "company · location · posted", up to 3 tags, a quick action
- * and a ⋯ button. Tapping the card (or its title link) opens job details at `/job/:id`; links and buttons
+ * The Review list card: letter logo, title, "company · location · posted", up to 3 tags, a match ring, salary, up to 3
+ * matched skills, a quick action and a ⋯ button. Tapping the card (or its title link) opens job details at `/job/:id`; links and buttons
  * inside keep their own action. `children` (invite or answer blocks) sit below and do not navigate.
  */
 export function ReviewCard({ card, note, action, onMore, children }: {
@@ -65,13 +66,20 @@ export function ReviewCard({ card, note, action, onMore, children }: {
           <div className="who">
             <Link id={titleId} className="jc-title" to={to}>{job.title}</Link>
             <div className="t-meta">{meta}</div>
+            {job.salary_text && <div className="t-meta jc-salary">{job.salary_text}</div>}
             {note && <div className="t-meta">{note}</div>}
+            {card.matched_keywords.length > 0 && (
+              <ul className="jc-tags" aria-label="Matched skills">
+                {card.matched_keywords.slice(0, 3).map((k) => <li key={k} className="chip c-acc">{k}</li>)}
+              </ul>
+            )}
             {tags.length > 0 && (
               <ul className="jc-tags" aria-label="Tags">
                 {tags.map((t, i) => <li key={i} className="chip">{t}</li>)}
               </ul>
             )}
           </div>
+          <MatchRing score={card.score} />
         </div>
         {(action || onMore) && (
           <div className="jc-acts">

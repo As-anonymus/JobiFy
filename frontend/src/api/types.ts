@@ -53,6 +53,7 @@ export interface AppSettings {
   daily_mail_cap: number;
   tailor_enabled: boolean;
   paused: boolean;
+  owner_name?: string;
 }
 
 export interface Job {

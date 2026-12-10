@@ -339,3 +339,75 @@ test("filter and search survive opening a job and Back", async () => {
   expect(screen.getByRole("button", { name: /^Interview/ })).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByText("Zeta")).toBeNull();
 });
+
+// ---- Kanban board (900px and wider) ----
+
+function wide() {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("900px"), addEventListener() {}, removeEventListener() {} }));
+}
+const dt = () => ({ dataTransfer: { setData() {}, effectAllowed: "" } });
+const col = (name: string) => screen.getByRole("region", { name: new RegExp(`^${name} \\d+$`) });
+const card7 = () => screen.getByText("Zeta").closest(".kb-card") as HTMLElement;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+test("the board shows a column per group, with the toggle defaulting to Board", async () => {
+  wide();
+  server();
+  renderAt("/tracker");
+  await screen.findByText("Zeta");
+  expect(screen.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
+  expect(within(col("Applied")).getByText("Zeta")).toBeInTheDocument();
+  for (const n of ["Interviewing", "Offer", "Rejected"]) expect(col(n)).toBeInTheDocument();
+});
+
+test("the List/Board choice is remembered", async () => {
+  wide();
+  server();
+  const first = renderAt("/tracker");
+  await screen.findByText("Zeta");
+  await userEvent.click(screen.getByRole("button", { name: "List" }));
+  expect(localStorage.getItem("tracker-view")).toBe("list");
+  expect(document.querySelector(".kb")).toBeNull();
+  first.unmount();
+  renderAt("/tracker");
+  await screen.findByText("Zeta");
+  expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+  expect(document.querySelector(".kb")).toBeNull();
+  expect(group("Applied")).toBeInTheDocument();
+});
+
+test("dragging to a NEXT column moves the card, shows Undo, and Undo restores it", async () => {
+  wide();
+  const calls = server();
+  renderAt("/tracker");
+  await screen.findByText("Zeta");
+  fireEvent.dragStart(card7(), dt());
+  expect(col("Rejected")).not.toHaveClass("dim");
+  fireEvent.dragOver(col("Interviewing"), dt());
+  fireEvent.drop(col("Interviewing"), dt());
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/7/status", { status: "interview" }]));
+  expect(await screen.findByText("Moved to Interviewing")).toBeInTheDocument();
+  expect(await within(col("Interviewing")).findByText("Zeta")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/7/status", { status: "applied" }]));
+  expect(await within(col("Applied")).findByText("Zeta")).toBeInTheDocument();
+});
+
+test("a drop on a column NEXT does not allow is refused and the card stays", async () => {
+  wide();
+  const calls = server();
+  renderAt("/tracker");
+  await screen.findByText("Zeta");
+  fireEvent.dragStart(card7(), dt());
+  // Applied -> Back to applied is not a move; the column is dimmed while dragging.
+  expect(col("Applied")).toHaveClass("dim");
+  const ok = fireEvent.dragOver(col("Applied"), dt());
+  expect(ok).toBe(true); // not default-prevented: the browser shows a no-drop cursor
+  fireEvent.drop(col("Applied"), dt());
+  expect(calls.filter(([m]) => m === "POST")).toHaveLength(0);
+  expect(within(col("Applied")).getByText("Zeta")).toBeInTheDocument();
+});

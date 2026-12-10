@@ -1,10 +1,11 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Skeleton } from "../components/Skeleton";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, chipLabel, isApplyPortal } from "../api/format";
-import type { ApifyConnection, Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
+import type { ApifyConnection, AppSettings, Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
+import { ThemeControl } from "../components/ThemeControl";
 import { useToast } from "../components/ToastHost";
 
 /** `GET /api/resume`: the resume file the app applies with. */
@@ -26,10 +27,10 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { d
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Failed to load");
 
-function HubCard({ title, children }: { title: string; children: ReactNode }) {
+function HubCard({ title, id: anchor, children }: { title: string; id?: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section className="card hub" aria-labelledby={id}>
+    <section className="card hub" id={anchor} aria-labelledby={id}>
       <h3 id={id} className="card-title">{title}</h3>
       {children}
     </section>
@@ -146,13 +147,6 @@ function Portals({ home }: { home: Home | undefined }) {
           </div>
         );
       })}
-      <Link to="/profile/pacing" className="row set">
-        <div className="main">
-          <div className="t">Pacing</div>
-          <div className="xs muted">Scan timing, caps and active hours</div>
-        </div>
-        <span className="chev" aria-hidden="true">›</span>
-      </Link>
     </HubCard>
   );
 }
@@ -275,7 +269,7 @@ function ConnectionsCard() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
   const conns = useQuery({ queryKey: ["connections"], queryFn: () => apiGet<Connections>("/api/connections") });
   return (
-    <HubCard title="Connections">
+    <HubCard title="Connections" id="connections">
       <div className="set">
         <div className="main">
           <div className="t">Google sign-in</div>
@@ -323,6 +317,78 @@ function ConnectionsCard() {
   );
 }
 
+/** One link row inside a card: label, hint and a chevron. */
+function SettingsLink({ to, title, meta, hash }: { to: string; title: string; meta: string; hash?: boolean }) {
+  const body = (
+    <>
+      <div className="main">
+        <div className="t">{title}</div>
+        <div className="xs muted">{meta}</div>
+      </div>
+      <span className="chev" aria-hidden="true">›</span>
+    </>
+  );
+  return hash ? <a href={to} className="row set">{body}</a> : <Link to={to} className="row set">{body}</Link>;
+}
+
+function OwnerName() {
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const app = useQuery({ queryKey: ["app-settings"], queryFn: () => apiGet<AppSettings>("/api/settings/app") });
+  const [name, setName] = useState("");
+  useEffect(() => {
+    if (app.data) setName(app.data.owner_name ?? "");
+  }, [app.data]);
+  const save = useMutation({
+    // The endpoint takes the whole app settings body; the other two fields go back as they are.
+    mutationFn: () =>
+      apiSend<AppSettings>("PUT", "/api/settings/app", {
+        daily_mail_cap: app.data?.daily_mail_cap ?? 0,
+        tailor_enabled: app.data?.tailor_enabled ?? false,
+        owner_name: name.trim(),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["app-settings"] });
+      void qc.invalidateQueries({ queryKey: ["home"] });
+      show({ text: "Name saved" });
+    },
+    onError: (e) => show({ text: e instanceof Error ? e.message : "Request failed" }),
+  });
+  const dirty = !!app.data && name.trim() !== (app.data.owner_name ?? "");
+  return (
+    <form
+      className="owner-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (dirty) save.mutate();
+      }}
+    >
+      <label className="xs muted" htmlFor="owner-name">Owner name</label>
+      <div className="btns">
+        <input id="owner-name" maxLength={80} autoComplete="off" placeholder="Shown in the greeting" disabled={!app.data} value={name} onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="btn sec" disabled={!dirty || save.isPending}>Save name</button>
+      </div>
+    </form>
+  );
+}
+
+function Settings() {
+  return (
+    <HubCard title="Settings">
+      <div className="set">
+        <div className="main">
+          <div className="t">Theme</div>
+          <ThemeControl />
+        </div>
+      </div>
+      <OwnerName />
+      <SettingsLink to="/profile/pacing" title="Pacing" meta="Scan timing, caps and active hours" />
+      <SettingsLink to="#connections" hash title="Connections" meta="Gmail, Apify and Workday accounts" />
+      <SettingsLink to="/profile/workday" title="Workday companies" meta="Career sites the app watches" />
+    </HubCard>
+  );
+}
+
 /** Profile tab: search profiles, resume, answers, portals and pacing, Workday companies, connections. */
 export default function ProfileHub() {
   const home = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
@@ -333,7 +399,7 @@ export default function ProfileHub() {
       <Resume />
       <LinkCard title="Answer bank" to="/profile/answers" meta="Saved answers for application questions" />
       <Portals home={home.data} />
-      <LinkCard title="Workday companies" to="/profile/workday" meta="Career sites the app watches" />
+      <Settings />
       <ConnectionsCard />
       <p className="xs muted about">Job App · v{__APP_VERSION__}</p>
     </div>

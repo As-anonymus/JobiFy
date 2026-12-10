@@ -8,6 +8,9 @@ import { MOVED, NEXT } from "../api/status";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
 import type { ApplicationCard, ApplicationEvent, ChipKind, Tracker as TrackerData } from "../api/types";
 import { Chip } from "../components/Chip";
+import { KanbanBoard, type Column } from "../components/KanbanBoard";
+import { useMedia } from "../components/nav";
+import { Segmented } from "../components/Segmented";
 import { logoColor } from "../components/JobCard";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/ToastHost";
@@ -28,6 +31,16 @@ const GROUPS = [
 ] as const;
 type GroupKey = (typeof GROUPS)[number]["key"];
 const isGroup = (s: string | null): s is GroupKey => GROUPS.some((g) => g.key === s);
+
+const VIEW_KEY = "tracker-view";
+type View = "list" | "board";
+const readView = (): View => {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "board";
+  } catch {
+    return "board";
+  }
+};
 
 /** Swipe left this far to open the status sheet; hold this long for the same. */
 const SWIPE_PX = 64;
@@ -212,6 +225,16 @@ export default function Tracker() {
   const only = isGroup(wanted) ? GROUPS.find((g) => g.key === wanted)! : null;
   const filter = FILTERS.find((f) => f.key === params.get("filter"))?.key ?? "all";
   const [text, setText, settled] = useUrlText("q");
+  const wide = useMedia("(min-width: 900px)");
+  const [view, setView] = useState<View>(readView);
+  const chooseView = (v: View) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* the choice just isn't remembered */
+    }
+  };
   const [sheetFor, setSheetFor] = useState<ApplicationCard | null>(null);
   const q = settled.trim();
   const { data, isError, error } = useQuery({
@@ -260,9 +283,24 @@ export default function Tracker() {
   const scroll = useScrollMemory<HTMLDivElement>(!!data);
   const items = data?.items ?? [];
   const inProgress = items.filter((c) => !isGroup(c.status));
+  const board = wide && view === "board";
+  const columns: Column[] = [
+    ...(!only && inProgress.length > 0 ? [{ key: "in_progress", label: "In progress", drop: false }] : []),
+    ...GROUPS.filter((g) => !only || g.key === only.key).map((g) => ({ key: g.key, label: g.label, drop: true })),
+  ];
   return (
-    <div className="screen" ref={scroll.ref} onScroll={scroll.onScroll}>
-      <h2>Tracker</h2>
+    <div className={`screen tracker${board ? " board" : ""}`} ref={scroll.ref} onScroll={scroll.onScroll}>
+      <div className="tr-head">
+        <h2>Tracker</h2>
+        {wide && (
+          <Segmented<View>
+            label="View"
+            value={view}
+            onChange={chooseView}
+            options={[{ value: "list", label: "List" }, { value: "board", label: "Board" }]}
+          />
+        )}
+      </div>
       <input
         className="search"
         type="search"
@@ -300,7 +338,14 @@ export default function Tracker() {
       {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
       {!data && !isError && <Skeleton block lines={4} />}
       {data && items.length === 0 && <p className="muted">No applications found.</p>}
-      {items.length > 0 && (
+      {items.length > 0 && board && (
+        <KanbanBoard
+          columns={columns}
+          cards={(k) => (k === "in_progress" ? inProgress : items.filter((c) => c.status === k))}
+          onMove={change}
+        />
+      )}
+      {items.length > 0 && !board && (
         <>
           {!only && inProgress.length > 0 && <Group label="In progress" cards={inProgress} group={null} onStatus={setSheetFor} />}
           {GROUPS.filter((g) => !only || g.key === only.key).map((g) => (
