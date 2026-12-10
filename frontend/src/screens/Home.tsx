@@ -9,6 +9,7 @@ import { LINKEDIN_LOGIN_MESSAGE, isApplyPortal, relativeTime } from "../api/form
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home as HomeData, PipelineStatus, PortalHealth } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
+import { ErrorState } from "../components/ErrorState";
 import { AutomationOverview, nextScanShort } from "../components/AutomationOverview";
 import { MetricCard, pctChange } from "../components/MetricCard";
 import { PipelineBar } from "../components/PipelineBar";
@@ -108,7 +109,7 @@ export default function Home() {
   const toast = (text: string) => show({ text });
   const needsRef = useRef<HTMLElement>(null);
   const [watch, setWatch] = useState<Record<string, Watch>>({});
-  const { data, isError, error, dataUpdatedAt } = useQuery({
+  const { data, isError, error, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["home"],
     queryFn: () => apiGet<HomeData>("/api/home"),
     refetchInterval: (q) => pollInterval(q.state.data?.worker.portals ?? [], Object.keys(watch).length > 0),
@@ -188,7 +189,14 @@ export default function Home() {
     },
   });
 
-  if (isError) return <div className="screen"><p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p></div>;
+  // A failed poll keeps the last good dashboard on screen; only a first load that fails shows the error.
+  if (isError && !data) {
+    return (
+      <div className="screen">
+        <ErrorState title="Couldn't load Home" message={error instanceof Error ? error.message : undefined} onRetry={() => refetch()} />
+      </div>
+    );
+  }
   if (!data) return <div className="screen"><Skeleton block lines={4} /></div>;
   const { today, worker, needs_you } = data;
   const pipeline = { ...ZERO_PIPELINE, ...data.pipeline };
@@ -315,6 +323,7 @@ export default function Home() {
           scanned={today.scanned}
           matched={today.matched}
           applied={appliedToday}
+          mailsSent={today.mails_sent}
           cap={dailyCap}
           nextScan={nextScanShort(worker.portals)}
           lastSynced={data.last_synced_at}

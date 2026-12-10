@@ -559,6 +559,13 @@ describe("Home dashboard", () => {
     localStorage.removeItem("home.activity");
   });
 
+  test("the overview strip shows mails sent today", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...full, today: { ...full.today, mails_sent: 3 } }, "/api/activity?limit=30": [] });
+    renderHome();
+    const term = await screen.findByText("Mails sent today");
+    expect(term.parentElement).toHaveTextContent("3");
+  });
+
   test("with no activity the feed shows an empty state", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": full, "/api/activity?limit=30": [] });
     renderAt("/");
