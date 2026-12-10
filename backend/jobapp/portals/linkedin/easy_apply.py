@@ -344,8 +344,10 @@ async def _review_and_submit(page: Page, dlg, confirm_ms: int, used: list[int]) 
     follow = dlg.locator('input[type="checkbox"][aria-label^="Follow"]')
     for i in range(await follow.count()):
         box = follow.nth(i)
-        if await box.is_checked():
-            await box.uncheck(timeout=CLICK_MS)
+        # Off-screen like every LinkedIn checkbox: a DOM click on the node, judged on that node.
+        await box.scroll_into_view_if_needed(timeout=CLICK_MS)
+        if await box.evaluate("e => { if (e.checked) e.click(); return e.checked; }", timeout=CLICK_MS):
+            raise PlaywrightError("Could not untick Follow")
     unconfirmed = ApplyResult("failed", reason=SUBMIT_UNCONFIRMED, used_entry_ids=tuple(used))
     try:
         await dlg.get_by_role("button", name="Submit application", exact=True).click(timeout=CLICK_MS)

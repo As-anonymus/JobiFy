@@ -357,6 +357,16 @@ async def test_declaration_checkbox_asks_the_statement_as_a_required_question(pa
     assert await page.evaluate("document.getElementById('c1').checked") is False
 
 
+async def test_offscreen_follow_box_is_unticked_before_submit(page, resume):
+    await load(page, "step_review.html")
+    boxes = await page.evaluate("""() => { const b = [...document.querySelectorAll('input[type=checkbox][aria-label^="Follow"]')];
+      b.forEach(e => e.setAttribute('style', 'position:fixed;top:-900px;left:-900px')); return b.length; }""")
+    assert boxes >= 1
+    result = await run(page, resume_path=resume)
+    assert result.outcome == "applied"
+    assert (await snaps(page))[0]["checked"] == []
+
+
 NEXT_BUTTON = "<button type='button'><span>Next</span></button>"
 
 
