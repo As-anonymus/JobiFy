@@ -125,12 +125,14 @@ class PortalSettingsOut(PortalSettingsIn):
 class AppSettingsIn(BaseModel):
     daily_mail_cap: Annotated[int, Field(ge=1, le=100)]
     tailor_enabled: StrictBool
+    owner_name: Annotated[str, Field(max_length=80)] | None = None  # None leaves it unchanged
 
 
 class AppSettingsOut(AppSettingsIn):
     model_config = ConfigDict(from_attributes=True)
 
     paused: bool
+    owner_name: str = ""
 
 
 class JobCard(BaseModel):
@@ -241,6 +243,32 @@ class TodayOut(BaseModel):
     needs_review: int
     replies: int
     new_matches: int = 0
+    scanned: int | None = None  # from ScanLog: null before the first row
+    matched: int | None = None
+
+
+class MetricsPrevOut(BaseModel):
+    matches_7d: int = 0
+    replies_7d: int = 0
+    applied_7d: int = 0
+    interviews_7d: int = 0
+
+
+class MetricsOut(BaseModel):
+    total_applied: int = 0
+    matches_7d: int = 0
+    replies_7d: int = 0
+    interviews: int = 0
+    applied_7d: int = 0
+    interviews_7d: int = 0
+    prev: MetricsPrevOut = Field(default_factory=MetricsPrevOut)
+
+
+class SeriesOut(BaseModel):
+    applied: list[int] = Field(default_factory=list)
+    matches: list[int] = Field(default_factory=list)
+    replies: list[int] = Field(default_factory=list)
+    interviews: list[int] = Field(default_factory=list)
 
 
 class PipelineOut(BaseModel):
@@ -269,6 +297,7 @@ class PortalHealthOut(BaseModel):
     queued: int
     queue_wait: str | None
     last_new: int
+    paused: bool = False
 
 
 class WorkerOut(BaseModel):
@@ -282,6 +311,10 @@ class HomeOut(BaseModel):
     needs_you: list[ApplicationCard]
     pipeline: PipelineOut = Field(default_factory=PipelineOut)
     replies_7d: int = 0
+    metrics: MetricsOut = Field(default_factory=MetricsOut)
+    series: SeriesOut = Field(default_factory=SeriesOut)
+    last_synced_at: datetime | None = None
+    owner_name: str = ""
 
 
 AnswerKind = Literal["text", "number", "yes_no", "choice", "date", "month", "year"]

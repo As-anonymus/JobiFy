@@ -85,6 +85,8 @@ def _hold(session: Session, portal: str, now: datetime) -> str | None:
     if app_settings is not None and app_settings.paused:
         return PAUSED
     state = session.get(PortalState, portal)
+    if state is not None and state.paused:
+        return PAUSED
     if state is not None and state.health == "needs_login":
         return _needs_login(portal)
     if state is not None and state.health == "error":

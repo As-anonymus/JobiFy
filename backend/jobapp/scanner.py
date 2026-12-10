@@ -7,14 +7,14 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .browser import BrowserManager
 from .apify import ACTORS, ApifyAuthError, ApifyCreditError, BudgetSkip
 from .ingest import absorb_invite, is_invite, already_stored, remember_seen, select_new_matches, store_match
 from .locks import PortalLocks
-from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile
+from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile, ScanLog
 from .pacing import is_active, next_scan_delay, seconds_until_active
 from .portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin, supports_apply
 from .portals.text import extract_emails
@@ -79,6 +79,9 @@ def _next_month_start(now: datetime) -> datetime:
     return datetime(year, month, 1, tzinfo=timezone.utc)
 
 
+SCAN_LOG_KEEP = timedelta(days=30)
+
+
 def _hours(session: Session, portal: str) -> PortalSettings:
     key = HOURS_PORTAL if portal in SOURCE_PORTALS else portal
     return session.get(PortalSettings, key) or PortalSettings(portal=key)
@@ -108,6 +111,8 @@ async def run_scan(
     # A needs_login on an Apify source is LinkedIn's apply login: it pauses applying, not discovery.
     if state.health == "needs_login" and adapter.name not in SOURCE_PORTALS:
         return {"skipped": "needs_login"}
+    if state.paused:
+        return {"skipped": "source_paused"}
 
     profiles = session.scalars(
         select(Profile).where(Profile.archived.is_(False)).order_by(Profile.id)
@@ -244,6 +249,8 @@ async def run_scan(
     state.last_stats = stats
     if not apply_stopped(state):
         state.health, state.last_error = "ok", ""
+    session.add(ScanLog(portal=adapter.name, at=now, stats=dict(stats)))
+    session.execute(delete(ScanLog).where(ScanLog.at < now - SCAN_LOG_KEEP))
     session.commit()
     return stats
 

@@ -26,9 +26,10 @@ def test_portal_settings_roundtrip(owner_client):
 
 
 def test_app_settings(owner_client):
-    assert owner_client.get("/api/settings/app").json() == {"paused": False, "daily_mail_cap": 15, "tailor_enabled": False}
+    assert owner_client.get("/api/settings/app").json() == {"paused": False, "daily_mail_cap": 15, "tailor_enabled": False,
+                                                                  "owner_name": ""}
     assert owner_client.put("/api/settings/app", json={"daily_mail_cap": 20, "tailor_enabled": True}).json() == {
-        "paused": False, "daily_mail_cap": 20, "tailor_enabled": True}
+        "paused": False, "daily_mail_cap": 20, "tailor_enabled": True, "owner_name": ""}
     for bad in ({"daily_mail_cap": 0, "tailor_enabled": True}, {"daily_mail_cap": 101, "tailor_enabled": True}):
         assert owner_client.put("/api/settings/app", json=bad).status_code == 422
 

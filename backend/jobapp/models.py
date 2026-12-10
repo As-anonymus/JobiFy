@@ -174,6 +174,18 @@ class PortalState(Base):
     # When the next scan should read the Naukri Recommended Jobs tabs (None: the next scan).
     reco_next_at: Mapped[datetime | None] = _tstamp(default=None)
     last_stats: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Per-source pause: stops this portal's scans and applies; the global pause still overrides.
+    paused: Mapped[bool] = mapped_column(default=False)
+
+
+class ScanLog(Base):
+    """One row per scan that ran (stats as run_scan returned them); pruned to 30 days."""
+    __tablename__ = "scan_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portal: Mapped[str]
+    at: Mapped[datetime] = _tstamp(default=now_utc, index=True)
+    stats: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class AppSettings(Base):
@@ -185,6 +197,7 @@ class AppSettings(Base):
     tailor_enabled: Mapped[bool] = mapped_column(default=False)
     # Overall monthly Apify spend ceiling in USD (the plan limit is 5).
     apify_cap_usd: Mapped[float] = mapped_column(default=4.50)
+    owner_name: Mapped[str] = mapped_column(default="")
 
 
 class ApifyUsage(Base):

@@ -45,6 +45,8 @@ def put_app_settings(body: AppSettingsIn, session: Session = Depends(get_session
     s = _app_settings(session)
     s.daily_mail_cap = body.daily_mail_cap
     s.tailor_enabled = body.tailor_enabled
+    if body.owner_name is not None:
+        s.owner_name = body.owner_name.strip()
     session.commit()
     return s
 
@@ -94,5 +96,32 @@ def login_ok(portal: str, request: Request, session: Session = Depends(get_sessi
     session.commit()
     queue = request.app.state.apply_queue
     if queue is not None:
+        queue.kick(portal)
+    return Response(status_code=204)
+
+
+def _source_state(session: Session, portal: str) -> PortalState:
+    if portal not in (*PORTALS, *SOURCE_PORTALS):
+        raise HTTPException(status_code=404, detail="Unknown portal")
+    state = session.get(PortalState, portal)
+    if state is None:
+        state = PortalState(portal=portal)
+        session.add(state)
+    return state
+
+
+@router.post("/portals/{portal}/pause", status_code=204)
+def pause_portal(portal: str, session: Session = Depends(get_session)):
+    _source_state(session, portal).paused = True
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/portals/{portal}/resume", status_code=204)
+def resume_portal(portal: str, request: Request, session: Session = Depends(get_session)):
+    _source_state(session, portal).paused = False
+    session.commit()
+    queue = request.app.state.apply_queue
+    if queue is not None and portal in request.app.state.portals and (portal not in SOURCE_PORTALS or portal == "linkedin"):
         queue.kick(portal)
     return Response(status_code=204)
