@@ -107,6 +107,7 @@ FOUND_VIA_LABELS = {
     "reco_preference": "Preferences match",
     "reco_similar": "You might like",
     "reco_other": "Recommended",
+    "linkedin_post": "LinkedIn post",
 }
 
 
@@ -125,7 +126,23 @@ def apply_portal(job: Job) -> str:
     return "workday" if job.external_kind == "workday" else job.portal
 
 
+SOURCE_LABELS = {"linkedin": "LinkedIn", "careers": "Company careers", "linkedin_posts": "LinkedIn post"}
+# The portals whose jobs the apply queue can work (an adapter with `apply`); every other portal's
+# jobs are applied by the owner on the site.
+APPLY_PORTALS = ("naukri", "workday")
+
+
+def can_queue(job: Job) -> bool:
+    """True when an apply adapter handles this job: a native Naukri job, a Workday job, or a job
+    handed off to Workday. A source job (LinkedIn, careers, post) with any other link never is."""
+    return apply_portal(job) in APPLY_PORTALS and (
+        job.portal in APPLY_PORTALS or job.external_kind == "workday")
+
+
 def portal_label(job: Job) -> str:
+    if job.portal in SOURCE_LABELS:
+        base = SOURCE_LABELS[job.portal]
+        return f"{base} \u2192 Workday" if job.external_kind == "workday" else base
     if job.portal == "naukri" and job.external_kind == "workday":
         return "Naukri \u2192 Workday"
     if job.portal == "naukri" and job.external_kind is not None:

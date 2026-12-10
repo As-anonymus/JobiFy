@@ -1,13 +1,211 @@
 {
   "_note": "hand-written from the published schema; output field names unverified (scrubbed, no real people)",
   "items": [
-    {"id": "p-mail", "linkedinUrl": "https://www.linkedin.com/posts/example-1_hiring-p-mail", "content": "We're hiring a Senior Data Engineer in Pune! 5+ years of Python and Spark. Send your CV to careers@acme.example or hr@acme.example.", "author": {"name": "Asha Example", "type": "profile", "info": "Talent Lead at ACME Corp"}, "postedAt": {"date": "2026-12-10T06:00:00.000Z"}},
-    {"id": "p-workday", "linkedinUrl": "https://www.linkedin.com/posts/example-2_hiring-p-workday", "content": "Hiring: Backend Engineer at Globex. Apply here https://globex.wd5.myworkdayjobs.com/en-US/External/job/Pune/Backend-Engineer_R7.", "author": {"name": "Globex", "type": "company"}, "postedAt": {"date": "2026-12-09T12:00:00.000Z"}},
-    {"id": "p-form", "linkedinUrl": "https://www.linkedin.com/posts/example-3_hiring-p-form", "content": "We are hiring a Data Analyst! Fill the form: https://forms.gle/abc123 #hiring", "author": {"name": "Ravi Example", "type": "profile", "info": "Recruiter at Initech"}, "postedAt": {"date": "2026-12-10T01:00:00.000Z"}},
-    {"id": "p-dm", "linkedinUrl": "https://www.linkedin.com/posts/example-4_hiring-p-dm", "content": "Looking for a Machine Learning Engineer to join our team. DM me if interested.", "author": {"name": "Meera Example", "type": "profile", "info": "Founder"}, "postedAt": {"date": "2026-12-10T03:00:00.000Z"}},
-    {"id": "p-seeker1", "linkedinUrl": "https://www.linkedin.com/posts/example-5_p-seeker1", "content": "Happy to share that I am #opentowork as a Data Engineer. Please reach me at someone@example.com", "author": {"name": "Sam Example", "type": "profile", "info": "Data Engineer"}, "postedAt": {"date": "2026-12-10T04:00:00.000Z"}},
-    {"id": "p-seeker2", "linkedinUrl": "https://www.linkedin.com/posts/example-6_p-seeker2", "content": "I am looking for a new role in analytics after 6 great years. Any leads appreciated.", "author": {"name": "Kim Example", "type": "profile", "info": "Analyst"}, "postedAt": {"date": "2026-12-10T05:00:00.000Z"}},
-    {"id": "p-old", "linkedinUrl": "https://www.linkedin.com/posts/example-7_hiring-p-old", "content": "We're hiring a Platform Engineer. Email jobs@old.example", "author": {"name": "Old Example", "type": "profile", "info": "HR at Oldco"}, "postedAt": {"date": "2026-11-30T06:00:00.000Z"}},
-    {"id": "p-empty", "linkedinUrl": "https://www.linkedin.com/posts/example-8_p-empty", "content": "", "author": {"name": "Blank Example", "type": "profile"}, "postedAt": {"date": "2026-12-10T06:00:00.000Z"}}
+    {
+      "id": "p-mail",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-1_hiring-p-mail",
+      "content": "We're hiring a Senior Data Engineer in Pune! 5+ years of Python and Spark. Send your CV to careers@acme.example or hr@acme.example.",
+      "author": {
+        "name": "Asha Example",
+        "type": "profile",
+        "info": "Talent Lead at ACME Corp"
+      },
+      "postedAt": {
+        "date": "2026-12-10T06:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-workday",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-2_hiring-p-workday",
+      "content": "Hiring: Backend Engineer at Globex. Apply here https://globex.wd5.myworkdayjobs.com/en-US/External/job/Pune/Backend-Engineer_R7.",
+      "author": {
+        "name": "Globex",
+        "type": "company"
+      },
+      "postedAt": {
+        "date": "2026-12-09T12:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-form",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-3_hiring-p-form",
+      "content": "We are hiring a Data Analyst! Fill the form: https://forms.gle/abc123 #hiring",
+      "author": {
+        "name": "Ravi Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T01:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-dm",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-4_hiring-p-dm",
+      "content": "Looking for a Machine Learning Engineer to join our team. DM me if interested.",
+      "author": {
+        "name": "Meera Example",
+        "type": "profile",
+        "info": "Founder"
+      },
+      "postedAt": {
+        "date": "2026-12-10T03:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-seeker1",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-5_p-seeker1",
+      "content": "Happy to share that I am #opentowork as a Data Engineer. Please reach me at someone@example.com",
+      "author": {
+        "name": "Sam Example",
+        "type": "profile",
+        "info": "Data Engineer"
+      },
+      "postedAt": {
+        "date": "2026-12-10T04:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-seeker2",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-6_p-seeker2",
+      "content": "I am looking for a new role in analytics after 6 great years. Any leads appreciated.",
+      "author": {
+        "name": "Kim Example",
+        "type": "profile",
+        "info": "Analyst"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-old",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-7_hiring-p-old",
+      "content": "We're hiring a Platform Engineer. Email jobs@old.example",
+      "author": {
+        "name": "Old Example",
+        "type": "profile",
+        "info": "HR at Oldco"
+      },
+      "postedAt": {
+        "date": "2026-11-30T06:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-empty",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-8_p-empty",
+      "content": "",
+      "author": {
+        "name": "Blank Example",
+        "type": "profile"
+      },
+      "postedAt": {
+        "date": "2026-12-10T06:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-seeker3",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-x_p-seeker3",
+      "content": "Looking for a job in data science after a layoff. Referrals welcome, hiring managers please DM. We are looking for a break!",
+      "author": {
+        "name": "Pat Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-seeker4",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-x_p-seeker4",
+      "content": "I am actively looking for work. Anyone hiring for a data analyst? Looking for an opportunity in Pune.",
+      "author": {
+        "name": "Pat Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-seeker5",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-x_p-seeker5",
+      "content": "Currently open to work: backend roles, Python, 4 years. Looking for a referral at a product company.",
+      "author": {
+        "name": "Pat Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-iamhiring",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-x_p-iamhiring",
+      "content": "I am hiring a Data Analyst at Initech. Open to work with freshers too. Email hr@initech.example",
+      "author": {
+        "name": "Pat Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-imhiring",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-x_p-imhiring",
+      "content": "I'm hiring a Backend Developer, actively looking for someone who knows Go. https://forms.gle/zzz",
+      "author": {
+        "name": "Pat Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-hiringnow",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-x_p-hiringnow",
+      "content": "#hiringnow Platform Engineer, open to work from anywhere. Apply: https://forms.gle/yyy",
+      "author": {
+        "name": "Pat Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-notseeker",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-x_p-notseeker",
+      "content": "Our team has a lot of open tooling work this quarter, nothing to do with hiring.",
+      "author": {
+        "name": "Pat Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    },
+    {
+      "id": "p-prefix",
+      "linkedinUrl": "https://www.linkedin.com/posts/example-x_p-prefix",
+      "content": "We are hiring a Data Engineer. Our culture is not about overwork or being an open to workplace.",
+      "author": {
+        "name": "Pat Example",
+        "type": "profile",
+        "info": "Recruiter at Initech"
+      },
+      "postedAt": {
+        "date": "2026-12-10T05:00:00.000Z"
+      }
+    }
   ]
 }

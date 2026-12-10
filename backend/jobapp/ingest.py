@@ -10,8 +10,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .matching import MatchResult, ProfileSpec, evaluate, evaluate_hard_rules
-from .models import Application, ApplicationEvent, Job, SeenPosting, WorkdayCompany
-from .portals.base import JobDetail, JobPosting, external_kind
+from .models import SOURCE_PORTALS, Application, ApplicationEvent, Job, SeenPosting, WorkdayCompany
+from .portals.base import JobDetail, JobPosting, can_queue, external_kind
 from .portals.workday.urls import normalise_workday_url, parse_careers_url, workday_requisition
 
 DEDUPE_WINDOW = timedelta(days=30)
@@ -98,7 +98,7 @@ def remember_seen(session: Session, p: JobPosting, reason: str, now: datetime) -
         session.commit()
 
 
-def _upsert_workday_company(session: Session, external_url: str, name: str) -> None:
+def _upsert_workday_company(session: Session, external_url: str, name: str, source: str = "naukri") -> None:
     try:
         site = parse_careers_url(external_url)
     except ValueError:
@@ -107,7 +107,13 @@ def _upsert_workday_company(session: Session, external_url: str, name: str) -> N
                                                             func.lower(WorkdayCompany.site) == site.site.lower()))
     if exists is None:
         session.add(WorkdayCompany(name=name, careers_url=f"https://{site.host}/{site.site}", host=site.host,
-                                   tenant=site.tenant, site=site.site, source="naukri", enabled=True))
+                                   tenant=site.tenant, site=site.site, source=source, enabled=True))
+
+
+def is_invite(p: JobPosting) -> bool:
+    """A Naukri invite. A LinkedIn post carries InviteInfo too (how to reach the poster), but it is
+    scored and de-duplicated like any posting."""
+    return p.invite is not None and p.invite.source != "linkedin_post"
 
 
 def _apply_invite(job: Job, p: JobPosting) -> None:
@@ -184,7 +190,7 @@ def select_new_matches(
         if _stale_pro_invite(p, now):
             stats["filtered"] += 1
             continue
-        if p.invite is not None and ident not in seen_ids and key not in seen_keys:
+        if is_invite(p) and ident not in seen_ids and key not in seen_keys:
             absorbed = absorb_invite(session, p, now)
             if absorbed is not None:
                 # Remembered past the dedupe window: the inbox keeps showing it as not applied.
@@ -199,7 +205,7 @@ def select_new_matches(
 
         best: tuple[MatchResult, int] | None = None
         for prof in sorted(profiles, key=lambda x: x.id):
-            if p.invite is not None:  # lowest-id profile that passes the hard rules
+            if is_invite(p):  # lowest-id profile that passes the hard rules
                 m = evaluate_hard_rules(p, prof)
                 if m is not None:
                     best = (m, prof.id)
@@ -269,9 +275,9 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
     # external kind is Review.
     wanted = {None: auto_apply, "workday": handoff_auto_apply}.get(job.external_kind, False)
     # Form and mail invites need the owner (a form to fill, a mail to send): always Review.
-    queued = wanted and detail.complete and (p.invite is None or p.invite.kind == "direct")
-    if p.portal == "naukri" and job.external_kind == "workday":
-        _upsert_workday_company(session, detail.external_url, p.company)
+    queued = wanted and can_queue(job) and detail.complete and (p.invite is None or p.invite.kind == "direct")
+    if p.portal in ("naukri", *SOURCE_PORTALS) and job.external_kind == "workday":
+        _upsert_workday_company(session, detail.external_url, p.company, p.portal)
     app = Application(
         job=job,
         profile_id=c.profile_id,

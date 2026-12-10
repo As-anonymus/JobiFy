@@ -4,16 +4,17 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .browser import BrowserManager
-from .ingest import absorb_invite, already_stored, remember_seen, select_new_matches, store_match
+from .apify import ACTORS, ApifyAuthError, ApifyCreditError, BudgetSkip
+from .ingest import absorb_invite, is_invite, already_stored, remember_seen, select_new_matches, store_match
 from .locks import PortalLocks
-from .models import AppSettings, PortalSettings, PortalState, Profile
+from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile
 from .pacing import is_active, next_scan_delay, seconds_until_active
 from .portals.base import JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin, supports_apply
 from .portals.text import extract_emails
@@ -22,6 +23,10 @@ from .timeutil import now_utc
 log = logging.getLogger(__name__)
 
 NEEDS_LOGIN_MESSAGE = "Naukri login expired — log in on the Mac"
+NEEDS_TOKEN_MESSAGE = "Apify token missing or invalid"
+CREDIT_MESSAGE = "Apify credit used up — sources paused until next month"
+# The Apify sources keep the scan hours of the Naukri portal (one set of owner-visible hours).
+HOURS_PORTAL = "naukri"
 # The apply queue's circuit breaker writes "Stopped after N failures in a row: ...". Only the owner
 # (Resume / "logged in") clears it; a scan, good or bad, leaves it in place.
 STOPPED_PREFIX = "Stopped after"
@@ -60,6 +65,17 @@ async def _details(adapter: PortalAdapter, posting: JobPosting) -> JobDetail:
                          complete=False)
 
 
+def _next_month_start(now: datetime) -> datetime:
+    now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    year, month = (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
+    return datetime(year, month, 1, tzinfo=timezone.utc)
+
+
+def _hours(session: Session, portal: str) -> PortalSettings:
+    key = HOURS_PORTAL if portal in SOURCE_PORTALS else portal
+    return session.get(PortalSettings, key) or PortalSettings(portal=key)
+
+
 def _state(session: Session, portal: str) -> PortalState:
     state = session.get(PortalState, portal)
     if state is None:
@@ -93,12 +109,20 @@ async def run_scan(
     by_id = {p.id: p for p in profiles}
     can_apply = supports_apply(adapter)
 
+    inline = getattr(adapter, "details_inline", False)
+    budget_skip = None
     try:
         postings = []
         for i, spec in enumerate(specs):
-            if i:
+            if i and not inline:
                 await profile_delay()
-            postings.extend(await adapter.discover(spec))
+            try:
+                postings.extend(await adapter.discover(spec))
+            except BudgetSkip as skip:
+                if not postings:
+                    raise
+                budget_skip = str(skip)  # keep what the earlier profiles already paid for
+                break
         invites: list[JobPosting] = []
         invites_error = None
         if hasattr(adapter, "discover_invites"):
@@ -132,16 +156,20 @@ async def run_scan(
             stats["reco_seen"] = len(reco)
         if reco_error is not None:
             stats["reco_error"] = reco_error
-        stats["deferred"] = max(0, len(candidates) - MAX_DETAILS_PER_SCAN)
-        reco_deferred = any(c.posting.found_via.startswith("reco_") for c in candidates[MAX_DETAILS_PER_SCAN:])
-        candidates = candidates[:MAX_DETAILS_PER_SCAN]
+        if budget_skip is not None:
+            stats["skipped"] = budget_skip
+        cap = len(candidates) if inline else MAX_DETAILS_PER_SCAN  # inline details cost no page loads
+        stats["deferred"] = max(0, len(candidates) - cap)
+        reco_deferred = any(c.posting.found_via.startswith("reco_") for c in candidates[cap:])
+        candidates = candidates[:cap]
         stats["new"] = len(candidates)
         for c in candidates:
-            await detail_delay()
+            if not inline:
+                await detail_delay()
             detail = await _details(adapter, c.posting)
             # No await between this check and store_match: another portal's scan cannot interleave.
             reason = already_stored(session, c.posting, detail, now)
-            if reason and c.posting.invite is not None:
+            if reason and is_invite(c.posting):
                 # Marked when a stored job can take it; otherwise remembered so it isn't refetched.
                 absorbed = absorb_invite(session, c.posting, now, detail)
                 stats["duplicate"] += 1
@@ -167,6 +195,22 @@ async def run_scan(
         state.health, state.last_error = "needs_login", NEEDS_LOGIN_MESSAGE
         session.commit()
         return {"error": "needs_login"}
+    except BudgetSkip as skip:
+        session.rollback()
+        state.last_stats = {"skipped": str(skip)}  # not an error: health stays as it was
+        session.commit()
+        return {"skipped": str(skip)}
+    except ApifyAuthError:
+        session.rollback()
+        state.health, state.last_error = "needs_token", NEEDS_TOKEN_MESSAGE
+        session.commit()
+        return {"error": "needs_token"}
+    except ApifyCreditError:
+        session.rollback()
+        state.health, state.last_error = "error", CREDIT_MESSAGE
+        state.next_scan_at = _next_month_start(now)
+        session.commit()
+        return {"error": CREDIT_MESSAGE}
     except PortalError as e:
         session.rollback()
         _set_error(state, str(e))
@@ -175,9 +219,10 @@ async def run_scan(
     except Exception as e:  # keep the scheduler alive
         log.exception("scan of %s failed", adapter.name)
         session.rollback()
-        _set_error(state, str(e))
+        message = str(e) or type(e).__name__  # transport errors can have an empty message
+        _set_error(state, message)
         session.commit()
-        return {"error": str(e)}
+        return {"error": message}
 
     if reco_read:
         # Recommended matches left over by the detail cap: read again next scan (they were not stored).
@@ -222,7 +267,22 @@ class ScanScheduler:
         self._scheduler.start()
         first = now_utc() + timedelta(seconds=FIRST_SCAN_DELAY_SECONDS)
         for portal in self._adapters:
-            self._schedule(portal, first)
+            self._schedule(portal, self._first_run(portal, first))
+
+    def _first_run(self, portal: str, first: datetime) -> datetime:
+        """Paid sources do not rescan on every app restart: they wait out their interval."""
+        if portal not in SOURCE_PORTALS:
+            return first
+        try:
+            with self._session_factory() as session:
+                state = session.get(PortalState, portal)
+                times = [] if state is None else [state.next_scan_at, state.last_scan_at and
+                                                  state.last_scan_at + ACTORS[portal].interval]
+        except Exception:
+            log.exception("reading the %s schedule failed", portal)
+            return first
+        times = [t if t.tzinfo else t.replace(tzinfo=timezone.utc) for t in times if t is not None]
+        return max([first, *times])
 
     def shutdown(self) -> None:
         if self._scheduler.running:
@@ -257,8 +317,7 @@ class ScanScheduler:
             state = session.get(PortalState, portal)
             if state is not None and state.health == "needs_login":
                 return "needs_login"
-            ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
-            if not is_active(ps, now_utc()):
+            if not is_active(_hours(session, portal), now_utc()):
                 return "inactive"
         self._schedule(portal, now_utc())
         return "started"
@@ -288,8 +347,7 @@ class ScanScheduler:
                 self._scanning.add(portal)
                 try:
                     session = self._session_factory()
-                    ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
-                    if is_active(ps, now_utc()):
+                    if is_active(_hours(session, portal), now_utc()):
                         scanned = True
                         await asyncio.wait_for(
                             run_scan(session, self._adapters[portal], now_utc(),
@@ -307,10 +365,11 @@ class ScanScheduler:
                 finally:
                     self._scanning.discard(portal)
             if scanned and self._after_scan is not None:
-                try:
-                    self._after_scan(portal)
-                except Exception:
-                    log.exception("after-scan hook for %s failed", portal)
+                if portal not in SOURCE_PORTALS:  # sources have no apply queue of their own
+                    try:
+                        self._after_scan(portal)
+                    except Exception:
+                        log.exception("after-scan hook for %s failed", portal)
                 if portal != "workday" and "workday" in self._adapters:
                     try:  # a scan can queue jobs handed off to Workday
                         self._after_scan("workday")
@@ -346,13 +405,23 @@ class ScanScheduler:
     def _reschedule(self, session: Session | None, portal: str) -> None:
         if session is None:
             raise RuntimeError("no database session")
-        ps = session.get(PortalSettings, portal) or PortalSettings(portal=portal)
+        ps = _hours(session, portal)
         now = now_utc()
-        if is_active(ps, now):
-            delay = next_scan_delay(ps, self._rng)
+        if portal in SOURCE_PORTALS:
+            state = _state(session, portal)
+            paused = state.next_scan_at
+            if state.health == "error" and state.last_error == CREDIT_MESSAGE and paused is not None:
+                paused = paused if paused.tzinfo else paused.replace(tzinfo=timezone.utc)
+                if paused > now:  # out of credit: nothing to do before the month turns
+                    self._schedule(portal, paused)
+                    return
+            delay = ACTORS[portal].interval.total_seconds()
+        else:
+            delay = next_scan_delay(ps, self._rng) if is_active(ps, now) else 0.0
+        if is_active(ps, now) or portal in SOURCE_PORTALS:
+            # the run must land inside the active hours: otherwise it moves to the next window start
             if not is_active(ps, now + timedelta(seconds=delay)):
-                candidate = now + timedelta(seconds=delay)
-                delay += seconds_until_active(ps, candidate, self._rng)
+                delay += seconds_until_active(ps, now + timedelta(seconds=delay), self._rng)
         else:
             delay = seconds_until_active(ps, now, self._rng)
         next_at = now + timedelta(seconds=delay)

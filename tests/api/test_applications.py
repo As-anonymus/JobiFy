@@ -467,3 +467,19 @@ def test_card_has_applied_at_and_last_event(owner_client, make_application):
     last = items[a.id]["last_event"]
     assert last["kind"] == "viewed" and last["at"].startswith("2026-12-04T02:00")
     assert items[b.id]["applied_at"] is None and items[b.id]["last_event"] is None
+
+
+def test_apply_refuses_portal_without_adapter(owner_client, make_application, session):
+    q = owner_client.app.state.apply_queue = FakeQueue()
+    a = make_application(status="matched")
+    a.job.portal, a.job.external_kind = "linkedin", None  # forced: a source job with no apply adapter
+    easy = make_application(status="matched")
+    easy.job.portal, easy.job.external_kind = "linkedin", "other"  # LinkedIn Easy Apply
+    easy.job.external_url = "https://www.linkedin.com/jobs/view/1"
+    session.commit()
+    for app in (a, easy):
+        r = owner_client.post(f"/api/applications/{app.id}/apply")
+        assert r.status_code == 409 and r.json()["detail"] == "Apply on company site"
+        session.refresh(app)
+        assert app.status == "matched" and app.priority is False
+    assert q.kicked == []

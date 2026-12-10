@@ -392,3 +392,66 @@ def test_absorbed_false_invite_is_remembered_too(session):
     cands, _ = select_new_matches(session, [inv], [spec(id=1)], NOW + timedelta(days=31))
     assert cands == []
     assert session.scalar(select(func.count()).select_from(Application)) == 1
+
+
+# --- Apify sources -------------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+from jobapp.models import Application, WorkdayCompany  # noqa: E402
+from jobapp.portals.base import InviteInfo, found_via_label, portal_label  # noqa: E402
+from sqlalchemy import select  # noqa: E402
+
+GH_URL = "https://boards.greenhouse.io/globex/jobs/1234567"
+LI_URL = "https://www.linkedin.com/jobs/view/4000000003"
+SRC_WD = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/X_R1"
+
+
+@pytest.fixture
+def src_store(session):
+    def store(portal, pid, url, **kw):
+        auto = kw.pop("auto_apply", True)
+        handoff = kw.pop("handoff_auto_apply", False)
+        c = select_new_matches(session, [posting(pid, portal=portal, company=pid, found_via=portal, **kw)],
+                               [spec(id=1)], NOW)[0][0]
+        return store_match(session, c, JobDetail(description="x", external_url=url), NOW,
+                           auto_apply=auto, handoff_auto_apply=handoff)
+
+    return store
+
+
+def test_store_match_never_queues_source_job_without_workday(src_store):
+    # auto_apply is True: even so, none of these may queue (no apply adapter for them)
+    assert src_store("linkedin", "L1", LI_URL).status == "matched"  # Easy Apply: kind "other"
+    assert src_store("linkedin", "L1b", LI_URL, handoff_auto_apply=True).status == "matched"
+    assert src_store("careers", "C1", GH_URL, handoff_auto_apply=True).status == "matched"
+    assert src_store("linkedin", "L2", None).status == "matched"  # external_kind None, still no adapter
+    assert src_store("careers", "C2", SRC_WD, handoff_auto_apply=True).status == "queued"
+    assert src_store("careers", "C3", SRC_WD, handoff_auto_apply=False).status == "matched"
+
+
+def test_easy_apply_row_is_other_kind_and_never_queued(src_store):
+    app = src_store("linkedin", "EA", LI_URL, handoff_auto_apply=True)
+    assert app.job.external_kind == "other" and app.status == "matched"
+    assert [e.kind for e in app.events] == ["matched"]
+
+
+def test_source_workday_url_upserts_company(src_store, session):
+    src_store("careers", "C1", SRC_WD)
+    src_store("linkedin", "L1", "https://globex.wd5.myworkdayjobs.com/en-US/Ext/job/Y_R2")
+    src_store("careers", "C2", GH_URL)
+    rows = {c.tenant: c.source for c in session.scalars(select(WorkdayCompany))}
+    assert rows == {"acme": "careers", "globex": "linkedin"}
+
+
+def test_portal_and_found_via_labels(src_store):
+    li = src_store("linkedin", "L1", LI_URL).job
+    cw = src_store("careers", "C1", SRC_WD).job
+    cg = src_store("careers", "C2", GH_URL).job
+    post = src_store("linkedin_posts", "P1", LI_URL).job
+    assert portal_label(li) == "LinkedIn"
+    assert portal_label(cw) == "Company careers → Workday"
+    assert portal_label(cg) == "Company careers"
+    assert portal_label(post) == "LinkedIn post"
+    assert found_via_label("linkedin_post") == "LinkedIn post"
+    assert found_via_label("linkedin") == "Search"

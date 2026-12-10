@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -9,8 +10,10 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
 from jobapp.api import answers as answers_api, applications, connections as connections_api, home, profiles, resume as resume_api, settings as settings_api, workday as workday_api
+from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
+from jobapp.portals.apify_sources import CareersSource, LinkedInJobsSource, LinkedInPostsSource
 from jobapp.portals.workday.adapter import WorkdayAdapter
 from jobapp.config import Settings, get_secret, get_settings
 from jobapp.locks import PortalLocks
@@ -32,6 +35,14 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     adapters = {"naukri": NaukriAdapter(browser),
                 "workday": WorkdayAdapter(browser, lambda: Session(engine), settings=settings)}
 
+    # One client for every Apify source. Verification stays on: __main__ has already pointed Python's
+    # TLS at the system trust store (jobapp.tls), so the default context is the right one.
+    apify_http = httpx.AsyncClient(verify=True)
+    apify_client = ApifyClient(apify_http, lambda: get_secret("apify_token"))
+    sources = {s.name: s for s in (LinkedInJobsSource(apify_client, lambda: Session(engine)),
+                                   CareersSource(apify_client, lambda: Session(engine)),
+                                   LinkedInPostsSource(apify_client, lambda: Session(engine)))}
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         try:
@@ -39,7 +50,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                 locks = PortalLocks()
                 app.state.apply_queue = ApplyQueue(lambda: Session(engine), adapters, locks, browser=browser,
                                                    screenshots_dir=settings.data_dir / "screenshots")
-                app.state.scheduler = ScanScheduler(lambda: Session(engine), adapters, browser=browser,
+                app.state.scheduler = ScanScheduler(lambda: Session(engine), {**adapters, **sources}, browser=browser,
                                                     locks=locks, after_scan=app.state.apply_queue.kick)
                 app.state.apply_queue.start()
                 app.state.scheduler.start()
@@ -54,11 +65,13 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                     except Exception:
                         log.exception("stopping %s failed", type(worker).__name__)
             await browser.close()
+            await apify_http.aclose()
 
     app = FastAPI(title="jobapp", lifespan=lifespan)
     app.state.settings = settings
     app.state.engine = engine
-    app.state.portals = list(adapters)
+    app.state.portals = [*adapters, *sources]
+    app.state.apify_http = apify_http
     app.state.scheduler = None
     app.state.apply_queue = None
 

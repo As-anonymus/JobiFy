@@ -73,4 +73,26 @@ def test_input_rotates_keywords():
 
 def test_to_postings_filters():
     out = LinkedInPostsSource(None, None, clock=lambda: NOW).to_postings(list(items().values()))
-    assert {p.portal_job_id for p in out} == {"p-mail", "p-workday", "p-form", "p-dm"}
+    assert {p.portal_job_id for p in out} == {"p-mail", "p-workday", "p-form", "p-dm", "p-iamhiring",
+                                              "p-imhiring", "p-hiringnow", "p-prefix"}
+
+
+def test_seeker_patterns_drop_job_seeker_posts():
+    for pid in ("p-seeker3", "p-seeker4", "p-seeker5"):
+        assert post(pid) is None, pid
+    assert classify_post("Looking for a role in Pune. Anyone hiring for a developer?") is False
+    assert classify_post("Actively looking, hiring managers please reach out. Hiring for a role?") is False
+
+
+def test_open_to_work_needs_word_boundaries():
+    assert classify_post("We are hiring a Data Engineer. Our culture is not about being an open to workplace.") is True
+    assert classify_post("hiring for a dev. Reopen to workflows") is True
+    assert classify_post("hiring for a dev. open to work") is False
+
+
+def test_i_am_hiring_variants_are_strong_hiring_signals():
+    for pid in ("p-iamhiring", "p-imhiring", "p-hiringnow"):
+        p = post(pid)  # seeker phrases in these posts do not drop them
+        assert p is not None, pid
+    assert classify_post("I\u2019m hiring. Open to work chats welcome") is True
+    assert classify_post("Open to work. #hiringnow") is True

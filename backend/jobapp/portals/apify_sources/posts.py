@@ -26,13 +26,16 @@ MAX_TITLE = 80
 MAX_MESSAGE = 2000
 
 _HIRING = re.compile(
-    r"\b(we(?:'|’)?re hiring|we are hiring|is hiring|are hiring|now hiring|hiring (?:for|a|an)\b|#hiring|"
+    r"(?<!\w)(we(?:'|’)?re hiring|we are hiring|i am hiring|i(?:'|’)m hiring|#hiringnow|is hiring|are hiring|now hiring|hiring (?:for|a|an)\b|#hiring|"
     r"hiring:|we(?:'|’)?re looking for|we are looking for|looking for (?:a|an)\b|opening for|"
     r"openings? (?:for|in)|vacanc(?:y|ies)|join our team|send (?:your )?(?:cv|resume|résumé))", re.I)
 _SEEKER = re.compile(
-    r"(#opentowork|open to work|open for opportunities|(?:i am|i'm|i’m) (?:currently )?(?:looking|seeking|searching)"
+    r"(#opentowork|\bopen to work\b|\bactively looking\b|open for opportunities|"
+    r"looking for (?:a|an) (?:job|role|position|opportunity|referral)|"
+    r"(?:i am|i'm|i’m) (?:currently )?(?:looking|seeking|searching)"
     r"|looking for (?:a )?new (?:role|opportunit|job|position|chapter)|seeking (?:a )?new)", re.I)
-_STRONG_HIRING = re.compile(r"(we(?:'|’)?re hiring|we are hiring|is hiring|now hiring|#hiring)", re.I)
+_STRONG_HIRING = re.compile(
+    r"(we(?:'|’)?re hiring|we are hiring|i am hiring|i(?:'|’)m hiring|is hiring|now hiring|#hiring|#hiringnow)", re.I)
 _ROLE = re.compile(
     r"(?:hiring|looking for|opening for|vacancy for)\s*[:\-]?\s*(?:(?:an?|the|for)\s+)*([^\n.!,;|#@:()]+)", re.I)
 _ROLE_STOP = re.compile(r"\s+(?:in|at|with|to|for|who|—|-)\s+.*$", re.I)

@@ -3,12 +3,13 @@ import random
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from helpers import DETAIL, NOW, FakeAdapter, RecordingBrowser, no_sleep, posting
+from helpers import DETAIL, NOW, FakeAdapter, RecordingBrowser, no_sleep, posting, spec
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from jobapp import scanner
+from jobapp.ingest import select_new_matches
 from jobapp.models import AppSettings, Application, Job, PortalSettings, PortalState
 from jobapp.portals.base import PortalError, PortalNeedsLogin
 from jobapp.scanner import ScanScheduler, run_scan
@@ -853,3 +854,230 @@ async def test_search_leftovers_alone_do_not_reread_reco(session, profile_row):
     stats = await run_scan(session, RecoAdapter(postings=postings, reco=reco), NOW, no_sleep, no_sleep)
     assert stats["deferred"] == 3 and stats["reco_seen"] == 1
     assert session.get(PortalState, "naukri").reco_next_at == NOW + timedelta(hours=2)
+
+
+# --- Apify sources -------------------------------------------------------------------------------
+
+import httpx  # noqa: E402
+
+from jobapp import apify  # noqa: E402
+from jobapp.apify import ACTORS, ApifyAuthError, ApifyClient, ApifyCreditError, BudgetSkip  # noqa: E402
+from jobapp.models import ApifyUsage  # noqa: E402
+from jobapp.portals.apify_sources import LinkedInJobsSource  # noqa: E402
+from jobapp.portals.base import InviteInfo  # noqa: E402
+
+
+class _InlineAdapter(FakeAdapter):
+    details_inline = True
+
+    def __init__(self, postings=(), raises=None, name="linkedin"):
+        super().__init__(postings, raises, name=name)
+
+    async def fetch_details(self, p):
+        from jobapp.portals.base import JobDetail
+
+        return JobDetail(description="x", external_url=p.external_url)
+
+
+def _no_http(request):
+    raise AssertionError(f"unexpected request {request.url}")
+
+
+async def test_source_without_token_needs_token_no_http(session, profile_row, monkeypatch):
+    monkeypatch.setattr(apify, "has_token", lambda: False)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(_no_http))
+    src = LinkedInJobsSource(ApifyClient(http, lambda: "tok"), lambda: Session(session.get_bind()))
+    stats = await run_scan(session, src, NOW, no_sleep, no_sleep)
+    state = session.get(PortalState, "linkedin")
+    assert state.health == "needs_token" and state.last_error == "Apify token missing or invalid"
+    assert stats == {"error": "needs_token"}
+    await http.aclose()
+
+
+async def test_inline_source_stores_all_matches(session, profile_row):
+    posts = [posting(f"L{i}", portal="linkedin", company=f"Co{i}", url=f"https://www.linkedin.com/jobs/view/{i}",
+                     external_url="https://boards.greenhouse.io/x/jobs/1") for i in range(30)]
+
+    async def boom():
+        raise AssertionError("delay awaited")
+
+    stats = await run_scan(session, _InlineAdapter(posts), NOW, boom, boom)
+    assert stats["new"] == 30 and stats["deferred"] == 0
+    assert session.scalar(select(func.count()).select_from(Application)) == 30
+
+
+async def test_budget_skip_recorded_not_error(session, profile_row):
+    session.get(PortalState, "linkedin").health = "error"
+    session.get(PortalState, "linkedin").last_error = "old"
+    session.commit()
+    stats = await run_scan(session, _InlineAdapter(raises=BudgetSkip("Monthly Apify budget reached")),
+                           NOW, no_sleep, no_sleep)
+    state = session.get(PortalState, "linkedin")
+    assert stats == {"skipped": "Monthly Apify budget reached"} == state.last_stats
+    assert state.health == "error" and state.last_error == "old"  # unchanged
+
+
+async def test_budget_skip_keeps_earlier_profiles_postings(session, profile_row):
+    from jobapp.models import Profile
+
+    session.add(Profile(name="second", keywords=["python"], locations=["Pune"], work_modes=["hybrid"]))
+    session.commit()
+
+    class Second(_InlineAdapter):
+        async def discover(self, profile):
+            self.calls += 1
+            if self.calls == 2:
+                raise BudgetSkip("Monthly Apify budget reached")
+            return list(self.postings)
+
+    stats = await run_scan(session, Second([posting("L1", portal="linkedin",
+                                                    external_url="https://x.example.com/1")]),
+                           NOW, no_sleep, no_sleep)
+    assert stats["new"] == 1 and stats["skipped"] == "Monthly Apify budget reached"
+
+
+async def test_credit_error_pauses_until_next_month(session, profile_row):
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    stats = await run_scan(session, _InlineAdapter(raises=ApifyCreditError("Apify credit exhausted")),
+                           now, no_sleep, no_sleep)
+    state = session.get(PortalState, "linkedin")
+    assert state.health == "error"
+    assert state.last_error == "Apify credit used up — sources paused until next month"
+    assert state.next_scan_at == datetime(2027, 1, 1, tzinfo=timezone.utc)
+    assert "error" in stats
+    # December -> January rolls the year; a non-December month does not
+    await run_scan(session, _InlineAdapter(raises=ApifyCreditError("x")),
+                   datetime(2026, 3, 31, 23, 0, tzinfo=timezone.utc), no_sleep, no_sleep)
+    assert session.get(PortalState, "linkedin").next_scan_at == datetime(2026, 4, 1, tzinfo=timezone.utc)
+
+
+async def test_auth_error_from_actor_is_needs_token(session, profile_row):
+    await run_scan(session, _InlineAdapter(raises=ApifyAuthError("Apify authorization failed")),
+                   NOW, no_sleep, no_sleep)
+    state = session.get(PortalState, "linkedin")
+    assert state.health == "needs_token" and state.last_error == "Apify token missing or invalid"
+
+
+async def test_transport_error_is_ordinary_portal_error(session, profile_row):
+    await run_scan(session, _InlineAdapter(raises=httpx.ConnectTimeout("")), NOW, no_sleep, no_sleep)
+    state = session.get(PortalState, "linkedin")
+    assert state.health == "error" and state.last_error == "ConnectTimeout"
+
+
+async def test_linkedin_post_uses_normal_scoring(session, profile_row):
+    def post(pid, text):
+        return posting(pid, portal="linkedin_posts", title="Hiring", company=f"Co{pid}", work_mode=None,
+                       exp_min=None, exp_max=None, skills=(), description=text, found_via="linkedin_post",
+                       url=f"https://www.linkedin.com/posts/{pid}", external_url=f"https://www.linkedin.com/posts/{pid}",
+                       invite=InviteInfo("form", "linkedin_post", f"https://www.linkedin.com/posts/{pid}", text, None))
+
+    old = post("P3", "We're hiring a Data Scientist with Machine Learning").__class__(
+        **{**post("P3", "We're hiring a Data Scientist with Machine Learning").__dict__,
+           "posted_at": NOW - timedelta(days=30)})
+    posts = [post("P1", "We're hiring a plumber"), post("P2", "We're hiring a Machine Learning engineer"), old]
+    cands, stats = select_new_matches(session, posts, [spec(id=1, min_score=10)], NOW)
+    assert [c.posting.portal_job_id for c in cands] == ["P2"]
+    assert cands[0].match.score < 100 and stats["filtered"] == 2 and "invites_marked" not in stats
+
+
+async def test_post_duplicate_is_not_absorbed(session, profile_row):
+    from jobapp.ingest import absorb_invite  # noqa: F401
+
+    stored = posting("S1", company="Acme Health", title="Data Scientist")
+    c = select_new_matches(session, [stored], [spec(id=1)], NOW)[0][0]
+    from jobapp.ingest import store_match
+
+    store_match(session, c, DETAIL, NOW)
+    post = posting("P9", portal="linkedin_posts", company="Acme Health", title="Data Scientist",
+                   found_via="linkedin_post", description="Machine Learning Data Scientist",
+                   invite=InviteInfo("form", "linkedin_post", "https://f.example.com", "m", None))
+    cands, stats = select_new_matches(session, [post], [spec(id=1)], NOW)
+    assert cands == [] and stats["duplicate"] == 1 and "invites_marked" not in stats
+    assert session.get(Application, 1).job.invite_kind is None
+
+
+async def test_source_reschedule_uses_fixed_interval(engine, monkeypatch):
+    async def noop(*a, **k):
+        return {}
+
+    monkeypatch.setattr(scanner, "run_scan", noop)
+    monkeypatch.setattr(scanner, "now_utc", lambda: NOW)  # 11:30 IST, active (naukri hours)
+    adapters = {"naukri": FakeAdapter(), "linkedin": _InlineAdapter(), "careers": _InlineAdapter(name="careers")}
+    sched = ScanScheduler(lambda: Session(engine), adapters, random.Random(1))
+    sched._scheduler.start()
+    try:
+        await sched._run("linkedin")
+        await sched._run("careers")
+        with Session(engine) as s:
+            assert s.get(PortalState, "linkedin").next_scan_at == NOW + ACTORS["linkedin"].interval
+            assert s.get(PortalState, "careers").next_scan_at == NOW + ACTORS["careers"].interval
+    finally:
+        sched.shutdown()
+
+
+async def test_source_reschedule_outside_hours_moves_to_window_start(engine, monkeypatch):
+    async def noop(*a, **k):
+        return {}
+
+    now = datetime(2026, 12, 3, 21, 30, tzinfo=timezone.utc)  # 03:00 IST: inactive
+    monkeypatch.setattr(scanner, "run_scan", noop)
+    monkeypatch.setattr(scanner, "now_utc", lambda: now)
+    sched = ScanScheduler(lambda: Session(engine), {"naukri": FakeAdapter(), "linkedin": _InlineAdapter()},
+                          random.Random(1))
+    sched._scheduler.start()
+    try:
+        await sched._run("linkedin")
+        with Session(engine) as s:
+            nxt = s.get(PortalState, "linkedin").next_scan_at
+        assert datetime(2026, 12, 4, 3, 30, tzinfo=timezone.utc) <= nxt <= datetime(2026, 12, 4, 3, 35, tzinfo=timezone.utc)
+    finally:
+        sched.shutdown()
+
+
+async def test_credit_pause_survives_reschedule(engine, monkeypatch):
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)  # 17:30 IST
+    monkeypatch.setattr(scanner, "now_utc", lambda: now)
+    sched = ScanScheduler(lambda: Session(engine),
+                          {"naukri": FakeAdapter(), "linkedin": _InlineAdapter(raises=ApifyCreditError("x"))},
+                          random.Random(1))
+    # a profile is needed for discover to run
+    with Session(engine) as s:
+        from jobapp.models import Profile
+
+        s.add(Profile(name="p", keywords=["python"], locations=["Pune"], work_modes=["hybrid"]))
+        s.commit()
+    sched._scheduler.start()
+    try:
+        await sched._run("linkedin")
+        with Session(engine) as s:
+            nxt = s.get(PortalState, "linkedin").next_scan_at
+        assert nxt >= datetime(2027, 1, 1, tzinfo=timezone.utc)
+    finally:
+        sched.shutdown()
+
+
+async def test_source_scan_kicks_only_workday(engine, monkeypatch):
+    async def noop(*a, **k):
+        return {}
+
+    monkeypatch.setattr(scanner, "run_scan", noop)
+    monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
+    kicked = []
+    adapters = {"naukri": FakeAdapter(), "workday": FakeAdapter(name="workday"), "linkedin": _InlineAdapter()}
+    sched = ScanScheduler(lambda: Session(engine), adapters, random.Random(1), after_scan=kicked.append)
+    sched._scheduler.start()
+    try:
+        await sched._run("linkedin")
+    finally:
+        sched.shutdown()
+    assert kicked == ["workday"]
+
+
+async def test_scan_now_for_source_uses_naukri_hours(engine, monkeypatch):
+    sched = _sched(engine, monkeypatch, now=datetime(2026, 12, 3, 21, 30, tzinfo=timezone.utc))
+    sched._adapters["linkedin"] = _InlineAdapter()
+    sched._scheduler.start()
+    try:
+        assert sched.scan_now("linkedin") == "inactive"
+    finally:
+        sched.shutdown()
