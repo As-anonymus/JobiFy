@@ -199,6 +199,8 @@ class ApplicationCard(BaseModel):
     found_label: str = "Search"
     applied_at: datetime | None = None  # the first "applied" event: when the job was applied to
     last_event: EventOut | None = None  # the newest event: the card's "last activity" line
+    interview_at: datetime | None = None
+    interview_note: str | None = None
     can_takeover: bool = False  # Take over is offered: needs_answer / failed on a portal with an adapter
 
 
@@ -306,6 +308,19 @@ class WorkerOut(BaseModel):
     portals: list[PortalHealthOut]
 
 
+class UpcomingOut(BaseModel):
+    app_id: int
+    company: str
+    title: str
+    interview_at: datetime
+    note: str | None = None
+
+
+class InterviewIn(BaseModel):
+    interview_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
 class HomeOut(BaseModel):
     today: TodayOut
     worker: WorkerOut
@@ -316,6 +331,7 @@ class HomeOut(BaseModel):
     series: SeriesOut = Field(default_factory=SeriesOut)
     last_synced_at: datetime | None = None
     owner_name: str = ""
+    upcoming: list[UpcomingOut] = Field(default_factory=list)
 
 
 AnswerKind = Literal["text", "number", "yes_no", "choice", "date", "month", "year"]

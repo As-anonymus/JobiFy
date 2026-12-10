@@ -12,6 +12,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from . import push
 from .answers import AnswerBank
 from .browser import BrowserManager
 from .locks import PortalLocks
@@ -428,6 +429,8 @@ class ApplyQueue:
             app.status = "needs_answer" if takeover is not None else "queued"
             kind, detail = "requeued", "login required"
             state = _portal_state(session, portal)
+            if state.health != "needs_login":
+                push.notify("needs_login", "Login needed", needs_login_message(portal), "/")
             state.health, state.last_error = "needs_login", needs_login_message(portal)
         elif result.outcome == "applied":
             app.status, app.last_error = "applied", ""
@@ -457,6 +460,11 @@ class ApplyQueue:
         if takeover is not None:
             session.add(ApplicationEvent(application_id=app.id, kind="takeover_ended", source=portal,
                                          detail=takeover.reason or "done", at=now))
+        elif kind == "applied":
+            push.notify("applied", "Application sent", f"{app.job.company} - {app.job.title}", "/tracker")
+        elif kind == "needs_answer":
+            push.notify("needs_answer", "Needs your answer", f"{app.job.company} - {app.job.title}",
+                        "/review?seg=needs")
 
     @staticmethod
     def _hand_off(session: Session, app: Application, url: str) -> tuple[str, str]:

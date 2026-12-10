@@ -8,7 +8,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from jobapp.api.schemas import (
-    AnswersIn, ApplicationCard, ApplicationDetail, ReviewOut, StatusIn, TrackerOut,
+    AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, ReviewOut, StatusIn, TrackerOut,
 )
 from jobapp.answers import Question, date_kind, record_answer, valid_date_answer
 from jobapp.auth import require_owner
@@ -17,7 +17,7 @@ from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, Job
 from jobapp.portals.base import SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, portal_label
 from jobapp.takeover import takeover_eligible
-from jobapp.timeutil import now_utc
+from jobapp.timeutil import local_tz, now_utc
 
 router = APIRouter(prefix="/api", tags=["applications"], dependencies=[Depends(require_owner)])
 
@@ -59,6 +59,8 @@ def card(app: Application) -> ApplicationCard:
         "found_label": found_via_label(app.job.found_via),
         "applied_at": applied,
         "last_event": events[-1] if events else None,
+        "interview_at": app.interview_at,
+        "interview_note": app.interview_note,
         "can_takeover": takeover_eligible(app),
     }, from_attributes=True)
 
@@ -122,6 +124,23 @@ def review(session: Session = Depends(get_session)):
         needs_answer=[card(a) for a in rows if a.status == "needs_answer"],
         skipped=[card(a) for a in skipped],
     )
+
+
+@router.put("/applications/{app_id}/interview", response_model=ApplicationCard)
+def set_interview(app_id: int, body: InterviewIn, session: Session = Depends(get_session)):
+    """Set or clear the interview date. A naive time is the owner's local time; it is stored as UTC."""
+    app = _get(session, app_id)
+    if app.status != "interview":
+        raise HTTPException(status_code=409, detail="Only an application in Interview has an interview date")
+    at = body.interview_at
+    if at is not None and at.tzinfo is None:
+        at = at.replace(tzinfo=local_tz())
+    app.interview_at = at
+    note = (body.note or "").strip()
+    app.interview_note = note or None
+    app.updated_at = now_utc()
+    session.commit()
+    return card(_get(session, app_id))
 
 
 @router.post("/applications/{app_id}/skip", response_model=ApplicationCard)

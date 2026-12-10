@@ -9,7 +9,7 @@ from jobapp.api.schemas import HomeOut
 from jobapp.apply_queue import ApplyQueue, applied_today
 from jobapp.auth import require_owner
 from jobapp.db import get_session
-from jobapp.models import (PORTALS, SOURCE_PORTALS, AppSettings, Application, ApplicationEvent, PortalSettings,
+from jobapp.models import (PORTALS, Job, SOURCE_PORTALS, AppSettings, Application, ApplicationEvent, PortalSettings,
                            PortalState, Profile, ScanLog)
 from jobapp.timeutil import local_date, local_day_bounds, local_midnight_utc, now_utc
 
@@ -126,6 +126,11 @@ def home(request: Request, session: Session = Depends(get_session)):
         select(Application).where(Application.status.in_(("needs_answer", "failed")))
         .order_by(Application.updated_at.desc(), Application.id.desc()).limit(10)
         .options(*with_relations())).all()
+    upcoming = session.execute(
+        select(Application.id, Job.company, Job.title, Application.interview_at, Application.interview_note)
+        .join(Job, Job.id == Application.job_id)
+        .where(Application.status == "interview", Application.interview_at > now)
+        .order_by(Application.interview_at, Application.id).limit(5)).all()
     settings = session.get(AppSettings, 1)
     metrics, series = _metrics_and_series(session, now)
     today_logs = session.scalars(select(ScanLog).where(ScanLog.at >= start, ScanLog.at < end)).all()
@@ -145,4 +150,6 @@ def home(request: Request, session: Session = Depends(get_session)):
         "needs_you": [card(a) for a in needs_you],
         "pipeline": {s: counts.get(s, 0) for s in PIPELINE_STATUSES},
         "replies_7d": replies_7d,
+        "upcoming": [{"app_id": i, "company": c, "title": t, "interview_at": at, "note": n}
+                     for i, c, t, at, n in upcoming],
     }

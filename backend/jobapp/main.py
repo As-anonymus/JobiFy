@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
 from jobapp.takeover import TakeoverRegistry
-from jobapp.api import activity as activity_api, analytics as analytics_api, answers as answers_api, applications, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api
+from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
@@ -24,6 +24,7 @@ from jobapp.portals.linkedin.linkcheck import LinkChecker
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
 
+from jobapp import push
 from jobapp.resume_versions import seed_v1
 
 log = logging.getLogger(__name__)
@@ -86,6 +87,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app = FastAPI(title="jobapp", lifespan=lifespan)
     app.state.settings = settings
     app.state.engine = engine
+    push.configure(lambda: Session(engine))
     app.state.portals = [*adapters, *sources]
     app.state.apify_http = apify_http
     app.state.scheduler = None
@@ -120,6 +122,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(workday_api.router)
     app.include_router(connections_api.router)
     app.include_router(takeover_api.router)
+    app.include_router(push_api.router)
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:

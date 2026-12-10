@@ -16,6 +16,7 @@ dependencies = [
     "truststore>=0.10.5",
     "rapidfuzz>=3.14.7",
     "pypdf",
+    "pywebpush",
 ]
 
 [build-system]

@@ -146,3 +146,16 @@ def fake_keyring(monkeypatch):
     monkeypatch.setattr(keyring, "set_password", lambda service, name, value: store.__setitem__((service, name), value))
     monkeypatch.setattr(keyring, "delete_password", delete_password)
     return store
+
+
+@pytest.fixture(autouse=True)
+def _push_isolation(monkeypatch):
+    """Push never reaches a real service or the real DB/Keychain from a test: a recording fake sender, no
+    session factory (until a test configures one) and clean grouping state."""
+    from jobapp import push
+
+    sent: list[tuple[dict, str]] = []
+    monkeypatch.setattr(push, "_sender", lambda sub, payload, vapid: sent.append((sub, payload)))
+    monkeypatch.setattr(push, "_session_factory", None)
+    push.reset()
+    return sent

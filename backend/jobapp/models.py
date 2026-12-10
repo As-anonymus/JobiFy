@@ -128,6 +128,8 @@ class Application(Base):
     priority: Mapped[bool] = mapped_column(default=False)
     last_error: Mapped[str] = mapped_column(default="")
     screenshot_path: Mapped[str | None] = mapped_column(default=None)
+    interview_at: Mapped[datetime | None] = _tstamp(default=None)  # UTC; the owner enters it in local time
+    interview_note: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
     updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
 
@@ -376,4 +378,15 @@ class WorkdayCompany(Base):
     next_scan_at: Mapped[datetime | None] = _tstamp(default=None)
     fail_streak: Mapped[int] = mapped_column(default=0)
     last_error: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+
+class PushSubscription(Base):
+    """A browser's Web Push subscription. The endpoint and keys are secrets: never logged or returned."""
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    endpoint: Mapped[str] = mapped_column(unique=True)
+    p256dh: Mapped[str]
+    auth: Mapped[str]
     created_at: Mapped[datetime] = _tstamp(default=now_utc)

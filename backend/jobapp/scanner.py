@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from .browser import BrowserManager
 from .apify import ACTORS, ApifyAuthError, ApifyCreditError, BudgetSkip
 from .ingest import absorb_invite, is_invite, already_stored, remember_seen, select_new_matches, store_match
+from . import push
 from .locks import PortalLocks
 from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile, ScanLog
 from .pacing import is_active, next_scan_delay, seconds_until_active
@@ -207,6 +208,8 @@ async def run_scan(
                         handoff_auto_apply=handoff_can_apply and profile.auto_apply_for("workday"))
     except PortalNeedsLogin:
         session.rollback()
+        if state.health != "needs_login":
+            push.notify("needs_login", "Login needed", needs_login_message(adapter.name), "/")
         state.health, state.last_error = "needs_login", needs_login_message(adapter.name)
         session.commit()
         return {"error": "needs_login"}
