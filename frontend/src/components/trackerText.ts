@@ -14,6 +14,7 @@ const EVENT_TEXT: Record<string, string> = {
   needs_answer: "Needs answers",
   invited: "Recruiter invite",
   unskipped: "Restored",
+  routed: "Back to Review",
 };
 
 /** "Recruiter viewed", "Marked Interview": what the latest event says happened. */

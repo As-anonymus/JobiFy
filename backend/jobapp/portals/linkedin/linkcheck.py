@@ -222,10 +222,16 @@ class LinkChecker:
             job.external_url, job.external_kind = link, "workday"
             _upsert_workday_company(session, link, job.company, "linkedin")
             profile = session.get(Profile, app.profile_id) if app.profile_id else None
-            if app.status == "matched" and profile is not None and profile.auto_apply_for("workday"):
+            workday_auto = profile is not None and profile.auto_apply_for("workday")
+            if app.status == "matched" and workday_auto:
                 app.status, app.updated_at = "queued", now
                 session.add(ApplicationEvent(application_id=app.id, kind="queued", source="auto",
                                              detail="Apply link goes to Workday", at=now))
+            elif app.status == "queued" and not workday_auto and _queued_by(session, app.id) != "owner":
+                # queued automatically for Easy Apply; Workday auto-apply is off, so it waits in Review
+                app.status, app.updated_at = "matched", now
+                session.add(ApplicationEvent(application_id=app.id, kind="routed", source="linkedin_links",
+                                             detail="Apply link goes to Workday; Workday auto-apply is off", at=now))
         else:
             stats["other"] += 1
             job.external_url, job.external_kind = link, "other"
@@ -234,3 +240,10 @@ class LinkChecker:
                 session.add(ApplicationEvent(application_id=app.id, kind="failed", source="linkedin_links",
                                              detail=NOT_EASY_APPLY, at=now))
             app.last_error = NOT_EASY_APPLY
+
+
+def _queued_by(session: Session, app_id: int) -> str | None:
+    """Source of the application's latest "queued" event: "owner" when the owner queued it by hand."""
+    return session.scalar(select(ApplicationEvent.source)
+                          .where(ApplicationEvent.application_id == app_id, ApplicationEvent.kind == "queued")
+                          .order_by(ApplicationEvent.id.desc()).limit(1))

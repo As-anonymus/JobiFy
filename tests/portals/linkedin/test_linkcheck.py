@@ -147,6 +147,20 @@ async def test_linkcheck_workday_link_without_auto_apply_stays_in_review(session
     assert session.get(Job, app.job_id).external_kind == "workday" and len(session.scalars(select(WorkdayCompany)).all()) == 1
 
 
+async def test_linkcheck_auto_queued_job_routed_to_workday_without_auto_apply_returns_to_review(session, fx, make):
+    auto = make("1", status="queued")
+    auto.events.append(ApplicationEvent(kind="queued", source="auto", at=auto.updated_at))
+    mine = make("2", status="queued")
+    mine.events.append(ApplicationEvent(kind="queued", source="owner", at=mine.updated_at))
+    session.commit()
+    for n in ("1", "2"):
+        fx.pages[link(n)] = (WD_HTML, link(n))
+    await checker(session, fx).run_once()
+    session.expire_all()
+    assert session.get(Application, auto.id).status == "matched"  # Workday auto-apply is off
+    assert session.get(Application, mine.id).status == "queued"  # the owner asked for this one
+
+
 async def test_linkcheck_easy_apply_job_unchanged_but_marked_checked(session, fx, make):
     app = make("1", status="queued")
     stats = await checker(session, fx).run_once()
