@@ -542,6 +542,23 @@ describe("Home dashboard", () => {
     expect(within(feed).getAllByRole("link")).toHaveLength(1);
   });
 
+  test("Live activity collapses and expands, and the choice is remembered", async () => {
+    localStorage.removeItem("home.activity");
+    const items = [{ id: "e5", at: new Date().toISOString(), kind: "applied", text: "Applied to X at Y", app_id: 9, portal: "naukri" }];
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": full, "/api/activity?limit=30": items });
+    renderHome();
+    await screen.findByRole("list", { name: "Recent activity" });
+    const toggle = screen.getByRole("button", { name: "Live activity" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list", { name: "Recent activity" })).not.toBeInTheDocument();
+    expect(localStorage.getItem("home.activity")).toBe("closed");
+    await userEvent.click(toggle);
+    expect(await screen.findByRole("list", { name: "Recent activity" })).toBeInTheDocument();
+    localStorage.removeItem("home.activity");
+  });
+
   test("with no activity the feed shows an empty state", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": full, "/api/activity?limit=30": [] });
     renderAt("/");

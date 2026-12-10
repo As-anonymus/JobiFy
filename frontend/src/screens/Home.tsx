@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
-import { Bell, BriefcaseBusiness, CalendarCheck, MessageSquareReply, Sparkles } from "lucide-react";
+import { Bell, ChevronDown, BriefcaseBusiness, CalendarCheck, MessageSquareReply, Sparkles } from "lucide-react";
 import { Skeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -44,12 +44,29 @@ const WATCH_GIVE_UP_MS = 60_000;
 type Watch = { since: number; seen: boolean; lastScan: string | null };
 
 /** A titled region of the dashboard; the heading names it for screen readers (and tests). */
-function Section({ title, className, ref, children }: { title: string; className?: string; ref?: Ref<HTMLElement>; children: ReactNode }) {
+function Section({ title, className, ref, collapseKey, children }:
+  { title: string; className?: string; ref?: Ref<HTMLElement>; collapseKey?: string; children: ReactNode }) {
   const id = useId();
+  const [open, setOpen] = useState(() => !collapseKey || localStorage.getItem(collapseKey) !== "closed");
+  const toggle = () => {
+    setOpen((was) => {
+      if (collapseKey) localStorage.setItem(collapseKey, was ? "closed" : "open");
+      return !was;
+    });
+  };
   return (
     <section aria-labelledby={id} className={className} ref={ref}>
-      <h3 id={id}>{title}</h3>
-      {children}
+      {collapseKey ? (
+        <h3 id={id}>
+          <button type="button" className="sect-toggle" aria-expanded={open} onClick={toggle}>
+            {title}
+            <ChevronDown size={18} aria-hidden="true" className={open ? "chev open" : "chev"} />
+          </button>
+        </h3>
+      ) : (
+        <h3 id={id}>{title}</h3>
+      )}
+      {open && children}
     </section>
   );
 }
@@ -318,7 +335,7 @@ export default function Home() {
         </div>
       </Section>
 
-      <Section title="Live activity">
+      <Section title="Live activity" collapseKey="home.activity">
         <ActivityFeed />
       </Section>
 
