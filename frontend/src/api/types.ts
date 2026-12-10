@@ -97,6 +97,8 @@ export interface ApplicationCard {
   last_error: string;
   has_screenshot: boolean;
   portal_label: string;
+  found_via: string;
+  found_label: string;
   invite?: Invite | null;
 }
 

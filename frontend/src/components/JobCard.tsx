@@ -22,6 +22,7 @@ export function JobCard({ card, actions }: { card: ApplicationCard; actions?: Re
   const { job } = card;
   const chips = [
     card.portal_label || (job.portal && chipLabel(job.portal)),
+    !card.invite && card.found_label,
     postedAgo(job.posted_at),
     job.work_mode && chipLabel(job.work_mode),
     job.job_type && chipLabel(job.job_type),

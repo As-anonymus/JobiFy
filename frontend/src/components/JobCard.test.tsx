@@ -43,3 +43,18 @@ test("non-invite job title still links to the job", () => {
   render(<JobCard card={CARD_92} />);
   expect(screen.getByRole("link", { name: new RegExp(CARD_92.job.title) })).toHaveAttribute("href", CARD_92.job.url);
 });
+
+test("shows where a recommended job came from", () => {
+  render(<JobCard card={{ ...CARD_92, found_via: "reco_handpicked", found_label: "Handpicked" }} />);
+  expect(screen.getByText("Handpicked")).toBeInTheDocument();
+});
+
+test("shows Search for search jobs and no source chip for invites", () => {
+  const { unmount } = render(<JobCard card={{ ...CARD_92, found_via: "search", found_label: "Search" }} />);
+  expect(screen.getByText("Search")).toBeInTheDocument();
+  unmount();
+  const invite = { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null };
+  render(<JobCard card={{ ...CARD_92, invite, found_via: "invite", found_label: "Invite" }} />);
+  expect(screen.getAllByText("Invite")).toHaveLength(1);
+  expect(screen.queryByText("Search")).toBeNull();
+});

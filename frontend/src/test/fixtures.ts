@@ -27,6 +27,8 @@ export const CARD_92: ApplicationCard = {
   last_error: "",
   has_screenshot: false,
   portal_label: "Naukri",
+  found_via: "search",
+  found_label: "Search",
   job: {
     portal: "naukri",
     title: "Senior Python Engineer",
