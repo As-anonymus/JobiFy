@@ -31,12 +31,16 @@ GROUP_WINDOW = timedelta(minutes=10)
 QUIET_HOURS = PortalSettings(active_start="09:00", active_end="21:00")  # transient, never persisted
 
 # kind -> (summary title, summary text for n events, url)
-SUMMARIES = {
-    "needs_answer": ("Jobs need answers", "{n} jobs need answers", "/review?seg=needs"),
-    "needs_login": ("Login needed", "{n} portals need a login", "/"),
-    "applied": ("Applications sent", "{n} applications sent", "/tracker"),
-    "reply": ("New replies", "{n} new replies", "/tracker"),
+SUMMARIES = {  # text: (one, many)
+    "needs_answer": ("Jobs need answers", ("1 more job needs answers", "{n} jobs need answers"), "/review?seg=needs"),
+    "needs_login": ("Login needed", ("1 more portal needs a login", "{n} portals need a login"), "/"),
+    "applied": ("Applications sent", ("1 more application sent", "{n} applications sent"), "/tracker"),
+    "reply": ("New replies", ("1 new reply", "{n} new replies"), "/tracker"),
 }
+
+
+def _count(text: tuple[str, str], n: int) -> str:
+    return text[0] if n == 1 else text[1].format(n=n)
 
 
 class PushError(Exception):
@@ -151,7 +155,7 @@ def _decide(kind: str, title: str, body: str, url: str, now: datetime) -> tuple[
             _groups[kind] = {"start": now, "folded": 0, "timer": None}
             if folded and kind in SUMMARIES:
                 s_title, s_text, s_url = SUMMARIES[kind]
-                return s_title, s_text.format(n=folded + 1), s_url
+                return s_title, _count(s_text, folded + 1), s_url
             return title, body, url
         group["folded"] += 1
         if group["timer"] is None:  # one flush per window, at its end
@@ -176,7 +180,7 @@ def _flush(kind: str, now: datetime | None = None) -> Future | None:
         if not is_active(QUIET_HOURS, now) or kind not in SUMMARIES:
             return None
         s_title, s_text, s_url = SUMMARIES[kind]
-        return _executor.submit(_safe_send_all, _payload(s_title, s_text.format(n=folded), s_url))
+        return _executor.submit(_safe_send_all, _payload(s_title, _count(s_text, folded), s_url))
     except Exception:
         log.warning("push flush failed")
         return None
