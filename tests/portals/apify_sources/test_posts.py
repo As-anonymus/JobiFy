@@ -67,7 +67,7 @@ def test_input_rotates_keywords():
     src = LinkedInPostsSource(None, None)
     prof = ProfileSpec(id=1, name="p", keywords=["python", "spark"], locations=[])
     a, b = src.build_input(prof, 0), src.build_input(prof, 1)
-    assert a["searchQueries"] == ["python hiring"] and b["searchQueries"] == ["spark hiring"]
+    assert a["searchQueries"] == ["python hiring india"] and b["searchQueries"] == ["spark hiring india"]
     assert a["sortBy"] == "date" and a["postedLimit"] == "24h" and a["maxPosts"] == 20
 
 
@@ -96,3 +96,41 @@ def test_i_am_hiring_variants_are_strong_hiring_signals():
         assert p is not None, pid
     assert classify_post("I\u2019m hiring. Open to work chats welcome") is True
     assert classify_post("Open to work. #hiringnow") is True
+
+
+def test_input_adds_profile_place():
+    src = LinkedInPostsSource(None, None)
+    prof = ProfileSpec(id=1, name="p", keywords=["python"], locations=["pune", "bangalore"])
+    assert src.build_input(prof, 1)["searchQueries"] == ["python hiring bangalore"]
+
+
+def _mk(text: str):
+    return extract_post({"id": "x", "linkedinUrl": "https://www.linkedin.com/posts/x", "content": text,
+                         "author": {}}, NOW, 3)
+
+
+@pytest.mark.parametrize("text,title", [
+    ("#urgent #hiring\n\nRole: DATA SCIENTIST LEAD (12+ years)\nLocation: Pune", "DATA SCIENTIST LEAD"),
+    ("🚨 URGENT HIRING – ML Ops Lead Engineer 🚨\n\nJob Title: ML Ops Lead Engineer\nLocation: Pune",
+     "ML Ops Lead Engineer"),
+    ("🍔 Hiring: Data Scientist (GCP) | Pune\nWe’re looking for a Data Scientist", "Data Scientist"),
+    ("#hiring Cheminformatics Data Scientist - AI Trainer\nApply here: https://example.com/a",
+     "Cheminformatics Data Scientist"),
+    ("Our team is hiring across Technology, Data and Risk.\nPosition: Senior Analyst", "Senior Analyst"),
+])
+def test_role_prefers_labels_and_headlines(text, title):
+    assert _mk(text).title == title
+
+
+def test_location_line_sets_location_text():
+    p = _mk("We are hiring\nRole: Data Scientist\nLocation: Dallas TX (Day 1 onsite)")
+    assert p.location_text.startswith("Dallas TX")
+
+
+@pytest.mark.parametrize("text", [
+    "🚀 Our Latest IT Consultant Hotlist – Available for New Opportunities! We are hiring partners",
+    "#hiring Data Engineer\nEmployment: W2 / C2C",
+    "***US Requirement***\nWe are hiring a Data Scientist",
+])
+def test_hotlists_and_us_staffing_are_not_openings(text):
+    assert classify_post(text) is False

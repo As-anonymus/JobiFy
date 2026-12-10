@@ -16,17 +16,18 @@ from jobapp.matching import ProfileSpec
 from jobapp.portals.base import InviteInfo, JobPosting, external_kind
 from jobapp.timeutil import now_utc
 
-from .base import ApifySource, items_only, parse_posted, search_keywords, text_field
+from .base import ApifySource, items_only, parse_posted, search_keywords, search_locations, text_field
 
 PORTAL = "linkedin_posts"
 FOUND_VIA = "linkedin_post"
 DEFAULT_KEYWORD = "software engineer"
+DEFAULT_PLACE = "india"
 MAX_AGE_DAYS = 3
 MAX_TITLE = 80
 MAX_MESSAGE = 2000
 
 _HIRING = re.compile(
-    r"(?<!\w)(we(?:'|’)?re hiring|we are hiring|i am hiring|i(?:'|’)m hiring|#hiringnow|is hiring|are hiring|now hiring|hiring (?:for|a|an)\b|#hiring|"
+    r"(?<!\w)(we(?:'|’)?re hiring|we are hiring|i am hiring|i(?:'|’)m hiring|#hiringnow|is hiring|are hiring|now hiring|hiring (?:for|a|an)\b|urgent(?:ly)? hiring|immediate hiring|hiring\s*[–—]|#hiring|"
     r"hiring:|we(?:'|’)?re looking for|we are looking for|looking for (?:a|an)\b|opening for|"
     r"openings? (?:for|in)|vacanc(?:y|ies)|join our team|send (?:your )?(?:cv|resume|résumé))", re.I)
 _SEEKER = re.compile(
@@ -37,8 +38,16 @@ _SEEKER = re.compile(
 _STRONG_HIRING = re.compile(
     r"(we(?:'|’)?re hiring|we are hiring|i am hiring|i(?:'|’)m hiring|is hiring|now hiring|#hiring|#hiringnow)", re.I)
 _ROLE = re.compile(
-    r"(?:hiring|looking for|opening for|vacancy for)\s*[:\-]?\s*(?:(?:an?|the|for)\s+)*([^\n.!,;|#@:()]+)", re.I)
+    r"(?:hiring|looking for|opening for|vacancy for)\s*[:\-]?\s*(?:(?:an?|the|for)\s+)*(?!across\b)([^\n.!,;|#@:()]+)", re.I)
 _ROLE_STOP = re.compile(r"\s+(?:in|at|with|to|for|who|—|-)\s+.*$", re.I)
+# "Role: X" / "Job Title: X" / "Position: X" lines, and "Hiring: X" / "#hiring X" / "HIRING – X" headlines.
+_LABELED_ROLE = re.compile(r"(?:^|\n|\|)\s*(?:job\s*title|role|position|designation)\s*[:\-–]\s*([^\n|]+)", re.I)
+_HEADLINE_ROLE = re.compile(
+    r"(?:#hiring|hiring)\s*(?:[:\-–—]\s*|\s+)(?:an?\s+)?([A-Z][^\n|.!,;#@()]{2,})")
+_LOCATION = re.compile(r"(?:^|\n|\|)\s*(?:job\s*)?location\s*[:\-–]\s*([^\n|]+)", re.I)
+# Not an opening for this owner: consultant hotlists / bench sales, and US contract staffing terms.
+_NOT_AN_OPENING = re.compile(
+    r"\bhot\s*list\b|\bbench\s*sales\b|\bW2\b|\bC2C\b|\bH-?1B\b|\bUS\s*requirement\b|\bUSC\b|\bGC\s*holders?\b", re.I)
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")
 _URL = re.compile(r"https?://[^\s<>\"']+")
 
@@ -47,12 +56,25 @@ def classify_post(text: str) -> bool:
     """True for a hiring post: hiring signals present, and no seeker signal (unless it says "we're hiring")."""
     if not text or not text.strip():
         return False
+    if _NOT_AN_OPENING.search(text):
+        return False
     if _SEEKER.search(text) and not _STRONG_HIRING.search(text):
         return False
     return bool(_HIRING.search(text))
 
 
+def _clean_role(role: str) -> str:
+    role = re.split(r"\s*[(\[🚨🚀]", role)[0]
+    return _ROLE_STOP.sub("", role).strip(" -–—:*")
+
+
 def _role(text: str) -> str:
+    for rx in (_LABELED_ROLE, _HEADLINE_ROLE):
+        m = rx.search(text)
+        if m:
+            role = _clean_role(m.group(1))
+            if len(role) >= 3:
+                return role[:MAX_TITLE]
     m = _ROLE.search(text)
     if m:
         role = _ROLE_STOP.sub("", m.group(1)).strip(" -–—:")
@@ -60,6 +82,11 @@ def _role(text: str) -> str:
             return role[:MAX_TITLE]
     first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
     return first[:MAX_TITLE]
+
+
+def _location(text: str) -> str:
+    m = _LOCATION.search(text)
+    return m.group(1).strip(" -–—:*")[:80] if m else ""
 
 
 def _links(text: str) -> list[str]:
@@ -106,6 +133,7 @@ def extract_post(item: dict, now: datetime, max_age_days: int) -> JobPosting | N
         portal=PORTAL,
         portal_job_id=text_field(item, "id") or post_url,
         title=_role(text),
+        location_text=_location(text),
         company=_company(item),
         url=post_url,
         posted_at=posted_at,
@@ -123,8 +151,10 @@ class LinkedInPostsSource(ApifySource):
 
     def build_input(self, profile: ProfileSpec, turn: int) -> dict:
         keywords = search_keywords(profile) or [DEFAULT_KEYWORD]
+        # A place in the query keeps the results local (without it most hits are US staffing posts).
+        places = search_locations(profile) or [DEFAULT_PLACE]
         return {
-            "searchQueries": [f"{keywords[turn % len(keywords)]} hiring"],
+            "searchQueries": [f"{keywords[turn % len(keywords)]} hiring {places[turn % len(places)]}"],
             "sortBy": "date",
             "postedLimit": "24h",
             "maxPosts": self.spec.max_items,
