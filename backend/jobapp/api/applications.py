@@ -38,6 +38,8 @@ def _invite(job: Job) -> dict | None:
 
 
 def card(app: Application) -> ApplicationCard:
+    events = sorted(app.events, key=lambda e: (e.at, e.id))
+    applied = next((e.at for e in events if e.kind == "applied"), None)
     return ApplicationCard.model_validate({
         "id": app.id,
         "status": app.status,
@@ -54,6 +56,8 @@ def card(app: Application) -> ApplicationCard:
         "invite": _invite(app.job),
         "found_via": app.job.found_via or "search",
         "found_label": found_via_label(app.job.found_via),
+        "applied_at": applied,
+        "last_event": events[-1] if events else None,
     }, from_attributes=True)
 
 

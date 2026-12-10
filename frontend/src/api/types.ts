@@ -101,6 +101,9 @@ export interface ApplicationCard {
   found_via: string;
   found_label: string;
   invite?: Invite | null;
+  // When the job was applied to, and the newest event. Optional so an older backend still renders.
+  applied_at?: string | null;
+  last_event?: ApplicationEvent | null;
 }
 
 export interface ApplicationEvent {

@@ -170,6 +170,15 @@ class InviteOut(BaseModel):
     reply_to: str | None
 
 
+class EventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: str
+    source: str
+    detail: str
+    at: datetime
+
+
 class ApplicationCard(BaseModel):
     id: int
     status: str
@@ -186,15 +195,8 @@ class ApplicationCard(BaseModel):
     invite: InviteOut | None = None
     found_via: str = "search"
     found_label: str = "Search"
-
-
-class EventOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    kind: str
-    source: str
-    detail: str
-    at: datetime
+    applied_at: datetime | None = None  # the first "applied" event: when the job was applied to
+    last_event: EventOut | None = None  # the newest event: the card's "last activity" line
 
 
 class ApplicationDetail(ApplicationCard):

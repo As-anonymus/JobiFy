@@ -454,3 +454,16 @@ def test_status_back_to_applied_only_from_outcomes(owner_client, make_applicatio
 def test_new_endpoints_owner_only(client):
     assert client.post("/api/applications/1/unskip").status_code in (401, 403)
     assert client.post("/api/applications/1/status", json={"status": "applied"}).status_code in (401, 403)
+
+
+def test_card_has_applied_at_and_last_event(owner_client, make_application):
+    t = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    a = make_application(status="applied", events=[
+        ("applied", t), ("viewed", t + timedelta(hours=2)), ("mail_sent", t + timedelta(hours=1)),
+    ])
+    b = make_application(status="queued")
+    items = {i["id"]: i for i in owner_client.get("/api/applications").json()["items"]}
+    assert items[a.id]["applied_at"].startswith("2026-12-04T00:00")
+    last = items[a.id]["last_event"]
+    assert last["kind"] == "viewed" and last["at"].startswith("2026-12-04T02:00")
+    assert items[b.id]["applied_at"] is None and items[b.id]["last_event"] is None

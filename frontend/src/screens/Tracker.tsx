@@ -1,12 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { apiGet } from "../api/client";
-import { relativeTime } from "../api/format";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { apiGet, apiSend } from "../api/client";
+import { chipLabel, relativeTime } from "../api/format";
 import { useDebounced } from "../hooks";
-import type { ChipKind, Tracker as TrackerData } from "../api/types";
+import type { ApplicationCard, ApplicationEvent, ChipKind, Tracker as TrackerData } from "../api/types";
 import { Chip } from "../components/Chip";
 import { logoColor } from "../components/JobCard";
+import { Sheet } from "../components/Sheet";
+import { useToast } from "../components/ToastHost";
 
 const FILTERS = [
   { key: "all", label: "All" },
@@ -15,9 +17,219 @@ const FILTERS = [
   { key: "failed", label: "Failed" },
 ] as const;
 
+/** The pipeline groups, in order. Any other status (queued, applying, failed, needs_answer) is "In progress". */
+const GROUPS = [
+  { key: "applied", label: "Applied" },
+  { key: "interview", label: "Interviewing" },
+  { key: "offer", label: "Offer" },
+  { key: "rejected", label: "Rejected" },
+] as const;
+type GroupKey = (typeof GROUPS)[number]["key"];
+const isGroup = (s: string | null): s is GroupKey => GROUPS.some((g) => g.key === s);
+
+/** The statuses a card can move to from its own, in sheet order. Undo moves back through the same endpoint. */
+const NEXT: Record<string, { status: string; label: string }[]> = {
+  applied: [
+    { status: "interview", label: "Interview" },
+    { status: "rejected", label: "Rejected" },
+    { status: "offer", label: "Offer" },
+  ],
+  interview: [
+    { status: "offer", label: "Offer" },
+    { status: "rejected", label: "Rejected" },
+  ],
+  offer: [{ status: "applied", label: "Back to applied" }],
+  rejected: [{ status: "applied", label: "Back to applied" }],
+};
+const MOVED: Record<string, string> = {
+  applied: "Moved back to Applied",
+  interview: "Moved to Interviewing",
+  offer: "Moved to Offer",
+  rejected: "Moved to Rejected",
+};
+
+/** Swipe left this far to open the status sheet; hold this long for the same. */
+const SWIPE_PX = 64;
+const LONG_PRESS_MS = 500;
+/** Movement under this is still a tap (or a press). */
+const SLOP_PX = 10;
+/** How far a card follows the finger. */
+const MAX_DRAG_PX = 96;
+
+const EVENT_TEXT: Record<string, string> = {
+  applied: "Applied",
+  mail_sent: "Mail sent",
+  viewed: "Recruiter viewed",
+  replied: "Recruiter replied",
+  replied_probable: "Possible reply",
+  failed: "Apply failed",
+  queued: "Queued",
+  requeued: "Queued again",
+  answered: "Answers sent",
+  needs_answer: "Needs answers",
+  invited: "Recruiter invite",
+  unskipped: "Restored",
+};
+
+/** "Recruiter viewed", "Marked Interview": what the latest event says happened. */
+function eventText(e: ApplicationEvent): string {
+  if (e.kind === "status_set") return e.detail === "applied" ? "Moved back to Applied" : `Marked ${chipLabel(e.detail)}`;
+  return EVENT_TEXT[e.kind] ?? chipLabel(e.kind);
+}
+
+/** "4 Dec", or "4 Dec 2025" outside this year. */
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString("en-GB", opts);
+}
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : "Request failed");
+
+interface Gesture {
+  pointer: number;
+  x: number;
+  y: number;
+  axis: "x" | "y" | null;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * One application. A tap opens it; a swipe left past 64px or a 500ms press opens its status sheet (when it
+ * has one). A swipe or press never counts as a tap.
+ */
+function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: GroupKey | null; onStatus: (() => void) | null }) {
+  const [dx, setDx] = useState(0);
+  const gesture = useRef<Gesture | null>(null);
+  const swallowClick = useRef(false);
+  useEffect(() => () => clearTimeout(gesture.current?.timer), []);
+
+  const end = () => {
+    clearTimeout(gesture.current?.timer);
+    gesture.current = null;
+    setDx(0);
+  };
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    end();
+    swallowClick.current = false;
+    const g: Gesture = { pointer: e.pointerId, x: e.clientX, y: e.clientY, axis: null };
+    if (onStatus) {
+      g.timer = setTimeout(() => {
+        swallowClick.current = true;
+        end();
+        onStatus();
+      }, LONG_PRESS_MS);
+    }
+    gesture.current = g;
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    if (!g || e.pointerId !== g.pointer) return;
+    const mx = e.clientX - g.x;
+    const my = e.clientY - g.y;
+    if (!g.axis) {
+      if (Math.abs(mx) < SLOP_PX && Math.abs(my) < SLOP_PX) return;
+      clearTimeout(g.timer); // moved: not a press, and not a tap
+      swallowClick.current = true;
+      g.axis = Math.abs(mx) > Math.abs(my) ? "x" : "y";
+      if (g.axis === "x") {
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        } catch {
+          /* capture is a nicety: the swipe still ends on pointerup here */
+        }
+      }
+    }
+    if (g.axis === "x" && onStatus) setDx(Math.max(-MAX_DRAG_PX, Math.min(0, mx)));
+  };
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    if (!g || e.pointerId !== g.pointer) return;
+    end();
+    if (g.axis === "x" && e.clientX - g.x <= -SWIPE_PX && onStatus) onStatus();
+  };
+
+  const chips = card.chips.filter((k) => k !== group); // the group header already says the status
+  const last = card.last_event;
+  return (
+    <div
+      className="tr-swipe"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={end}
+      onClickCapture={(e) => {
+        if (!swallowClick.current) return;
+        swallowClick.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onKeyDown={() => {
+        swallowClick.current = false;
+      }}
+      onContextMenu={onStatus ? (e) => e.preventDefault() : undefined}
+    >
+      {onStatus && (
+        <div className="tr-hint" aria-hidden="true">
+          Status
+        </div>
+      )}
+      <div className={`card tr-card${dx ? " dragging" : ""}`} style={dx ? { transform: `translateX(${dx}px)` } : undefined}>
+        <Link to={`/tracker/${card.id}`} className="tr-link" draggable={false}>
+          <div className="logo" style={{ background: logoColor(card.job.company) }}>
+            {card.job.company.charAt(0).toUpperCase()}
+          </div>
+          <div className="main">
+            <div className="tr-co">{card.job.company}</div>
+            <div className="tr-title">{card.job.title}</div>
+            {chips.length > 0 && (
+              <div className="tr-chips">
+                {chips.map((k) => (
+                  <Chip key={k} kind={k as ChipKind} />
+                ))}
+              </div>
+            )}
+            <div className="tr-meta t-meta">
+              {card.applied_at && <span>Applied {shortDate(card.applied_at)}</span>}
+              <span>{last ? `${eventText(last)} · ${relativeTime(last.at)}` : `Updated · ${relativeTime(card.updated_at)}`}</span>
+            </div>
+          </div>
+        </Link>
+        {onStatus && (
+          <button type="button" className="icon-btn tr-more" aria-label={`Change status: ${card.job.company}`} onClick={onStatus}>
+            ⋯
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Group({ label, cards, group, onStatus }: { label: string; cards: ApplicationCard[]; group: GroupKey | null; onStatus: (c: ApplicationCard) => void }) {
+  const id = useId();
+  return (
+    <section className="tr-group" aria-labelledby={id}>
+      <h3 id={id}>
+        {label} <span className="n">{cards.length}</span>
+      </h3>
+      {cards.map((c) => (
+        <TrackerCard key={c.id} card={c} group={group} onStatus={NEXT[c.status] ? () => onStatus(c) : null} />
+      ))}
+    </section>
+  );
+}
+
 export default function Tracker() {
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("status");
+  const only = isGroup(wanted) ? GROUPS.find((g) => g.key === wanted)! : null;
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
   const [text, setText] = useState("");
+  const [sheetFor, setSheetFor] = useState<ApplicationCard | null>(null);
   const q = useDebounced(text.trim(), 300);
   const { data, isError, error } = useQuery({
     queryKey: ["applications", filter, q],
@@ -27,9 +239,46 @@ export default function Tracker() {
       q.state.data?.items.some((c) => c.status === "queued" || c.status === "applying") ? 5_000 : false,
   });
 
+  /** Shows the server's card at once (it moves group), then refetches the lists, counts and its details. */
+  const settle = (card: ApplicationCard) => {
+    qc.setQueriesData<TrackerData>({ queryKey: ["applications"] }, (d) =>
+      d ? { ...d, items: d.items.map((i) => (i.id === card.id ? card : i)) } : d,
+    );
+    refresh(card.id);
+  };
+  const refresh = (id: number) => {
+    qc.invalidateQueries({ queryKey: ["applications"] });
+    qc.invalidateQueries({ queryKey: ["application", String(id)] });
+    qc.invalidateQueries({ queryKey: ["home"] });
+  };
+  const post = (id: number, status: string) => apiSend<ApplicationCard>("POST", `/api/applications/${id}/status`, { status });
+  const change = async (card: ApplicationCard, to: string) => {
+    setSheetFor(null);
+    const from = card.status;
+    try {
+      settle(await post(card.id, to));
+    } catch (e) {
+      show({ text: errorText(e) });
+      return;
+    }
+    show({
+      text: MOVED[to],
+      undo: async () => {
+        try {
+          settle(await post(card.id, from));
+        } catch (e) {
+          refresh(card.id);
+          throw e; // the toast host says "Can't undo"
+        }
+      },
+    });
+  };
+
+  const items = data?.items ?? [];
+  const inProgress = items.filter((c) => !isGroup(c.status));
   return (
     <div className="screen">
-      <h2>Applications</h2>
+      <h2>Tracker</h2>
       <input
         className="search"
         type="search"
@@ -52,29 +301,53 @@ export default function Tracker() {
           </button>
         ))}
       </div>
-      {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
-      {!data && !isError && <p className="muted">Loading…</p>}
-      {data && data.items.length === 0 && <p className="muted">No applications found.</p>}
-      {data && data.items.length > 0 && (
-        <div className="card list">
-          {data.items.map((c) => (
-            <Link key={c.id} to={`/tracker/${c.id}`} className="li top row">
-              <div className="logo" style={{ background: logoColor(c.job.company) }}>
-                {c.job.company.charAt(0).toUpperCase()}
-              </div>
-              <div className="main">
-                <div className="t">
-                  {c.job.title} · {c.job.company}
-                </div>
-                {c.chips.map((k) => (
-                  <Chip key={k} kind={k as ChipKind} />
-                ))}
-              </div>
-              <span className="time">{relativeTime(c.updated_at)}</span>
-            </Link>
-          ))}
+      {only && (
+        <div className="tr-only">
+          <span className="t-meta">Showing {only.label} only</span>
+          <button
+            type="button"
+            className="btn ter"
+            onClick={() =>
+              setParams(
+                (p) => {
+                  p.delete("status");
+                  return p;
+                },
+                { replace: true },
+              )
+            }
+          >
+            Show all
+          </button>
         </div>
       )}
+      {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
+      {!data && !isError && <p className="muted">Loading…</p>}
+      {data && items.length === 0 && <p className="muted">No applications found.</p>}
+      {items.length > 0 && (
+        <>
+          {!only && inProgress.length > 0 && <Group label="In progress" cards={inProgress} group={null} onStatus={setSheetFor} />}
+          {GROUPS.filter((g) => !only || g.key === only.key).map((g) => (
+            <Group key={g.key} label={g.label} cards={items.filter((c) => c.status === g.key)} group={g.key} onStatus={setSheetFor} />
+          ))}
+        </>
+      )}
+      <Sheet open={!!sheetFor} onClose={() => setSheetFor(null)} title="Change status">
+        {sheetFor && (
+          <>
+            <p className="t-meta">
+              {sheetFor.job.company} · {sheetFor.job.title}
+            </p>
+            <div className="sheet">
+              {(NEXT[sheetFor.status] ?? []).map((o) => (
+                <button key={o.status} type="button" className="btn sec" onClick={() => change(sheetFor, o.status)}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </Sheet>
     </div>
   );
 }

@@ -1,44 +1,276 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
-import { DETAIL_APPLIED, HOME_FIXTURE, TRACKER_LIST } from "../test/fixtures";
-import { mockFetch, renderAt } from "../test/setup";
+import { afterEach, expect, test, vi } from "vitest";
+import type { ApplicationCard } from "../api/types";
+import { CARD_92, DETAIL_APPLIED, HOME_FIXTURE, TRACKER_LIST } from "../test/fixtures";
+import { mockFetch, renderAt, type Call } from "../test/setup";
 
 const ME = { "/api/me": { email: "o@example.com" } };
 const EMPTY = { items: [], counts: TRACKER_LIST.counts };
+const LIST = "/api/applications?filter=all&q=";
 
-test("lists rows with chips, relative time and counts", async () => {
-  mockFetch({ ...ME, "/api/applications?filter=all&q=": TRACKER_LIST });
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const item = (id: number, status: string, company: string): ApplicationCard => ({
+  ...CARD_92,
+  id,
+  status,
+  chips: [status],
+  job: { ...CARD_92.job, company, title: `${company} role` },
+});
+const list = (...items: ApplicationCard[]) => ({ items, counts: { all: items.length, replied: 0, interview: 0, failed: 0 } });
+
+/** A swipe left by `dx` px on the element (the browser's click after a mouse drag included). */
+function swipe(el: HTMLElement, dx: number) {
+  fireEvent.pointerDown(el, { pointerId: 1, clientX: 200, clientY: 20, button: 0 });
+  fireEvent.pointerMove(el, { pointerId: 1, clientX: 200 - dx / 2, clientY: 22 });
+  fireEvent.pointerMove(el, { pointerId: 1, clientX: 200 - dx, clientY: 22 });
+  fireEvent.pointerUp(el, { pointerId: 1, clientX: 200 - dx, clientY: 22 });
+  fireEvent.click(el);
+}
+
+const group = (name: string) => screen.getByRole("region", { name: new RegExp(`^${name} \\d+$`) });
+const sheetButtons = () => within(screen.getByRole("dialog")).getAllByRole("button").map((b) => b.textContent);
+
+// ---- ported list behaviour ----
+
+test("lists cards with chips, applied date, last activity and filter counts", async () => {
+  mockFetch({ ...ME, [LIST]: TRACKER_LIST });
   renderAt("/tracker");
-  expect(await screen.findByText("Senior Python Engineer · Zeta")).toBeInTheDocument();
-  expect(screen.getByText("Mail sent")).toBeInTheDocument();
+  const zeta = (await screen.findByText("Zeta")).closest(".tr-card") as HTMLElement;
+  expect(within(zeta).getByText("Senior Python Engineer")).toBeInTheDocument();
+  expect(within(zeta).getByText("Mail sent")).toBeInTheDocument(); // chip from chips_for
+  expect(within(zeta).getByText("Applied 4 Dec")).toBeInTheDocument();
+  expect(within(zeta).getByText(/^Mail sent · \d+[mhd]$/)).toBeInTheDocument();
+  // No events from an older backend: the last update stands in.
+  const kite = screen.getByText("Kite Labs").closest(".tr-card") as HTMLElement;
+  expect(within(kite).getByText(/^Updated · \d+[mhd]$/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Interview 1" })).toBeInTheDocument();
-  expect(screen.getAllByText(/^\d+[mhd]$/)).toHaveLength(2);
+});
+
+test("reply and viewed indicators show as chips", async () => {
+  mockFetch({ ...ME, [LIST]: list({ ...item(7, "applied", "Zeta"), chips: ["applied", "viewed", "replied"] }) });
+  renderAt("/tracker");
+  const zeta = (await screen.findByText("Zeta")).closest(".tr-card") as HTMLElement;
+  expect(within(zeta).getByText("Viewed")).toBeInTheDocument();
+  expect(within(zeta).getByText("Replied ✉")).toBeInTheDocument();
 });
 
 test("filter chip refetches with filter param", async () => {
-  const calls = mockFetch({ ...ME, "/api/applications?filter=all&q=": TRACKER_LIST, "/api/applications?filter=interview&q=": EMPTY });
+  const calls = mockFetch({ ...ME, [LIST]: TRACKER_LIST, "/api/applications?filter=interview&q=": EMPTY });
   renderAt("/tracker");
-  await userEvent.click(await screen.findByRole("button", { name: /Interview/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Interview/ }));
   await waitFor(() => expect(calls).toContainEqual(["GET", "/api/applications?filter=interview&q="]));
+  expect(await screen.findByText("No applications found.")).toBeInTheDocument();
 });
 
 test("search is debounced and URL-encoded", async () => {
-  const calls = mockFetch({ ...ME, "/api/applications?filter=all&q=": TRACKER_LIST, "/api/applications?filter=all&q=a%20b": EMPTY });
+  const calls = mockFetch({ ...ME, [LIST]: TRACKER_LIST, "/api/applications?filter=all&q=a%20b": EMPTY });
   renderAt("/tracker");
-  await screen.findByText("Senior Python Engineer · Zeta");
+  await screen.findByText("Zeta");
   await userEvent.type(screen.getByLabelText("Search company or role"), "a b");
   expect(calls).not.toContainEqual(["GET", "/api/applications?filter=all&q=a"]);
   await waitFor(() => expect(calls).toContainEqual(["GET", "/api/applications?filter=all&q=a%20b"]));
   expect(calls.filter(([, p]) => p.includes("q=a"))).toHaveLength(1);
 });
 
-test("tapping a row opens the detail", async () => {
-  mockFetch({ ...ME, "/api/applications?filter=all&q=": TRACKER_LIST, "/api/applications/7": DETAIL_APPLIED });
+test("tapping a card opens the detail", async () => {
+  mockFetch({ ...ME, [LIST]: TRACKER_LIST, "/api/applications/7": DETAIL_APPLIED });
   renderAt("/tracker");
-  await userEvent.click(await screen.findByText("Senior Python Engineer · Zeta"));
+  await userEvent.click(await screen.findByText("Senior Python Engineer"));
   expect(await screen.findByText("Timeline")).toBeInTheDocument();
 });
+
+// ---- groups ----
+
+test("groups with counts", async () => {
+  mockFetch({
+    ...ME,
+    [LIST]: list(
+      item(1, "applied", "A1"),
+      item(2, "queued", "Q1"),
+      item(3, "interview", "I1"),
+      item(4, "applied", "A2"),
+      item(5, "rejected", "R1"),
+      item(6, "failed", "F1"),
+      item(9, "needs_answer", "N1"),
+    ),
+  });
+  renderAt("/tracker");
+  await screen.findByText("A1");
+  const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+  expect(headings).toEqual(["In progress 3", "Applied 2", "Interviewing 1", "Offer 0", "Rejected 1"]);
+  expect(within(group("In progress")).getAllByText(/^[QFN]1$/)).toHaveLength(3);
+  expect(within(group("Applied")).getByText("A2")).toBeInTheDocument();
+  expect(within(group("Interviewing")).getByText("I1")).toBeInTheDocument();
+  expect(within(group("Rejected")).getByText("R1")).toBeInTheDocument();
+});
+
+test("the In progress group is left out when empty", async () => {
+  mockFetch({ ...ME, [LIST]: TRACKER_LIST });
+  renderAt("/tracker");
+  await screen.findByText("Zeta");
+  expect(screen.queryByRole("region", { name: /In progress/ })).not.toBeInTheDocument();
+  expect(within(group("Applied")).getByText("Zeta")).toBeInTheDocument();
+  expect(within(group("Interviewing")).getByText("Kite Labs")).toBeInTheDocument();
+});
+
+test("query status filters", async () => {
+  mockFetch({ ...ME, [LIST]: list(item(1, "applied", "A1"), item(2, "queued", "Q1"), item(3, "interview", "I1")) });
+  renderAt("/tracker?status=interview");
+  expect(await screen.findByText("I1")).toBeInTheDocument();
+  expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Interviewing 1"]);
+  expect(screen.queryByText("A1")).not.toBeInTheDocument();
+  expect(screen.queryByText("Q1")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Show all" }));
+  expect(await screen.findByText("A1")).toBeInTheDocument();
+  expect(screen.getByText("Q1")).toBeInTheDocument();
+});
+
+test("an unknown query status shows every group", async () => {
+  mockFetch({ ...ME, [LIST]: list(item(1, "applied", "A1"), item(3, "interview", "I1")) });
+  renderAt("/tracker?status=bogus");
+  expect(await screen.findByText("A1")).toBeInTheDocument();
+  expect(screen.getByText("I1")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Show all" })).not.toBeInTheDocument();
+});
+
+// ---- swipe, long-press and the status sheet ----
+
+test("swipe opens sheet without navigating; options per status", async () => {
+  mockFetch({
+    ...ME,
+    [LIST]: list(item(1, "applied", "A1"), item(2, "interview", "I1"), item(3, "offer", "O1"), item(4, "rejected", "R1"), item(5, "queued", "Q1")),
+    "/api/applications/1": DETAIL_APPLIED,
+  });
+  renderAt("/tracker");
+  const cases: [string, string[]][] = [
+    ["A1", ["Interview", "Rejected", "Offer"]],
+    ["I1", ["Offer", "Rejected"]],
+    ["O1", ["Back to applied"]],
+    ["R1", ["Back to applied"]],
+  ];
+  for (const [company, options] of cases) {
+    swipe(await screen.findByText(company), 80);
+    expect(screen.getByRole("dialog", { name: "Change status" })).toBeInTheDocument();
+    expect(sheetButtons()).toEqual(options);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  }
+  // Still on the Tracker: no swipe navigated.
+  expect(screen.getByRole("heading", { name: "Applied 1" })).toBeInTheDocument();
+  expect(screen.queryByText("Timeline")).not.toBeInTheDocument();
+  // A short swipe opens nothing and does not navigate either.
+  swipe(screen.getByText("A1"), 40);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Applied 1" })).toBeInTheDocument();
+  // In-progress cards have no status actions.
+  swipe(screen.getByText("Q1"), 80);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  // A plain tap after a swipe navigates as normal.
+  await userEvent.click(screen.getByText("A1"));
+  expect(await screen.findByText("Timeline")).toBeInTheDocument();
+});
+
+test("long-press opens the sheet at 500ms and does not navigate", async () => {
+  mockFetch({ ...ME, [LIST]: list(item(1, "applied", "A1")) });
+  renderAt("/tracker");
+  const card = await screen.findByText("A1");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.pointerDown(card, { pointerId: 1, clientX: 100, clientY: 20, button: 0 });
+  act(() => vi.advanceTimersByTime(499));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.getByRole("dialog", { name: "Change status" })).toBeInTheDocument();
+  fireEvent.pointerUp(card, { pointerId: 1, clientX: 100, clientY: 20 });
+  fireEvent.click(card);
+  vi.useRealTimers();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByRole("heading", { name: "Applied 1" })).toBeInTheDocument();
+});
+
+test("a press that moves is not a long-press", async () => {
+  mockFetch({ ...ME, [LIST]: list(item(1, "applied", "A1")) });
+  renderAt("/tracker");
+  const card = await screen.findByText("A1");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.pointerDown(card, { pointerId: 1, clientX: 100, clientY: 20, button: 0 });
+  fireEvent.pointerMove(card, { pointerId: 1, clientX: 100, clientY: 60 }); // a scroll
+  act(() => vi.advanceTimersByTime(600));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("the status button opens the sheet too", async () => {
+  mockFetch({ ...ME, [LIST]: list(item(1, "applied", "A1"), item(5, "queued", "Q1")) });
+  renderAt("/tracker");
+  await userEvent.click(await screen.findByRole("button", { name: "Change status: A1" }));
+  expect(sheetButtons()).toEqual(["Interview", "Rejected", "Offer"]);
+  expect(screen.queryByRole("button", { name: "Change status: Q1" })).not.toBeInTheDocument();
+});
+
+// ---- status change and Undo (a server that keeps state) ----
+
+function server(opts: { failFrom?: string } = {}) {
+  const status: Record<number, string> = { 7: "applied" };
+  let calls: Call[] = [];
+  const routes = {
+    ...ME,
+    "/api/home": HOME_FIXTURE,
+    get [LIST]() {
+      return list(item(7, status[7], "Zeta"));
+    },
+    get ["POST /api/applications/7/status"]() {
+      const next = (calls[calls.length - 1][2] as { status: string }).status;
+      if (opts.failFrom && status[7] === opts.failFrom) return [409, { detail: `Cannot change from ${status[7]}` }];
+      status[7] = next;
+      return item(7, next, "Zeta");
+    },
+  };
+  calls = mockFetch(routes);
+  return calls;
+}
+
+test("status change shows Undo and undo restores", async () => {
+  const calls = server();
+  renderAt("/tracker");
+  swipe(await screen.findByText("Zeta"), 80);
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Interview" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/7/status", { status: "interview" }]));
+  const toast = await screen.findByRole("status");
+  expect(toast).toHaveTextContent("Moved to Interviewing");
+  expect(await within(group("Interviewing")).findByText("Zeta")).toBeInTheDocument();
+  await userEvent.click(within(toast).getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/7/status", { status: "applied" }]));
+  expect(await within(group("Applied")).findByText("Zeta")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Interviewing 0" })).toBeInTheDocument();
+});
+
+test("undo failure shows a toast and keeps state", async () => {
+  const calls = server({ failFrom: "offer" });
+  renderAt("/tracker");
+  swipe(await screen.findByText("Zeta"), 80);
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Offer" }));
+  expect(await within(group("Offer")).findByText("Zeta")).toBeInTheDocument();
+  await userEvent.click(within(await screen.findByRole("status")).getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Can't undo")).toBeInTheDocument();
+  expect(calls.filter(([m]) => m === "POST")).toHaveLength(2);
+  expect(within(group("Offer")).getByText("Zeta")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Applied 0" })).toBeInTheDocument();
+});
+
+test("a failed status change shows the error and offers no Undo", async () => {
+  mockFetch({ ...ME, [LIST]: list(item(7, "applied", "Zeta")), "POST /api/applications/7/status": [409, { detail: "Cannot change from queued" }] });
+  renderAt("/tracker");
+  swipe(await screen.findByText("Zeta"), 80);
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Rejected" }));
+  const toast = await screen.findByRole("status");
+  expect(toast).toHaveTextContent("Cannot change from queued");
+  expect(within(toast).queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+});
+
+// ---- the detail route (/tracker/:id renders Job details) ----
 
 test("detail shows labelled timeline newest first and sets interview status", async () => {
   const detail = {
@@ -70,7 +302,7 @@ test("set status is hidden for non-trackable statuses", async () => {
   expect(screen.queryByText("Set status")).not.toBeInTheDocument();
 });
 
-test("a failed status change shows a toast", async () => {
+test("a failed status change on the detail shows a toast", async () => {
   mockFetch({ ...ME, "/api/applications/7": DETAIL_APPLIED, "POST /api/applications/7/status": [409, { detail: "Cannot set" }] });
   renderAt("/tracker/7");
   await userEvent.click(await screen.findByText("Set status"));

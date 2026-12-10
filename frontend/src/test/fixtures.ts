@@ -112,7 +112,14 @@ export const APP_DEFAULT: AppSettings = { daily_mail_cap: 15, tailor_enabled: fa
 
 export const TRACKER_LIST: Tracker = {
   items: [
-    { ...CARD_92, id: 7, status: "applied", chips: ["applied", "mail_sent"] },
+    {
+      ...CARD_92,
+      id: 7,
+      status: "applied",
+      chips: ["applied", "mail_sent"],
+      applied_at: "2026-12-04T09:30:00Z",
+      last_event: { kind: "mail_sent", source: "mailer", detail: "", at: "2026-12-04T10:00:00Z" },
+    },
     { ...CARD_60, id: 8, status: "interview", chips: ["interview"] },
   ],
   counts: { all: 2, replied: 0, interview: 1, failed: 0 },
