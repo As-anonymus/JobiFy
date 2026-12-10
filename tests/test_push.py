@@ -148,3 +148,50 @@ def test_test_push_ignores_quiet_hours(owner_client, fake_keyring, sent, monkeyp
     owner_client.post("/api/push/subscribe",
                       json={"endpoint": "https://push.example/1", "keys": {"p256dh": "p", "auth": "a"}})
     assert owner_client.post("/api/push/test").json() == {"sent": 1}
+
+
+@pytest.fixture
+def timers(monkeypatch):
+    made = []
+
+    class FakeTimer:
+        def __init__(self, delay, fn, args=()):
+            self.delay, self.fn, self.args, self.daemon, self.cancelled = delay, fn, args, False, False
+            made.append(self)
+
+        def start(self):
+            pass
+
+        def cancel(self):
+            self.cancelled = True
+
+    monkeypatch.setattr(push.threading, "Timer", FakeTimer)
+    return made
+
+
+def test_flush_sends_summary_at_window_end_without_a_later_event(subs, sent, timers):
+    subs("https://push.example/1")
+    _go("needs_answer", "t", "b", "/review?seg=needs", now=DAY)
+    for m in (1, 2):
+        push.notify("needs_answer", "t", "b", "/review?seg=needs", now=DAY + timedelta(minutes=m))
+    [timer] = timers  # one flush per window
+    assert timer.delay == 9 * 60 and timer.daemon and len(sent) == 1
+    push._flush("needs_answer", DAY + timedelta(minutes=10)).result(timeout=5)
+    assert json.loads(sent[1][1]) == {"title": "Jobs need answers", "body": "2 jobs need answers",
+                                      "url": "/review?seg=needs"}
+
+
+def test_flush_sends_nothing_when_nothing_folded(subs, sent, timers):
+    subs("https://push.example/1")
+    _go("applied", "t", "b", "/tracker", now=DAY)
+    assert timers == [] and push._flush("applied", DAY + timedelta(minutes=10)) is None
+    assert len(sent) == 1
+
+
+def test_flush_in_quiet_hours_is_dropped(subs, sent, timers):
+    subs("https://push.example/1")
+    start = datetime(2026, 12, 11, 15, 25, tzinfo=timezone.utc)  # 20:55 IST
+    _go("applied", "t", "b", "/tracker", now=start)
+    push.notify("applied", "t", "b", "/tracker", now=start + timedelta(minutes=1))
+    assert push._flush("applied", start + timedelta(minutes=10)) is None  # 21:05 IST
+    assert len(sent) == 1

@@ -77,6 +77,9 @@ def configure(session_factory: Callable[[], Session] | None) -> None:
 def reset() -> None:
     """Forget grouping state (tests)."""
     with _lock:
+        for group in _groups.values():
+            if group.get("timer"):
+                group["timer"].cancel()
         _groups.clear()
 
 
@@ -143,12 +146,39 @@ def _decide(kind: str, title: str, body: str, url: str, now: datetime) -> tuple[
         group = _groups.get(kind)
         if group is None or now - group["start"] >= GROUP_WINDOW:
             folded = group["folded"] if group else 0
-            _groups[kind] = {"start": now, "folded": 0}
+            if group and group.get("timer"):
+                group["timer"].cancel()
+            _groups[kind] = {"start": now, "folded": 0, "timer": None}
             if folded and kind in SUMMARIES:
                 s_title, s_text, s_url = SUMMARIES[kind]
                 return s_title, s_text.format(n=folded + 1), s_url
             return title, body, url
         group["folded"] += 1
+        if group["timer"] is None:  # one flush per window, at its end
+            delay = (group["start"] + GROUP_WINDOW - now).total_seconds()
+            group["timer"] = threading.Timer(delay, _flush, args=[kind])
+            group["timer"].daemon = True
+            group["timer"].start()
+        return None
+
+
+def _flush(kind: str, now: datetime | None = None) -> Future | None:
+    """The window ended: send the summary of what was folded, even if no later event arrives. In quiet
+    hours it is dropped like any other event."""
+    try:
+        now = now or now_utc()
+        with _lock:
+            group = _groups.get(kind)
+            if group is None or group["folded"] == 0 or now - group["start"] < GROUP_WINDOW:
+                return None
+            folded = group["folded"]
+            _groups[kind] = {"start": now, "folded": 0, "timer": None}
+        if not is_active(QUIET_HOURS, now) or kind not in SUMMARIES:
+            return None
+        s_title, s_text, s_url = SUMMARIES[kind]
+        return _executor.submit(_safe_send_all, _payload(s_title, s_text.format(n=folded), s_url))
+    except Exception:
+        log.warning("push flush failed")
         return None
 
 
