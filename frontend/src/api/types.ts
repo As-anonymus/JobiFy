@@ -14,7 +14,8 @@ export type ChipKind =
   | "rejected"
   | "offer"
   | "failed"
-  | "takeover";
+  | "takeover"
+  | "takeover_queued";
 
 export interface ProfileInput {
   name: string;
