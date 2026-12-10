@@ -6,7 +6,7 @@ import { chipLabel, nextScanLabel, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { postingUrl, ReviewCard } from "../components/JobCard";
-import { AnswerStepper, type QuestionAnswer } from "../components/AnswerStepper";
+import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
 import { InviteActions } from "../components/InviteActions";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
@@ -19,7 +19,7 @@ function NeedsAnswer({ busy, onAnswer, onAction }: { busy: boolean; onAnswer: ()
   return (
     <div className="btns">
       <button type="button" className="btn" disabled={busy} onClick={() => onAction("skip")}>Skip</button>
-      <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Applied on Naukri</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Mark applied</button>
       <button type="button" className="btn pri" disabled={busy} onClick={onAnswer}>Answer questions</button>
     </div>
   );
@@ -95,6 +95,8 @@ export default function Review() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [answerFor, setAnswerFor] = useState<number | null>(null);
+  // Answers per card, kept while its sheet is closed and reopened.
+  const [drafts, setDrafts] = useState<Record<number, Answers>>({});
   const review = useQuery({ queryKey: ["review"], queryFn: () => apiGet<ReviewData>("/api/review") });
   const home = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
   const fail = (e: unknown) => show({ text: e instanceof Error ? e.message : "Request failed" });
@@ -150,8 +152,9 @@ export default function Review() {
   const saveAnswers = useMutation({
     mutationFn: ({ id, answers }: { id: number; answers: QuestionAnswer[] }) =>
       apiSend<ApplicationCard>("POST", `/api/applications/${id}/answers`, { answers }),
-    onSuccess: async (card) => {
+    onSuccess: async (card, { id }) => {
       setAnswerFor(null);
+      setDrafts(({ [id]: _sent, ...rest }) => rest);
       qc.invalidateQueries({ queryKey: ["review"] });
       show({ text: queuedMessage(await freshHome(qc), card.job.portal) });
     },
@@ -321,6 +324,8 @@ export default function Review() {
             <AnswerStepper
               key={answerCard.id}
               questions={answerCard.pending_questions}
+              answers={drafts[answerCard.id] ?? {}}
+              onAnswersChange={(a) => setDrafts((d) => ({ ...d, [answerCard.id]: a }))}
               onSubmit={(answers) => saveAnswers.mutateAsync({ id: answerCard.id, answers })}
             />
           </>

@@ -401,6 +401,24 @@ describe("Review", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  test("closing the answer sheet keeps the card's answers", async () => {
+    mockFetch({ ...base, "/api/review": rv([], [CARD_NEEDS_ANSWER, { ...CARD_NEEDS_ANSWER, id: 6, job: { ...CARD_NEEDS_ANSWER.job, title: "Other Role" } }]) });
+    renderAt("/review");
+    let sheet = await openStepper(CARD_NEEDS_ANSWER.job.title);
+    await userEvent.click(within(sheet).getByText("30 days"));
+    await userEvent.keyboard("{Escape}");
+    // Another card starts empty.
+    await userEvent.click(within(await card("Other Role")).getByRole("button", { name: "Answer questions" }));
+    sheet = await screen.findByRole("dialog", { name: "Answer questions" });
+    expect(within(sheet).getByText("30 days")).toHaveAttribute("aria-pressed", "false");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: "Answer questions" }));
+    sheet = await screen.findByRole("dialog", { name: "Answer questions" });
+    expect(within(sheet).getByText("2 of 2")).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Back" }));
+    expect(within(sheet).getByText("30 days")).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("a failed answer save keeps the stepper open", async () => {
     const c = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Shift?", kind: "text", options: [] }] };
     mockFetch({ ...base, "/api/review": rv([], [c]), "POST /api/applications/3/answers": [422, { detail: "Every pending question needs an answer" }] });
@@ -536,7 +554,7 @@ describe("Review", () => {
 describe("Review needs answer escape hatches", () => {
   test.each([
     ["Skip", "skip"],
-    ["Applied on Naukri", "mark-applied"],
+    ["Mark applied", "mark-applied"],
   ])("%s on a needs-answer card calls %s", async (label, action) => {
     const calls = mockFetch({
       ...base,

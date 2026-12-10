@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { PendingQuestion } from "../api/types";
 import { isAnswered, QuestionInput, type AnswerValue } from "./QuestionInput";
 
+/** Answers so far, keyed by question text. */
+export type Answers = Record<string, AnswerValue>;
+
 /** One item of the answers request body (`POST /api/applications/{id}/answers`). */
 export interface QuestionAnswer {
   question: string;
@@ -13,13 +16,22 @@ export interface QuestionAnswer {
  * valid answer (`isAnswered`, so dates need their ISO shape); Back keeps every answer. The last step's
  * **Save & apply** sends all answers together, in question order, once: it stays disabled until `onSubmit`'s
  * promise settles, and a rejection (the caller shows the error) leaves the answers in place to try again.
+ * A caller that passes `answers` / `onAnswersChange` holds them, so closing and reopening the stepper keeps
+ * them; it then reopens at the first unanswered question.
  */
-export function AnswerStepper({ questions, onSubmit }: {
+export function AnswerStepper({ questions, answers: held, onAnswersChange, onSubmit }: {
   questions: PendingQuestion[];
+  answers?: Answers;
+  onAnswersChange?: (answers: Answers) => void;
   onSubmit: (answers: QuestionAnswer[]) => Promise<unknown>;
 }) {
-  const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, AnswerValue>>({});
+  const [own, setOwn] = useState<Answers>({});
+  const answers = held ?? own;
+  const setAnswers = onAnswersChange ?? setOwn;
+  const [step, setStep] = useState(() => {
+    const open = questions.findIndex((x) => !isAnswered(x, answers[x.text]));
+    return open < 0 ? Math.max(0, questions.length - 1) : open;
+  });
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false); // set at once, so a double tap cannot send twice before a re-render
   const body = useRef<HTMLDivElement>(null);
@@ -60,7 +72,7 @@ export function AnswerStepper({ questions, onSubmit }: {
       {total > 0 && <div className="t-meta step-count" aria-live="polite">{`${step + 1} of ${total}`}</div>}
       <div ref={body} className="step-q">
         {q ? (
-          <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers((a) => ({ ...a, [q.text]: v }))} />
+          <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers({ ...answers, [q.text]: v })} />
         ) : (
           <p className="muted">No questions left to answer.</p>
         )}

@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, applyKind } from "../api/apply";
 import { chipLabel, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, ChipKind } from "../api/types";
-import { AnswerStepper, type QuestionAnswer } from "../components/AnswerStepper";
+import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
 import { Chip } from "../components/Chip";
 import { InviteActions } from "../components/InviteActions";
 import { logoColor, postedAgo, postingUrl } from "../components/JobCard";
@@ -126,14 +126,21 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   const { show } = useToast();
   const [confirm, setConfirm] = useState(false);
   const [answering, setAnswering] = useState(false);
+  const [draft, setDraft] = useState<Answers>({}); // kept while the answer sheet is closed and reopened
   const [menu, setMenu] = useState(false);
-  const applying = useRef(false); // set at once, so a double tap on Confirm apply sends one request
+  const applying = useRef(false); // set at once, so a double tap on Confirm apply or Retry sends one request
 
   const { data, isError, error } = useQuery({
     queryKey: ["application", appId],
     queryFn: () => apiGet<Detail>(`/api/applications/${appId}`),
     refetchInterval: (q) => (["queued", "applying"].includes(q.state.data?.status ?? "") ? 5_000 : false),
   });
+  // A sent apply stays sent until the job's status moves on (queued, then applied or failed again), so a
+  // second tap before the refetch lands cannot send it twice; an error frees it at once.
+  const status = data?.status;
+  useEffect(() => {
+    applying.current = false;
+  }, [status]);
   const resume = useQuery({ queryKey: ["resume"], queryFn: () => apiGet<ResumeInfo>("/api/resume"), retry: false });
 
   /** After an action: this job, and the lists and counts it appears in. */
@@ -155,19 +162,25 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       setConfirm(false);
       return queued(card);
     },
-    onError: fail,
-    onSettled: () => {
+    onError: (e) => {
       applying.current = false;
+      fail(e);
     },
   });
   const saveAnswers = useMutation({
     mutationFn: (answers: QuestionAnswer[]) => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/answers`, { answers }),
     onSuccess: (card) => {
       setAnswering(false);
+      setDraft({});
       return queued(card);
     },
     onError: fail,
   });
+  const applyOnce = () => {
+    if (applying.current) return;
+    applying.current = true;
+    apply.mutate();
+  };
   const unskip = async () => {
     await apiSend<ApplicationCard>("POST", `/api/applications/${appId}/unskip`);
     refresh();
@@ -236,7 +249,12 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   let bar: ReactNode = null;
   if (inReview && kind !== "invite") {
     if (data.status === "needs_answer") {
-      bar = <button type="button" className="btn pri" onClick={() => setAnswering(true)}>Answer questions</button>;
+      bar = (
+        <>
+          <button type="button" className="btn pri" onClick={() => setAnswering(true)}>Answer questions</button>
+          <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
+        </>
+      );
     } else if (appliesHere(data)) {
       bar = (
         <>
@@ -301,8 +319,8 @@ export default function JobDetails({ back, backLabel = "Back" }: {
                 </a>
               )}
               <div className="btns">
-                {!job.external_kind && (
-                  <button type="button" className="btn pri" onClick={() => apply.mutate()} disabled={busy}>Retry</button>
+                {appliesHere(data) && (
+                  <button type="button" className="btn pri" onClick={applyOnce} disabled={busy}>Retry</button>
                 )}
                 <button type="button" className="btn sec" onClick={() => markApplied.mutate()} disabled={busy}>Mark applied</button>
               </div>
@@ -361,11 +379,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
             type="button"
             className="btn pri"
             disabled={apply.isPending}
-            onClick={() => {
-              if (applying.current) return;
-              applying.current = true;
-              apply.mutate();
-            }}
+            onClick={applyOnce}
           >
             Confirm apply
           </button>
@@ -374,7 +388,12 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       </Sheet>
       <Sheet open={answering} onClose={() => setAnswering(false)} title="Answer questions">
         <p className="t-meta">{job.title} · {job.company}</p>
-        <AnswerStepper questions={data.pending_questions} onSubmit={(answers) => saveAnswers.mutateAsync(answers)} />
+        <AnswerStepper
+          questions={data.pending_questions}
+          answers={draft}
+          onAnswersChange={setDraft}
+          onSubmit={(answers) => saveAnswers.mutateAsync(answers)}
+        />
       </Sheet>
     </div>
   );

@@ -125,11 +125,11 @@ describe("JobDetails", () => {
     expect(screen.getByRole("link", { name: "Open form" })).toHaveAttribute("href", FORM_INVITE.form_url);
     expect(button("Mark applied")).toBeInTheDocument();
 
-    // Needs answer: Answer questions only.
+    // Needs answer: Answer questions, and Skip.
     await openDetails({ ...NEEDS, id: 10 });
     expect(button("Answer questions")).toBeInTheDocument();
+    expect(button("Skip")).toBeInTheDocument();
     noButton("Apply");
-    noButton("Skip");
 
     // A needs-answer form invite keeps the invite actions.
     await openDetails({ ...NEEDS, id: 11, invite: FORM_INVITE });
@@ -187,6 +187,32 @@ describe("JobDetails", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  test("closing the answer sheet keeps the answers", async () => {
+    await openDetails(NEEDS);
+    await userEvent.click(button("Answer questions"));
+    let sheet = await screen.findByRole("dialog", { name: "Answer questions" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "30 days" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Next" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(button("Answer questions"));
+    sheet = await screen.findByRole("dialog", { name: "Answer questions" });
+    expect(within(sheet).getByText("2 of 2")).toBeInTheDocument(); // back where it was left
+    await userEvent.click(within(sheet).getByRole("button", { name: "Back" }));
+    expect(within(sheet).getByRole("button", { name: "30 days" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("skip on a needs-answer job shows Undo, which unskips", async () => {
+    const calls = await openDetails(NEEDS, {
+      "POST /api/applications/5/skip": { ...NEEDS, status: "skipped" },
+      "POST /api/applications/5/unskip": { ...NEEDS, status: "needs_answer" },
+    });
+    await userEvent.click(button("Skip"));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/skip"]));
+    await userEvent.click(await within(await screen.findByRole("status")).findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/unskip"]));
+  });
+
   test("skip shows Undo, which unskips", async () => {
     const calls = await openDetails(MATCHED, {
       "POST /api/applications/5/skip": { ...MATCHED, status: "skipped" },
@@ -234,6 +260,29 @@ describe("JobDetails from the Tracker", () => {
     await userEvent.click(screen.getByText("Retry"));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/apply"]));
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+  });
+
+  test("a failed Workday job offers Retry, and a double tap sends one apply", async () => {
+    const failed = { ...DETAIL_FAILED, job: { ...DETAIL_FAILED.job, external_kind: "workday", external_url: "https://db.wd3.myworkdayjobs.com/job/1" } };
+    const calls = mockFetch({ ...base, "/api/applications/9": failed, "POST /api/applications/9/apply": { ...failed, status: "queued" } });
+    renderAt("/tracker/9");
+    await userEvent.dblClick(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+    expect(calls.filter(([m, p]) => m === "POST" && p === "/api/applications/9/apply")).toHaveLength(1);
+  });
+
+  test("a failed form invite or company-site job offers no Retry", async () => {
+    const form = { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null };
+    mockFetch({ ...base, "/api/applications/9": { ...DETAIL_FAILED, invite: form } });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Apply button not found")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark applied" })).toBeInTheDocument();
+    cleanup();
+    mockFetch({ ...base, "/api/applications/9": { ...DETAIL_FAILED, job: { ...DETAIL_FAILED.job, external_kind: "other", external_url: "https://x.example/j" } } });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Apply button not found")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   test("failed offers Mark applied next to Retry", async () => {

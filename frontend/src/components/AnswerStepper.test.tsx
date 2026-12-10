@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 import type { PendingQuestion } from "../api/types";
-import { AnswerStepper, type QuestionAnswer } from "./AnswerStepper";
+import { AnswerStepper, type Answers, type QuestionAnswer } from "./AnswerStepper";
 
 const QS: PendingQuestion[] = [
   { text: "Notice period?", kind: "choice", options: ["Immediate", "30 days", "60 days"] },
@@ -68,6 +68,23 @@ describe("AnswerStepper", () => {
     expect(screen.getByLabelText("Expected CTC (LPA)")).toHaveValue(40); // answers kept
     await userEvent.click(btn("Save & apply"));
     expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  test("held answers survive unmounting and reopen at the first unanswered question", async () => {
+    let held: Answers = {};
+    const keep = (a: Answers) => {
+      held = a;
+      rerender(<AnswerStepper questions={QS} answers={held} onAnswersChange={keep} onSubmit={vi.fn(async () => {})} />);
+    };
+    const { rerender, unmount } = render(<AnswerStepper questions={QS} answers={held} onAnswersChange={keep} onSubmit={vi.fn(async () => {})} />);
+    await userEvent.click(btn("30 days"));
+    await userEvent.click(btn("Next"));
+    await userEvent.type(screen.getByLabelText("Expected CTC (LPA)"), "40");
+    unmount();
+    render(<AnswerStepper questions={QS} answers={held} onAnswersChange={keep} onSubmit={vi.fn(async () => {})} />);
+    expect(screen.getByText("3 of 3")).toBeInTheDocument();
+    await userEvent.click(btn("Back"));
+    expect(screen.getByLabelText("Expected CTC (LPA)")).toHaveValue(40);
   });
 
   test("Enter moves to the next question", async () => {
