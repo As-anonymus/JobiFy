@@ -264,6 +264,7 @@ class NaukriAdapter:
                     status, key, data = await _reco_body(await info.value)
                 except PlaywrightError as exc:  # includes timeouts: no response for this tab
                     check_login()
+                    await self._raise_if_challenge(page)  # a CAPTCHA / OTP over the page stops the portal
                     log.warning("Naukri recommended jobs: tab %r gave no response (%s); skipping it", name,
                                 type(exc).__name__)
                     continue

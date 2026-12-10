@@ -133,6 +133,7 @@ async def run_scan(
         if reco_error is not None:
             stats["reco_error"] = reco_error
         stats["deferred"] = max(0, len(candidates) - MAX_DETAILS_PER_SCAN)
+        reco_deferred = any(c.posting.found_via.startswith("reco_") for c in candidates[MAX_DETAILS_PER_SCAN:])
         candidates = candidates[:MAX_DETAILS_PER_SCAN]
         stats["new"] = len(candidates)
         for c in candidates:
@@ -179,9 +180,9 @@ async def run_scan(
         return {"error": str(e)}
 
     if reco_read:
-        # Matches left over by the detail cap: read again next scan (they were not stored). A failed
-        # read waits the full interval, so it does not hammer the page.
-        state.reco_next_at = None if reco_error is None and stats["deferred"] > 0 else now + RECO_INTERVAL
+        # Recommended matches left over by the detail cap: read again next scan (they were not stored).
+        # Search leftovers alone, or a failed read, wait the full interval, so the page is not reloaded every scan.
+        state.reco_next_at = None if reco_error is None and reco_deferred else now + RECO_INTERVAL
     state.last_scan_at = now
     state.last_stats = stats
     if not apply_stopped(state):

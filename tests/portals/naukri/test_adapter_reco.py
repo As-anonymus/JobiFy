@@ -133,6 +133,23 @@ async def test_reco_login_wall_raises_needs_login(context):
     assert open_pages(context) == []
 
 
+# After the first tab, clicking a tab shows a CAPTCHA over the page instead of loading the tab.
+CAPTCHA_ON_CLICK = """<script>
+document.querySelectorAll(".tab-list-item").forEach((tab) => tab.addEventListener("click", () => {
+  document.body.insertAdjacentHTML("beforeend",
+    '<div class="overlay"><img alt="captcha" width="120" height="40" style="display:block"></div>');
+}));
+</script></body>"""
+
+
+async def test_challenge_after_first_tab_raises_needs_login(context):
+    site = FakeReco(page_html=PAGE_HTML.replace("</body>", CAPTCHA_ON_CLICK), abort=("RecoCID_recommended",))
+    with pytest.raises(PortalNeedsLogin):
+        await read(context, site)
+    assert site.clusters == [None, "RecoCID_recommended"]  # stopped: no further tab clicked
+    assert open_pages(context) == []
+
+
 async def test_page_without_tabs_and_no_response_is_an_error(context):
     from jobapp.portals.base import PortalError
 

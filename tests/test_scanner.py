@@ -845,3 +845,11 @@ async def test_reco_stats_counted(session, profile_row):
 async def test_adapter_without_reco_is_unaffected(session, profile_row):
     stats = await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
     assert "reco_seen" not in stats and session.get(PortalState, "naukri").reco_next_at is None
+
+
+async def test_search_leftovers_alone_do_not_reread_reco(session, profile_row):
+    postings = [posting(f"N{i}", company=f"Company {i}") for i in range(15)]
+    reco = [_reco("R1", company="Reco Co", location_text="Chennai", work_mode="onsite")]  # filtered out
+    stats = await run_scan(session, RecoAdapter(postings=postings, reco=reco), NOW, no_sleep, no_sleep)
+    assert stats["deferred"] == 3 and stats["reco_seen"] == 1
+    assert session.get(PortalState, "naukri").reco_next_at == NOW + timedelta(hours=2)
