@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from jobapp.answers import AnswerBank
-from jobapp.portals.base import ApplyResult
+from jobapp.portals.base import ApplyResult, PortalChallenge, PortalNeedsLogin
 from jobapp.portals.linkedin import adapter as li_adapter
 from jobapp.portals.linkedin.adapter import LinkedInAdapter
 from jobapp.portals.naukri import adapter as nk_adapter
@@ -152,3 +152,51 @@ async def test_linkedin_unconfirmed_submit_is_never_handed_over(monkeypatch, set
     sess = StubSession()
     result = await a.apply(JOB, AnswerBank([]), takeover=sess)
     assert result.reason == SUBMIT_UNCONFIRMED and sess.handed == 0
+
+
+async def test_naukri_challenge_is_handed_over_in_a_takeover_and_still_raises_without_one(monkeypatch):
+    a = NaukriAdapter(Browser(Page()))
+
+    async def challenge(self, page, job, bank, traffic):
+        raise PortalChallenge("Naukri challenge (CAPTCHA or OTP) needs the owner")
+
+    async def not_confirmed(self):
+        return "none"
+
+    monkeypatch.setattr(NaukriAdapter, "_apply_on", challenge)
+    monkeypatch.setattr(nk_adapter.PlaywrightChatbotPage, "outcome", not_confirmed)
+    with pytest.raises(PortalNeedsLogin):
+        await a.apply(JOB, AnswerBank([]))
+    sess = StubSession("done")
+    result = await a.apply(JOB, AnswerBank([]), takeover=sess)
+    # solved by hand but never confirmed: automation does not resume; the owner gets a note
+    assert result.outcome == "needs_answer" and "no confirmation" in result.reason and sess.handed == 1
+    confirmed = StubSession("done")
+
+    async def yes(self):
+        return "applied"
+
+    monkeypatch.setattr(nk_adapter.PlaywrightChatbotPage, "outcome", yes)
+    assert (await a.apply(JOB, AnswerBank([]), takeover=confirmed)).outcome == "applied"
+
+
+async def test_linkedin_challenge_is_handed_over_in_a_takeover(monkeypatch, settings):
+    from jobapp.portals.linkedin import easy_apply
+
+    page = Page()
+    page.url = "https://www.linkedin.com/checkpoint/challenge/1"
+    a = LinkedInAdapter(Browser(page), settings)
+
+    async def challenge(*args, **kw):
+        raise PortalChallenge("x")
+
+    async def sent(page_):
+        return False
+
+    monkeypatch.setattr(easy_apply, "_apply_on_page", challenge)
+    monkeypatch.setattr(easy_apply, "is_sent", sent)
+    with pytest.raises(PortalNeedsLogin):
+        await a.apply(JOB, AnswerBank([]))
+    sess = StubSession("done")
+    result = await a.apply(JOB, AnswerBank([]), takeover=sess)
+    assert result.outcome == "needs_answer" and sess.handed == 1 and page.closed

@@ -37,6 +37,9 @@ MAX_WIDTH = 1280
 VIEWPORT = {"width": 1280, "height": 900}
 MAX_TEXT = 2000
 POPUP_LOAD_MS = 10_000
+MAX_WHEEL = 10_000.0
+CHALLENGE_REASON = "A verification (CAPTCHA, OTP or security check) needs you"
+NO_CONFIRMATION_NOTE = "Finished by hand, but no confirmation was seen \u2014 check the portal"
 
 KEYS: dict[str, tuple[str, int, str | None]] = {  # key -> (code, windowsVirtualKeyCode, text)
     "Enter": ("Enter", 13, "\r"),
@@ -85,8 +88,11 @@ class TakeoverSession:
         self.ended = False
         self.reason: str | None = None
         self.resumed = False  # loop guard: one resume after "I'm done", then never a second hand-over
-        self._cancel_early: str | None = None
         self._spent: str | None = None
+        self.stop_requested = False  # cancel arrived while nothing was handed over: the adapter task is cancelled
+        self.handed_over = False  # the owner has driven the page at some point (never store a capture of it)
+        self._task: asyncio.Task | None = None
+        self._size = (VIEWPORT["width"], VIEWPORT["height"])
         self._outcome: asyncio.Future[str] | None = None
         self._subscribers: list[asyncio.Queue] = []
         self._watched: list[Any] = []  # asyncio.Timeout objects to push back by the time spent handed over
@@ -111,17 +117,24 @@ class TakeoverSession:
         """Called with the seconds spent handed over (for deadlines kept as loop times)."""
         self._after.append(fn)
 
+    def bind_task(self, task: asyncio.Task | None) -> None:
+        """The task running the adapter: an owner's Cancel while nothing is handed over cancels it."""
+        self._task = task
+
     async def hand_over(self, page) -> Literal["done", "cancel", "timeout", "guard"]:
         """Block with the page open until the owner is done, cancels, or goes idle. "guard": a second
         hand-over after a resume is refused (the caller returns its result as it is)."""
+        if self.stop_requested:
+            return "cancel"
         if self.resumed:
             return "guard"
         if self._spent is not None:
             return self._spent  # type: ignore[return-value]  # cancelled / timed out: never handed over again
         loop = asyncio.get_running_loop()
-        if self._cancel_early is not None or self.ended:
+        if self.ended:
             return "cancel"
         started = loop.time()
+        self.handed_over = True
         self._outcome = loop.create_future()
         self._page = self._current = page
         self._last_input = started
@@ -169,6 +182,8 @@ class TakeoverSession:
                 except Exception:
                     pass
             self._outcome = None
+            if not self.ended:
+                self._set_state("waiting")  # the adapter is working again: the phone is not "live"
         if outcome == "done":
             self.resumed = True
         else:
@@ -195,9 +210,21 @@ class TakeoverSession:
         self._finish("done")
 
     def cancel(self) -> None:
-        if self._outcome is None and not self.ended:
-            self._cancel_early = "cancel"  # before hand-over: hand_over returns "cancel" at once
-        self._finish("cancel")
+        """Handed over: end the hand-over. Otherwise the adapter is driving the page itself (filling steps,
+        or resuming after Done): stop it now, so nothing is submitted after the owner cancelled."""
+        if self._outcome is not None:
+            self._finish("cancel")
+            return
+        if self.ended or self.stop_requested:
+            return
+        self.stop_requested = True
+        self.reason = "cancel"
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+
+    @property
+    def is_live(self) -> bool:
+        return self._outcome is not None and not self.ended
 
     def _finish(self, outcome: str) -> None:
         if self._outcome is not None and not self._outcome.done():
@@ -341,7 +368,7 @@ class TakeoverSession:
         meta = params.get("metadata") or {}
         w = int(meta.get("deviceWidth") or VIEWPORT["width"])
         h = int(meta.get("deviceHeight") or VIEWPORT["height"])
-        self._latest, self._fresh = (params["data"], w, h), True
+        self._latest, self._fresh, self._size = (params["data"], w, h), True, (w, h)
         cdp, sid = self._cdp, params.get("sessionId")
         if cdp is not None and sid is not None:
             self._spawn(self._ack(cdp, sid))
@@ -396,6 +423,7 @@ class TakeoverSession:
         if self._outcome is None or self.ended:
             return
         self.touch()
+        self._check_host()  # the pump only ticks at 2 fps: never trust a stale state for input
         cdp = self._cdp
         if cdp is None or self.state == "offhost" or not isinstance(msg, dict):
             return
@@ -411,21 +439,26 @@ class TakeoverSession:
             return None
         return float(v)
 
+    def _clamp(self, x: float, y: float) -> tuple[float, float]:
+        w, h = self._size
+        return max(0.0, min(float(w), x)), max(0.0, min(float(h), y))
+
     def _to_cdp(self, msg: dict) -> list[tuple[str, dict]]:
         kind = msg.get("type")
         if kind == "tap":
             x, y = self._num(msg.get("x")), self._num(msg.get("y"))
             if x is None or y is None:
                 return []
+            x, y = self._clamp(x, y)
             base = {"x": x, "y": y, "button": "left", "clickCount": 1}
             return [("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y}),
                     ("Input.dispatchMouseEvent", {**base, "type": "mousePressed", "buttons": 1}),
                     ("Input.dispatchMouseEvent", {**base, "type": "mouseReleased", "buttons": 0})]
         if kind == "text":
             text = msg.get("text")
-            if not isinstance(text, str) or not text:
-                return []
-            return [("Input.insertText", {"text": text[:MAX_TEXT]})]
+            if not isinstance(text, str) or not text or len(text) > MAX_TEXT:
+                return []  # over-long messages are rejected, never truncated
+            return [("Input.insertText", {"text": text})]
         if kind == "key":
             spec = KEYS.get(msg.get("key"))  # type: ignore[arg-type]
             if spec is None:
@@ -442,6 +475,8 @@ class TakeoverSession:
             x, y, dy = self._num(msg.get("x")), self._num(msg.get("y")), self._num(msg.get("dy"))
             if x is None or y is None or dy is None:
                 return []
+            x, y = self._clamp(x, y)
+            dy = max(-MAX_WHEEL, min(MAX_WHEEL, dy))
             return [("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": dy})]
         return []
 
@@ -467,15 +502,21 @@ class TakeoverRegistry:
         self._sessions.pop(app_id, None)
 
 
+def challenge_result() -> ApplyResult:
+    return ApplyResult("failed", reason=CHALLENGE_REASON)
+
+
 async def drive(session: TakeoverSession, page, result: ApplyResult, *,
                 confirmed: Callable[[], Awaitable[bool]],
-                resume: Callable[[], Awaitable[ApplyResult]]) -> ApplyResult:
+                resume: Callable[[], Awaitable[ApplyResult]] | None) -> ApplyResult:
     """The adapters' shared take-over step. `result` is where the flow got stuck (needs_answer, or a
-    failure); the page is handed to the owner. After "I'm done":
+    failure incl. a challenge page); the page is handed to the owner. After "I'm done":
       * a confirmation page means applied;
-      * a stuck question (not a challenge) resumes the adapter's loop once (typed values stay on the page);
-      * a failure, or a page where a challenge was involved, is only checked for a confirmation.
-    A second stop is not handed over again (loop guard); cancel and timeout return `result` unchanged."""
+      * a stuck question resumes the adapter's loop once (typed values stay on the page);
+      * a failure or challenge is only checked for a confirmation, never resumed; without one the
+        application goes to the owner as needs_answer with a note.
+    A second stop is not handed over again (loop guard); cancel and timeout return `result` unchanged
+    (the queue then restores the previous status without recording an outcome)."""
     if result.outcome == "applied" or result.external_url:
         return result
     outcome = await session.hand_over(page)
@@ -483,6 +524,6 @@ async def drive(session: TakeoverSession, page, result: ApplyResult, *,
         return result
     if await confirmed():
         return ApplyResult("applied", used_entry_ids=result.used_entry_ids)
-    if result.outcome != "needs_answer":
-        return result
+    if result.outcome != "needs_answer" or resume is None:
+        return ApplyResult("needs_answer", reason=NO_CONFIRMATION_NOTE, used_entry_ids=result.used_entry_ids)
     return await resume()  # a second stop is returned as it is: no automatic re-entry

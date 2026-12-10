@@ -193,3 +193,90 @@ def test_restart_requeues_takeover_statuses_with_the_event(session, make_applica
         assert _app(session, app.id).status == "needs_answer"
         assert ("takeover_ended", "take-over ended by restart") in _kinds(session, app.id)
     assert _app(session, applying.id).status == "queued"
+
+
+# -- review round 1 -----------------------------------------------------------------------------------
+
+
+class Driving(TakeoverAdapter):
+    """The adapter is busy on its own (filling steps) and never hands over until told to."""
+
+    async def apply(self, job, bank, takeover=None):
+        self.applied.append(job.id)
+        self.handed.set()
+        self.submitted = False
+        await asyncio.sleep(0.3)  # a long step; a Submit after this would be the bug
+        self.submitted = True
+        return ApplyResult("applied")
+
+
+async def test_cancel_while_the_adapter_is_driving_stops_it_at_once(session, make_application, make_queue):
+    app = make_application(status="failed")
+    app.priority = True
+    session.commit()
+    adapter = Driving()
+    q = make_queue(adapter)
+    sess = _request(q, app, session, prior="failed")
+    task = asyncio.create_task(q._run("naukri"))
+    await _until_handed(adapter, task)
+    assert _app(session, app.id).status == "takeover"
+    sess.cancel()
+    await asyncio.wait_for(task, 2)
+    row = _app(session, app.id)
+    assert row.status == "failed" and not row.priority and adapter.submitted is False
+    assert not q._locks.get("naukri").locked() and q.takeovers.live() is None
+    assert ("takeover_ended", "cancel") in _kinds(session, app.id)
+    assert "applied" not in [k for k, _ in _kinds(session, app.id)]
+
+
+async def test_cancel_and_timeout_record_no_outcome_and_do_not_feed_the_breaker(session, make_application, make_queue):
+    reason = "Could not open the job page: boom"  # a portal-level failure reason
+    for how in ("cancel", "timeout", "cancel"):
+        app = make_application(status="failed")
+        app.last_error = reason
+        session.commit()
+        adapter = TakeoverAdapter(stuck=ApplyResult("failed", reason=reason, screenshot=b"png", page_html="<p>x</p>"))
+        q = make_queue(adapter) if how == "cancel" and "q" not in locals() else q
+        q._adapters["naukri"] = adapter
+        sess = _request(q, app, session, prior="failed")
+        if how == "timeout":
+            sess.idle_timeout, sess.warn_after = 0.1, 0.05
+        task = asyncio.create_task(q._run("naukri"))
+        await _until_handed(adapter, task)
+        if how == "cancel":
+            sess.cancel()
+        await asyncio.wait_for(task, 3)
+        assert _app(session, app.id).status == "failed"
+        assert [k for k, _ in _kinds(session, app.id)].count("failed") == 0  # no new failed event
+        assert _app(session, app.id).screenshot_path is None
+    assert q._failure_streak.get("naukri", 0) == 0
+    assert (session.get(PortalState, "naukri") or PortalState(portal="naukri")).health == "ok"
+
+
+async def test_no_screenshot_or_html_is_stored_for_a_driven_attempt(session, make_application, make_queue, tmp_path):
+    app = make_application(status="needs_answer")
+    adapter = TakeoverAdapter(after=lambda o: ApplyResult("failed", reason="Apply button not found",
+                                                         screenshot=b"png", page_html="<input value=secret>"))
+    q = make_queue(adapter)
+    sess = _request(q, app, session)
+    task = asyncio.create_task(q._run("naukri"))
+    await _until_handed(adapter, task)
+    sess.done()
+    await asyncio.wait_for(task, 2)
+    row = _app(session, app.id)
+    assert row.status == "failed" and row.screenshot_path is None
+    assert not (tmp_path / "shots").exists() or not list((tmp_path / "shots").iterdir())
+
+
+async def test_needs_answer_with_a_note_after_a_challenge_handover(session, make_application, make_queue):
+    app = make_application(status="needs_answer")
+    adapter = TakeoverAdapter(after=lambda o: ApplyResult("needs_answer", reason="Finished by hand, no confirmation"))
+    q = make_queue(adapter)
+    sess = _request(q, app, session)
+    task = asyncio.create_task(q._run("naukri"))
+    await _until_handed(adapter, task)
+    sess.done()
+    await asyncio.wait_for(task, 2)
+    row = _app(session, app.id)
+    assert row.status == "needs_answer" and row.last_error == "Finished by hand, no confirmation"
+    assert session.get(PortalState, "naukri").health == "ok"

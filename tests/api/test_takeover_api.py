@@ -64,12 +64,13 @@ def test_done_and_cancel_are_idempotent_without_a_session(owner_client):
     assert owner_client.post("/api/takeover/5/cancel").status_code == 204
 
 
-def test_done_and_cancel_reach_a_live_session(owner_client, make_application):
+def test_done_before_the_handover_is_a_409_and_cancel_clears_priority(owner_client, make_application, session):
     a = make_application(status="needs_answer")
     owner_client.post(f"/api/applications/{a.id}/takeover")
-    sess = owner_client.app.state.takeovers.get(a.id)
-    owner_client.post(f"/api/takeover/{a.id}/done")
-    assert sess._cancel_early is None  # done before the hand-over is a no-op, not a cancel
+    assert owner_client.post(f"/api/takeover/{a.id}/done").status_code == 409
+    owner_client.post(f"/api/takeover/{a.id}/cancel")
+    row = _db(session, a.id)
+    assert row.status == "needs_answer" and not row.priority
 
 
 # -- the WebSocket ---------------------------------------------------------------------------------
@@ -115,3 +116,28 @@ def test_ws_waiting_state_input_ignored_and_cancel_ends_it(client, make_applicat
         client.cookies.set("session", _cookie())
         assert client.post(f"/api/takeover/{a.id}/cancel").status_code == 204
         assert ws.receive_json() == {"type": "state", "state": "ended", "reason": "cancel", "status": "needs_answer"}
+
+
+def test_ws_binary_frame_is_ignored_and_scheme_must_match(client, make_application):
+    a = make_application(status="needs_answer")
+    client.cookies.set("session", _cookie())
+    client.post(f"/api/applications/{a.id}/takeover")
+    with _ws(client, a.id) as ws:
+        assert ws.receive_json()["state"] == "waiting"
+        ws.send_bytes(b"\x00\x01")
+        ws.send_text(json.dumps({"type": "tap", "x": 1, "y": 1}))  # still connected
+        client.cookies.set("session", _cookie())
+        client.post(f"/api/takeover/{a.id}/cancel")
+        assert ws.receive_json()["state"] == "ended"
+    with _ws(client, a.id, origin="https://testserver") as ws:  # right host, wrong scheme
+        with pytest.raises(WebSocketDisconnect) as e:
+            ws.receive_json()
+    assert e.value.code == 4403
+
+
+def test_ws_reconnect_after_the_end_reports_the_real_reason(client, make_application, session):
+    a = make_application(status="applied")
+    session.add(ApplicationEvent(application_id=a.id, kind="takeover_ended", source="naukri", detail="done"))
+    session.commit()
+    with _ws(client, a.id) as ws:
+        assert ws.receive_json() == {"type": "state", "state": "ended", "reason": "done", "status": "applied"}

@@ -43,6 +43,7 @@ PAUSED = "Paused"
 OUTSIDE_HOURS = "Outside active hours"
 CAP_REACHED = "Daily cap reached"
 TAKEOVER_RESTART = "take-over ended by restart"
+_CANCELLED = object()  # _apply: the owner cancelled a take-over run while the adapter was driving
 
 
 def is_portal_failure(reason: str) -> bool:
@@ -281,7 +282,7 @@ class ApplyQueue:
         if app is not None:
             takeover = self.takeovers.get(app.id)
             if takeover is None or takeover.ended:  # nobody is waiting for it any more
-                app.status, app.updated_at = "needs_answer", now
+                app.status, app.updated_at = (takeover.prior_status if takeover else "needs_answer"), now
                 session.add(ApplicationEvent(application_id=app.id, kind="takeover_ended", source="system",
                                              detail="take-over request lost", at=now))
                 session.commit()
@@ -308,6 +309,12 @@ class ApplyQueue:
         finally:
             self._applying.discard(portal)
 
+        if takeover is not None and (result is _CANCELLED or takeover.reason in ("cancel", "timeout")):
+            # Cancel / idle timeout: back to the status it had, with nothing recorded as an outcome
+            # (no failure event, no breaker streak, no screenshot) and the pacing gap untouched.
+            self._restore_takeover(session, app, takeover)
+            self._end_takeover(takeover, app.status)
+            return state.next_apply_at or now_utc() if self.queued_count(session, portal) else None
         try:
             self._record(session, portal, app, result, takeover=takeover)
             streak = self._note_outcome(state, result)
@@ -364,6 +371,14 @@ class ApplyQueue:
             self._failure_streak[portal] = streak
             return state.next_apply_at if self.queued_count(session, portal) else None
 
+    @staticmethod
+    def _restore_takeover(session: Session, app: Application, takeover: TakeoverSession) -> None:
+        now = now_utc()
+        app.status, app.updated_at, app.priority = takeover.prior_status, now, False
+        session.add(ApplicationEvent(application_id=app.id, kind="takeover_ended", source="owner",
+                                     detail=takeover.reason or "cancel", at=now))
+        session.commit()
+
     def _end_takeover(self, takeover: TakeoverSession | None, status: str) -> None:
         if takeover is not None:
             self.takeovers.drop(takeover.app_id)
@@ -379,10 +394,16 @@ class ApplyQueue:
             async with budget as deadline:
                 if takeover is None:
                     return await self._adapters[portal].apply(job, bank)
+                takeover.bind_task(asyncio.current_task())  # an owner's Cancel while the adapter drives
                 takeover.watch(deadline)  # the time the owner drives does not count against the budget
                 return await self._adapters[portal].apply(job, bank, takeover=takeover)
         except PortalNeedsLogin:
             return None
+        except asyncio.CancelledError:
+            if takeover is not None and takeover.stop_requested:
+                asyncio.current_task().uncancel()
+                return _CANCELLED  # type: ignore[return-value]
+            raise
         except TimeoutError as e:
             if not budget.expired():  # raised by the adapter itself, not our budget
                 return self._unexpected(portal, app_id, e)
@@ -401,6 +422,8 @@ class ApplyQueue:
                 *, takeover: TakeoverSession | None = None) -> None:
         now = now_utc()
         app.updated_at = now
+        # The page held whatever the owner typed: no screenshot or HTML of an attempt they drove.
+        handed = takeover is not None and takeover.handed_over
         if result is None:
             app.status = "needs_answer" if takeover is not None else "queued"
             kind, detail = "requeued", "login required"
@@ -417,14 +440,18 @@ class ApplyQueue:
             app.status = "needs_answer"
             app.pending_questions = [{"text": q.text, "kind": q.kind, "options": list(q.options)}
                                      for q in result.questions]
-            kind, detail = "needs_answer", result.questions[0].text if result.questions else ""
-            self._save_html(app.id, result.page_html, now)
+            kind, detail = "needs_answer", result.questions[0].text if result.questions else result.reason
+            if result.reason and not result.questions:
+                app.last_error = result.reason  # e.g. "Finished by hand, but no confirmation was seen"
+            if not handed:
+                self._save_html(app.id, result.page_html, now)
         elif result.external_url:
             kind, detail = self._hand_off(session, app, result.external_url)
         else:
             app.status, app.last_error = "failed", result.reason
-            app.screenshot_path = self._save_screenshot(app.id, result.screenshot, now)
-            self._save_html(app.id, result.page_html, now)
+            if not handed:
+                app.screenshot_path = self._save_screenshot(app.id, result.screenshot, now)
+                self._save_html(app.id, result.page_html, now)
             kind, detail = "failed", result.reason
         session.add(ApplicationEvent(application_id=app.id, kind=kind, source=portal, detail=detail, at=now))
         if takeover is not None:

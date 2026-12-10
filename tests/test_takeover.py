@@ -294,7 +294,8 @@ async def test_loop_guard_second_stop_goes_back_to_the_owner_without_reentry():
 
 async def test_drive_failure_after_done_is_only_checked_for_a_confirmation():
     result, calls, _ = await _run_drive(FAILED, "done", confirmed=False)
-    assert result is FAILED and calls["resume"] == 0  # never resumes after a challenge / failure
+    # never resumes after a challenge / failure; the owner gets it back with a note
+    assert result.outcome == "needs_answer" and "no confirmation" in result.reason and calls["resume"] == 0
 
 
 async def test_drive_cancel_returns_the_original_result():
@@ -327,3 +328,66 @@ def test_eligibility(make_application, session):
     assert takeover_eligible(a)
     a.job.portal, a.job.external_kind, a.job.external_url = "linkedin", None, "https://www.linkedin.com/jobs/view/1"
     assert takeover_eligible(a)
+
+
+# -- review round 1 -----------------------------------------------------------------------------------
+
+
+async def test_input_is_dropped_at_once_when_the_page_went_off_host_between_pump_ticks():
+    sess = _session(fps=0.1)  # the pump would not notice for 10 s
+    page, task = await _live(sess)
+    page.url = "https://evil.example/"
+    await sess.handle_input({"type": "tap", "x": 1, "y": 1})
+    assert not page.cdp.methods("Input.dispatchMouseEvent") and sess.state == "offhost"
+    sess.cancel()
+    await task
+
+
+async def test_state_leaves_live_when_the_handover_ends():
+    sess = _session()
+    page, task = await _live(sess)
+    sess.done()
+    await task
+    assert sess.state == "waiting" and not sess.is_live
+
+
+async def test_cancel_before_handover_cancels_the_adapter_task_and_later_handovers_say_cancel():
+    sess = _session()
+
+    async def adapter():
+        sess.bind_task(asyncio.current_task())
+        await asyncio.sleep(10)
+
+    t = asyncio.create_task(adapter())
+    await asyncio.sleep(0.01)
+    sess.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t
+    assert sess.stop_requested and sess.reason == "cancel"
+    assert await sess.hand_over(FakePage()) == "cancel"
+
+
+async def test_cancel_during_the_resume_after_done_stops_it():
+    sess = _session()
+    page, task = await _live(sess)
+    sess.done()
+    await task  # resumed is now True: hand_over would say "guard"
+    sess.cancel()
+    assert sess.stop_requested and await sess.hand_over(page) == "cancel"
+
+
+async def test_input_bounds_and_size_limits():
+    sess = _session()
+    page, task = await _live(sess)
+    page.cdp.frame(w=800, h=600)
+    await sess.handle_input({"type": "tap", "x": -50, "y": 99999})
+    tap = page.cdp.methods("Input.dispatchMouseEvent")[1]
+    assert (tap["x"], tap["y"]) == (0.0, 600.0)
+    await sess.handle_input({"type": "wheel", "x": 5, "y": 5, "dy": 1e9})
+    assert page.cdp.methods("Input.dispatchMouseEvent")[-1]["deltaY"] == 10_000
+    await sess.handle_input({"type": "text", "text": "x" * 2001})  # rejected, not truncated
+    assert not page.cdp.methods("Input.insertText")
+    await sess.handle_input({"type": "text", "text": "x" * 2000})
+    assert len(page.cdp.methods("Input.insertText")[0]["text"]) == 2000
+    sess.cancel()
+    await task

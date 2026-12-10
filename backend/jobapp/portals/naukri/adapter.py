@@ -16,9 +16,9 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from jobapp.browser import BrowserManager
 from jobapp.matching import ProfileSpec
-from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError, PortalNeedsLogin
+from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalChallenge, PortalError, PortalNeedsLogin
 from jobapp.portals.naukri import selectors as S
-from jobapp.takeover import TakeoverSession, drive
+from jobapp.takeover import TakeoverSession, challenge_result, drive
 from jobapp.portals.naukri.chatbot import ApplyTraffic, Delay, PlaywrightChatbotPage, human_delay, run_chatbot
 from jobapp.portals.naukri.filters import build_search_url
 from jobapp.portals.naukri.invites import parse_invites
@@ -324,6 +324,16 @@ class NaukriAdapter:
 
                         result = await drive(takeover, page, result, confirmed=confirmed,
                                              resume=lambda: run_chatbot(chatbot, bank, self._apply_delay))
+            except PortalChallenge:
+                if takeover is None:
+                    raise
+                # The owner solves it on the phone; we only check for a confirmation afterwards.
+                chatbot = PlaywrightChatbotPage(page, traffic)
+
+                async def solved() -> bool:
+                    return await chatbot.outcome() == "applied"
+
+                result = await drive(takeover, page, challenge_result(), confirmed=solved, resume=None)
             except PortalNeedsLogin:
                 raise
             except TimeoutError:
@@ -501,7 +511,7 @@ class NaukriAdapter:
     async def _raise_if_challenge(page: Page) -> None:
         for selector in (S.CAPTCHA, S.OTP_INPUT):
             if await page.locator(selector).filter(visible=True).count():
-                raise PortalNeedsLogin("Naukri challenge (CAPTCHA or OTP) needs the owner")
+                raise PortalChallenge("Naukri challenge (CAPTCHA or OTP) needs the owner")
 
     @staticmethod
     async def _screenshot(page) -> bytes | None:

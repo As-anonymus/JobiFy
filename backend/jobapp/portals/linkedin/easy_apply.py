@@ -17,8 +17,8 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
 from jobapp.answers import AnswerBank, Question
-from jobapp.takeover import TakeoverSession, drive
-from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, SUBMIT_UNCONFIRMED, ApplyResult, PortalNeedsLogin
+from jobapp.takeover import TakeoverSession, challenge_result, drive
+from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, SUBMIT_UNCONFIRMED, ApplyResult, PortalChallenge, PortalNeedsLogin
 
 NEEDS_LOGIN_MESSAGE = LINKEDIN_NEEDS_LOGIN_MESSAGE
 CHALLENGE_TEXT = re.compile(
@@ -202,10 +202,10 @@ async def has_challenge(page: Page) -> bool:
 async def raise_if_challenge(page: Page, check_text: bool = False) -> None:
     """A checkpoint, authwall, login page or CAPTCHA means the owner has to act: never fill or solve it."""
     if is_challenge_url(page.url):
-        raise PortalNeedsLogin(NEEDS_LOGIN_MESSAGE)
+        raise PortalChallenge(NEEDS_LOGIN_MESSAGE)
     if check_text:
         if await page.locator(SIGNED_OUT).count() or await has_challenge(page):
-            raise PortalNeedsLogin(NEEDS_LOGIN_MESSAGE)
+            raise PortalChallenge(NEEDS_LOGIN_MESSAGE)
 
 
 def unwrap_link(href: str) -> str:
@@ -220,7 +220,19 @@ def unwrap_link(href: str) -> str:
 
 async def apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company: str,
                         takeover: TakeoverSession | None = None) -> ApplyResult:
-    """From an opened job page: Easy Apply through the dialog, or hand back the external Apply link."""
+    """From an opened job page: Easy Apply through the dialog, or hand back the external Apply link.
+    In a take-over a challenge page is handed to the owner (who solves it) instead of raising."""
+    try:
+        return await _apply_on_page(page, bank, resume_path, company, takeover)
+    except PortalChallenge:
+        if takeover is None:
+            raise
+        return await drive(takeover, page, challenge_result(), confirmed=lambda: is_sent(page),
+                           resume=None)
+
+
+async def _apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company: str,
+                         takeover: TakeoverSession | None) -> ApplyResult:
     await raise_if_challenge(page)
     try:
         await page.locator(f"{EASY_APPLY}, {EXTERNAL_APPLY}").first.wait_for(state="attached", timeout=PAGE_MS)

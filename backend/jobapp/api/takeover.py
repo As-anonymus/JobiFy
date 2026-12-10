@@ -36,7 +36,7 @@ def _cancel_waiting(engine, registry: TakeoverRegistry, app_id: int, reason: str
         app = db.get(Application, app_id)
         if app is not None and app.status == "takeover_queued":
             now = now_utc()
-            app.status, app.updated_at = sess.prior_status, now
+            app.status, app.updated_at, app.priority = sess.prior_status, now, False
             db.add(ApplicationEvent(application_id=app_id, kind="takeover_ended", source="owner",
                                     detail=reason, at=now))
             db.commit()
@@ -71,6 +71,8 @@ async def start(app_id: int, request: Request, session: Session = Depends(get_se
 async def done(app_id: int, request: Request) -> Response:
     sess = request.app.state.takeovers.get(app_id)
     if sess is not None:
+        if not sess.is_live:
+            raise HTTPException(status_code=409, detail="Not live yet")
         sess.done()
     return Response(status_code=204)
 
@@ -89,7 +91,11 @@ def _origin_ok(ws: WebSocket) -> bool:
     allowed = {ws.headers.get("host", "").lower(), ws.headers.get("x-forwarded-host", "").lower(),
                urlparse(ws.app.state.settings.public_base_url).netloc.lower()}
     allowed.discard("")
-    return urlparse(origin).netloc.lower() in allowed
+    parsed = urlparse(origin)
+    scheme = "https" if ws.url.scheme == "wss" else "http"
+    forwarded = ws.headers.get("x-forwarded-proto", "").lower()
+    ok_schemes = {scheme, forwarded, urlparse(ws.app.state.settings.public_base_url).scheme.lower()} - {""}
+    return parsed.netloc.lower() in allowed and parsed.scheme.lower() in ok_schemes
 
 
 @router.websocket("/takeover/{app_id}/stream")
@@ -106,7 +112,13 @@ async def stream(ws: WebSocket, app_id: int) -> None:
         with Session(ws.app.state.engine) as db:
             app = db.get(Application, app_id)
             status = app.status if app is not None else ""
-        await ws.send_json({"type": "state", "state": "ended", "reason": "cancel", "status": status})
+            last = db.scalar(select(ApplicationEvent).where(
+                ApplicationEvent.application_id == app_id, ApplicationEvent.kind == "takeover_ended")
+                .order_by(ApplicationEvent.id.desc()).limit(1))
+            detail = last.detail if last is not None else ""
+            reason = "restart" if "restart" in detail else (
+                detail if detail in ("done", "cancel", "timeout") else "cancel")
+        await ws.send_json({"type": "state", "state": "ended", "reason": reason, "status": status})
         await ws.close()
         return
 
@@ -121,7 +133,12 @@ async def stream(ws: WebSocket, app_id: int) -> None:
 
     async def receive_loop() -> None:
         while True:
-            raw = await ws.receive_text()
+            message = await ws.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+            raw = message.get("text")
+            if raw is None:  # a binary frame: ignore it, keep the socket
+                continue
             try:
                 msg = json.loads(raw)
             except ValueError:

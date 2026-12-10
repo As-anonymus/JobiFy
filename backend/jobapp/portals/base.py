@@ -66,6 +66,11 @@ class PortalNeedsLogin(Exception):
     pass
 
 
+class PortalChallenge(PortalNeedsLogin):
+    """A CAPTCHA, OTP, checkpoint or "browser not secure" page. Outside a take-over it is a login wall
+    like any other; in a take-over the owner solves it and the adapter only checks for a confirmation."""
+
+
 class PortalError(Exception):
     pass
 
