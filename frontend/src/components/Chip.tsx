@@ -1,3 +1,4 @@
+import { Marquee } from "./Marquee";
 import type { ChipKind } from "../api/types";
 
 const CHIPS: Record<ChipKind, { label: string; cls: string }> = {
@@ -17,5 +18,5 @@ const CHIPS: Record<ChipKind, { label: string; cls: string }> = {
 export function Chip({ kind }: { kind: ChipKind }) {
   const c = CHIPS[kind];
   if (!c) return null;
-  return <span className={`chip ${c.cls}`.trim()}>{c.label}</span>;
+  return <span className={`chip ${c.cls}`.trim()}><Marquee>{c.label}</Marquee></span>;
 }

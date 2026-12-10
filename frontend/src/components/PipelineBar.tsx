@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Marquee } from "./Marquee";
 import type { PipelineStatus } from "../api/types";
 
 const STAGES: { key: PipelineStatus; label: string }[] = [
@@ -32,7 +33,7 @@ export function PipelineBar({ counts }: { counts: Record<PipelineStatus, number>
         {STAGES.map((s) => (
           <button key={s.key} type="button" className="pipe-key" aria-pressed={sel === s.key} onClick={() => tap(s.key)}>
             <b className={`st-${s.key}`}>{counts[s.key]}</b>
-            <span><i className={`bg-st-${s.key}`} aria-hidden="true" />{s.label} <em>{pct(counts[s.key])}</em></span>
+            <span><i className={`bg-st-${s.key}`} aria-hidden="true" /><Marquee>{s.label}</Marquee> <em>{pct(counts[s.key])}</em></span>
           </button>
         ))}
       </div>

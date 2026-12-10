@@ -5,6 +5,7 @@ import { NEXT } from "../api/status";
 import type { ApplicationCard, ChipKind } from "../api/types";
 import { Chip } from "./Chip";
 import { logoColor } from "./JobCard";
+import { Marquee } from "./Marquee";
 import { eventText, shortDate } from "./trackerText";
 
 export interface Column {
@@ -92,8 +93,8 @@ function BoardCard({ card, group, onStart, onEnd, onStatus }: {
           {card.job.company.charAt(0).toUpperCase()}
         </span>
         <span className="main">
-          <span className="tr-co">{card.job.company}</span>
-          <span className="tr-title">{card.job.title}</span>
+          <span className="tr-co"><Marquee>{card.job.company}</Marquee></span>
+          <span className="tr-title"><Marquee>{card.job.title}</Marquee></span>
           {chips.length > 0 && (
             <span className="tr-chips">
               {chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}

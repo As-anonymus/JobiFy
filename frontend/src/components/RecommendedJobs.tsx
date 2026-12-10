@@ -10,6 +10,7 @@ import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
 import { logoColor } from "./JobCard";
 import { MatchRing } from "./MatchRing";
+import { Marquee } from "./Marquee";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./ToastHost";
 
@@ -42,8 +43,8 @@ export function RecommendedJobs() {
             <div className="rec-top">
               <span className="logo" aria-hidden="true" style={{ background: logoColor(job.company) }}>{job.company.charAt(0).toUpperCase()}</span>
               <div className="who">
-                <Link className="jc-title" to={`/job/${c.id}`}>{job.title}</Link>
-                <div className="t-meta">{meta}</div>
+                <Link className="jc-title" to={`/job/${c.id}`}><Marquee>{job.title}</Marquee></Link>
+                <div className="t-meta"><Marquee>{meta}</Marquee></div>
                 {job.salary_text && <div className="t-meta">{job.salary_text}</div>}
               </div>
               <MatchRing score={c.score} />

@@ -7,6 +7,7 @@ import { relativeTime } from "../api/format";
 import type { ActivityItem } from "../api/types";
 import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
+import { Marquee } from "./Marquee";
 import { Skeleton } from "./Skeleton";
 
 const KINDS: Record<string, { icon: LucideIcon; tone: string }> = {
@@ -38,7 +39,7 @@ export function ActivityFeed() {
         const body = (
           <>
             <span className={`fi ${tone}`} aria-hidden="true"><Icon size={16} /></span>
-            <span className="ft">{i.text}</span>
+            <span className="ft"><Marquee>{i.text}</Marquee></span>
             <span className="time">{relativeTime(i.at)} ago</span>
           </>
         );

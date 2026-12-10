@@ -12,6 +12,11 @@ export const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/profile", label: "Profile", icon: User },
 ];
 
+/** The index of the NAV item `path` belongs to (as NavLink decides it), or -1. */
+export function navIndex(path: string): number {
+  return NAV.findIndex(({ to }) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`)));
+}
+
 /** The /api/home data the navigation needs (shared with Home through the same query key). */
 export function useNavHome() {
   return useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") }).data;

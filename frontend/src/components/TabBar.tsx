@@ -1,11 +1,13 @@
-import { NavLink } from "react-router-dom";
-import { NAV, useNavHome } from "./nav";
+import { NavLink, useLocation } from "react-router-dom";
+import { NAV, navIndex, useNavHome } from "./nav";
 
-/** Bottom tab bar on phones: Home, Review, Tracker, Analytics, Profile. */
+/** Bottom tab bar on phones: Home, Review, Tracker, Analytics, Profile. One indicator slides to the active tab. */
 export function TabBar() {
   const pending = useNavHome()?.today.needs_review ?? 0;
+  const idx = navIndex(useLocation().pathname);
   return (
-    <nav className="tabs" aria-label="Main">
+    <nav className="tabs" aria-label="Main" style={{ "--n": NAV.length, "--i": Math.max(idx, 0) } as React.CSSProperties}>
+      <span className={`tab-ind${idx < 0 ? " off" : ""}`} aria-hidden="true" />
       {NAV.map(({ to, label, icon: Icon }) => (
         <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `tab${isActive ? " on" : ""}`}>
           <Icon aria-hidden="true" />

@@ -1,6 +1,7 @@
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, isApplyPortal, isSource, lastScanLabel, nextScanLabel } from "../api/format";
 import type { PortalHealth } from "../api/types";
 import { logoColor } from "./JobCard";
+import { Marquee } from "./Marquee";
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const portalName = (portal: string) => SOURCE_LABELS[portal] ?? cap(portal);
@@ -31,7 +32,7 @@ export function SourceCard({ p, globalPaused, scanning, onScan, onTogglePause, t
       <div className="src-head">
         <span className="logo" aria-hidden="true" style={{ background: logoColor(name) }}>{name.charAt(0)}</span>
         <div className="main">
-          <div className="t">{name}</div>
+          <div className="t"><Marquee>{name}</Marquee></div>
           <div className="src-st">
             <span className={`dot ${st.cls}`} aria-hidden="true" />
             <b>{st.text}</b>

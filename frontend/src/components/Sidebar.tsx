@@ -1,7 +1,8 @@
 import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { NavLink } from "react-router-dom";
-import { NAV, useNavHome } from "./nav";
+import { NavLink, useLocation } from "react-router-dom";
+import { Marquee } from "./Marquee";
+import { NAV, navIndex, useNavHome } from "./nav";
 
 export const SIDEBAR_KEY = "sidebar-collapsed";
 
@@ -23,6 +24,7 @@ export function Sidebar() {
       /* not remembered in private mode */
     }
   };
+  const idx = navIndex(useLocation().pathname);
   const pending = home?.today.needs_review ?? 0;
   const name = home?.owner_name?.trim() ?? "";
   const status = !home ? null : home.worker.paused ? "Paused" : home.worker.portals.some((p) => p.scanning) ? "Scanning" : "Running";
@@ -33,7 +35,8 @@ export function Sidebar() {
         <span className="mark" aria-hidden="true"><Sparkles size={18} /></span>
         <span className="name">Job App</span>
       </div>
-      <nav aria-label="Main">
+      <nav aria-label="Main" style={{ "--i": Math.max(idx, 0) } as React.CSSProperties}>
+        <span className={`tab-ind${idx < 0 ? " off" : ""}`} aria-hidden="true" />
         {NAV.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} end={to === "/"} aria-label={collapsed ? label : undefined} title={collapsed ? label : undefined} className={({ isActive }) => `tab${isActive ? " on" : ""}`}>
             <Icon size={20} aria-hidden="true" />
@@ -49,7 +52,7 @@ export function Sidebar() {
             {status && <span className={`dot ${tone}${status === "Running" ? " pulse" : ""}`} />}
           </span>
           <div className="who">
-            {name && <div className="nm">{name}</div>}
+            {name && <div className="nm"><Marquee>{name}</Marquee></div>}
             {status && (
               <div className="stt" role="status">
                 <span className={`dot ${tone}${status === "Running" ? " pulse" : ""}`} aria-hidden="true" />
