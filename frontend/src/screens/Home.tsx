@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { Skeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
@@ -199,7 +200,7 @@ export default function Home() {
   });
 
   if (isError) return <div className="screen"><p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p></div>;
-  if (!data) return <div className="screen"><p className="muted">Loading…</p></div>;
+  if (!data) return <div className="screen"><Skeleton block lines={4} /></div>;
   const { today, worker, needs_you } = data;
   const pipeline = { ...ZERO_PIPELINE, ...data.pipeline };
   const pipelineTotal = PIPELINE.reduce((n, s) => n + pipeline[s.key], 0);

@@ -1,4 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Skeleton } from "../components/Skeleton";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
@@ -56,7 +57,7 @@ function SearchProfiles() {
   return (
     <HubCard title="Search profiles">
       {isError && <p className="xs muted">{errorText(error)}</p>}
-      {!data && !isError && <p className="xs muted">Loading…</p>}
+      {!data && !isError && <Skeleton lines={2} />}
       {data?.length === 0 && <p className="xs muted">No profiles yet.</p>}
       {data?.map((p) => (
         <Link key={p.id} to={`/profile/search/${p.id}`} className="row set">

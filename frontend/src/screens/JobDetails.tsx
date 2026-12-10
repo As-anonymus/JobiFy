@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
@@ -248,7 +249,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       </div>
     );
   }
-  if (!data) return <div className="screen"><p className="muted">Loading…</p></div>;
+  if (!data) return <div className="screen"><Skeleton block lines={4} /></div>;
 
   const { job } = data;
   const kind = applyKind(data);

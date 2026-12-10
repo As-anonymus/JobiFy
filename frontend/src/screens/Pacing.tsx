@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Skeleton } from "../components/Skeleton";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
@@ -77,7 +78,7 @@ export default function Pacing() {
         ))}
       </div>
       {loadError && <p className="muted">{loadError instanceof Error ? loadError.message : "Failed to load"}</p>}
-      {!ready && !loadError && <p className="muted">Loading…</p>}
+      {!ready && !loadError && <Skeleton />}
       {ready && (
         <div className="card">
           {NUM_FIELDS.filter(([key]) => portal !== "linkedin" || !key.startsWith("scan_")).map(([key, label]) => (

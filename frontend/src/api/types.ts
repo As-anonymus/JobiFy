@@ -149,6 +149,7 @@ export interface PortalHealth {
 export type PipelineStatus = "applied" | "interview" | "offer" | "rejected";
 
 export interface Home {
+  owner_name?: string;
   // new_matches, pipeline and replies_7d have server defaults; optional so an older backend still renders.
   today: { applied: number; mails_sent: number; needs_review: number; replies: number; new_matches?: number };
   worker: { paused: boolean; portals: PortalHealth[] };

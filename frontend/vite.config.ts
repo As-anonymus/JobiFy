@@ -18,8 +18,8 @@ export default defineConfig({
         short_name: "Jobs",
         display: "standalone",
         start_url: "/",
-        theme_color: "#2f5bea",
-        background_color: "#f2f3f7",
+        theme_color: "#090b14",
+        background_color: "#090b14",
         icons: [
           { src: "icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "icon-512.png", sizes: "512x512", type: "image/png" },

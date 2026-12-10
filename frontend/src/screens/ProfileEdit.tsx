@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Skeleton } from "../components/Skeleton";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
@@ -249,7 +250,7 @@ export default function ProfileEdit() {
         <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>
       </div>
     );
-  if (!data) return <div className="screen"><p className="muted">Loading…</p></div>;
+  if (!data) return <div className="screen"><Skeleton block lines={4} /></div>;
   const { id: _id, ...initial } = data;
   return <ProfileForm key={id} id={id} initial={initial} />;
 }

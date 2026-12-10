@@ -1,0 +1,31 @@
+import { useQuery } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+import { ChartColumn, House, Inbox, ListChecks, User, type LucideIcon } from "lucide-react";
+import { apiGet } from "../api/client";
+import type { Home } from "../api/types";
+
+export const NAV: { to: string; label: string; icon: LucideIcon }[] = [
+  { to: "/", label: "Home", icon: House },
+  { to: "/review", label: "Review", icon: Inbox },
+  { to: "/tracker", label: "Tracker", icon: ListChecks },
+  { to: "/analytics", label: "Analytics", icon: ChartColumn },
+  { to: "/profile", label: "Profile", icon: User },
+];
+
+/** The /api/home data the navigation needs (shared with Home through the same query key). */
+export function useNavHome() {
+  return useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") }).data;
+}
+
+/** True while `query` matches; false where matchMedia is missing (tests, old browsers). */
+export function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      if (typeof matchMedia !== "function") return () => {};
+      const m = matchMedia(query);
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => typeof matchMedia === "function" && matchMedia(query).matches,
+  );
+}

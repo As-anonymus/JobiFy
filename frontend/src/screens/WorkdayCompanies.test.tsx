@@ -60,7 +60,7 @@ test("delete confirms first", async () => {
 test("shows loading then a retryable error when the fetch fails", async () => {
   mockFetch({ ...ME, "/api/workday/companies": [500, { detail: "boom" }] });
   renderAt("/profile/workday");
-  expect(screen.getByText("Loading…")).toBeInTheDocument();
+  expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
   expect(await screen.findByText("boom")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });

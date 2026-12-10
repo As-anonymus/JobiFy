@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Skeleton } from "../components/Skeleton";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
@@ -109,7 +110,7 @@ export default function WorkdayCompanies() {
         <button type="button" className="pill acc" onClick={() => setAdding(true)}>+ Add company</button>
       </div>
       {adding && <AddForm onClose={() => setAdding(false)} />}
-      {isPending && <p className="muted">Loading…</p>}
+      {isPending && <Skeleton />}
       {isError && (
         <div>
           <p className="err-text" role="alert">{error instanceof Error ? error.message : "Failed to load"}</p>

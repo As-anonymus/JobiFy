@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Skeleton } from "../components/Skeleton";
 import { useState, type ReactNode } from "react";
 import { apiGet, apiSend } from "../api/client";
 import { appliesHere, applyKind } from "../api/apply";
@@ -227,7 +228,7 @@ export default function Review() {
   });
 
   if (review.isError) return <div className="screen"><p className="muted">{review.error instanceof Error ? review.error.message : "Failed to load"}</p></div>;
-  if (!review.data) return <div className="screen"><p className="muted">Loading…</p></div>;
+  if (!review.data) return <div className="screen"><Skeleton block lines={4} /></div>;
 
   const lists: Lists = { ready: review.data.ready, needs_answer: review.data.needs_answer, skipped: review.data.skipped ?? [] };
   const all = [...lists.ready, ...lists.needs_answer, ...lists.skipped];

@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
@@ -297,7 +298,7 @@ export default function Tracker() {
         </div>
       )}
       {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
-      {!data && !isError && <p className="muted">Loading…</p>}
+      {!data && !isError && <Skeleton block lines={4} />}
       {data && items.length === 0 && <p className="muted">No applications found.</p>}
       {items.length > 0 && (
         <>
