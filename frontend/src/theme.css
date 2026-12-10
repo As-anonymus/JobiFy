@@ -698,3 +698,15 @@ a.fr:hover { background: var(--surface2); }
 .to-warn { padding: var(--space-2) var(--space-3); border-radius: 12px; background: var(--warn-soft, var(--surface2)); color: var(--text); font-weight: 600; font-size: 14px; }
 .to-input { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; /* 16px stops iOS zooming on focus */ }
 .to-bar { display: flex; gap: var(--space-2); position: sticky; bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
+
+/* Resume tailoring */
+.tailor-pdf { width: 100%; height: 360px; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); }
+.tailor-list { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
+.tailor-list li + li { margin-top: 8px; }
+.tailor-list.warn { color: var(--warn-text, var(--text)); }
+.tailor-list ins { display: block; text-decoration: none; background: var(--ok-soft); color: var(--ok-text); border-radius: 6px; padding: 2px 6px; }
+.tailor-list del { display: block; font-size: 13px; }
+.spin { animation: spin 1s linear infinite; vertical-align: -3px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.ver-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }

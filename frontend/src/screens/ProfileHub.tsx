@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, chipLabel, isApplyPortal } from "../api/format";
+import { AI_PROVIDERS, type AiConnection, type AiProvider } from "../api/resume";
 import type { ApifyConnection, AppSettings, Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
 import { ThemeControl } from "../components/ThemeControl";
 import { useToast } from "../components/ToastHost";
@@ -88,13 +89,7 @@ function Resume() {
           {r && <div className="xs muted">{fileSize(r.size_bytes)} · Updated {shortDate(r.modified_at)}</div>}
         </div>
       </div>
-      <div className="set disabled">
-        <div className="main">
-          <div className="t">Tailor resume</div>
-          <div className="xs muted">Coming soon</div>
-        </div>
-        <input type="checkbox" role="switch" aria-label="Tailor resume" disabled checked={false} readOnly />
-      </div>
+      <SettingsLink to="/profile/resume" title="Versions & prompt" meta="Tailored resumes and the default prompt" />
     </HubCard>
   );
 }
@@ -265,6 +260,106 @@ function ApifyRow({ apify }: { apify: ApifyConnection }) {
   );
 }
 
+function AiRow({ ai }: { ai: AiConnection }) {
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const [provider, setProvider] = useState<AiProvider>(ai.provider ?? "openai");
+  const [key, setKey] = useState("");
+  const [models, setModels] = useState<string[]>(ai.model ? [ai.model] : []);
+  const [model, setModel] = useState(ai.model ?? "");
+  const refresh = () => qc.invalidateQueries({ queryKey: ["connections"] });
+  const onError = (e: unknown) => show({ text: e instanceof Error ? e.message : "Request failed" });
+  const connect = useMutation({
+    mutationFn: async () => {
+      // The key goes to the Mac once and is cleared from the page; it is never read back.
+      await apiSend<void>("PUT", "/api/connections/ai", { provider, ...(key.trim() ? { key: key.trim() } : {}) });
+      setKey("");
+      return apiGet<{ models: string[] }>(`/api/connections/ai/models?provider=${provider}`);
+    },
+    onSuccess: (r) => {
+      setModels(r.models);
+      if (!r.models.includes(model)) setModel("");
+      void refresh();
+    },
+    onError,
+  });
+  const pick = useMutation({
+    mutationFn: (m: string) => apiSend<void>("PUT", "/api/connections/ai", { provider, model: m }),
+    onSuccess: refresh,
+    onError,
+  });
+  const test = useMutation({
+    mutationFn: () => apiSend<{ ok: boolean; message: string }>("POST", "/api/connections/ai/test"),
+    onSuccess: (r) => show({ text: r.ok ? "AI connection works" : r.message || "Test failed" }),
+    onError,
+  });
+  const remove = useMutation({
+    mutationFn: () => apiSend<void>("DELETE", "/api/connections/ai"),
+    onSuccess: () => {
+      setModels([]);
+      setModel("");
+      void refresh();
+    },
+    onError,
+  });
+  const label = AI_PROVIDERS.find((p) => p.value === ai.provider)?.label;
+  return (
+    <>
+      <div className="set">
+        <div className="main">
+          <div className="t">AI provider</div>
+          <div className="xs muted">
+            {ai.connected ? `${label ?? ai.provider}${ai.model ? ` · ${ai.model}` : " · no model chosen"}` : "Not connected. Used to tailor your resume."}
+          </div>
+        </div>
+        {ai.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
+      </div>
+      <form
+        className="btns"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (key.trim() || ai.connected) connect.mutate();
+        }}
+      >
+        <select aria-label="AI provider" value={provider} onChange={(e) => setProvider(e.target.value as AiProvider)}>
+          {AI_PROVIDERS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+        </select>
+        <input
+          type="password"
+          autoComplete="off"
+          aria-label={ai.connected ? "Replace key" : "AI key"}
+          placeholder={ai.connected ? "Paste a new key to replace" : "API key"}
+          maxLength={300}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+        <button type="submit" className="btn sec" disabled={(!key.trim() && !ai.connected) || connect.isPending}>Load models</button>
+      </form>
+      {models.length > 0 && (
+        <div className="btns">
+          <select
+            aria-label="AI model"
+            value={model}
+            onChange={(e) => {
+              setModel(e.target.value);
+              if (e.target.value) pick.mutate(e.target.value);
+            }}
+          >
+            <option value="">Choose a model</option>
+            {models.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </div>
+      )}
+      {ai.connected && (
+        <div className="btns">
+          <button type="button" className="btn sec" disabled={test.isPending || !ai.model} onClick={() => test.mutate()}>Test</button>
+          <button type="button" className="btn sec" disabled={remove.isPending} onClick={() => remove.mutate()}>Disconnect</button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ConnectionsCard() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
   const conns = useQuery({ queryKey: ["connections"], queryFn: () => apiGet<Connections>("/api/connections") });
@@ -300,6 +395,7 @@ function ConnectionsCard() {
           </div>
           {!conns.data.gmail.connected && <ConnectGmail />}
           {conns.data.apify && <ApifyRow key={String(conns.data.apify.cap_usd)} apify={conns.data.apify} />}
+          {conns.data.ai && <AiRow key={`${conns.data.ai.provider}|${conns.data.ai.model}|${conns.data.ai.connected}`} ai={conns.data.ai} />}
           <div className="set">
             <div className="main">
               <div className="t">Workday accounts</div>

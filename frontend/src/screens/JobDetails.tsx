@@ -15,6 +15,7 @@ import { InviteActions } from "../components/InviteActions";
 import { logoColor, postedAgo, postingUrl } from "../components/JobCard";
 import { Sheet } from "../components/Sheet";
 import { StickyBar } from "../components/StickyBar";
+import { TailorSheet } from "../components/TailorSheet";
 import { TakeoverButton } from "../components/TakeoverButton";
 import { useToast } from "../components/ToastHost";
 
@@ -135,6 +136,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   const [answering, setAnswering] = useState(false);
   const [draft, setDraft] = useState<Answers>({}); // kept while the answer sheet is closed and reopened
   const [menu, setMenu] = useState(false);
+  const [tailoring, setTailoring] = useState(false);
   // The apply lock for Confirm apply and Retry, set at once so a double tap sends one request: "sending"
   // while in flight, then the moment it succeeded, held until a refetch after that lands. An error frees it.
   const applying = useRef<null | "sending" | number>(null);
@@ -387,6 +389,10 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       {/* An invite's description is its message, already shown with the invite actions. */}
       {description && !(data.invite && description === data.invite.message) && <Description text={description} />}
 
+      <section className="card jd-sec" aria-label="Resume">
+        <button type="button" className="btn sec" onClick={() => setTailoring(true)}>Tailor resume</button>
+      </section>
+
       {job.skills.length > 0 && (
         <Section title="Skills">
           <Tags label="Skills" items={job.skills} />
@@ -423,6 +429,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
           <button type="button" className="btn sec" onClick={() => setConfirm(false)}>Cancel</button>
         </div>
       </Sheet>
+      <TailorSheet open={tailoring} onClose={() => setTailoring(false)} appId={appId} portal={job.portal} />
       <Sheet open={answering} onClose={() => setAnswering(false)} title="Answer questions">
         <p className="t-meta">{job.title} · {job.company}</p>
         <AnswerStepper

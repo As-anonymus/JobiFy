@@ -39,7 +39,7 @@ test("ProfileHub shows the six cards and links to the existing editors", async (
 
   // Resume: no /api/resume yet (404) shows a dash, and the tailor switch stays disabled.
   expect(await within(card("Resume")).findByText("—")).toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: "Tailor resume" })).toBeDisabled();
+  expect(within(card("Resume")).getByRole("link", { name: /Versions/ })).toHaveAttribute("href", "/profile/resume");
 });
 
 test("profile row opens the existing editor", async () => {
@@ -84,7 +84,7 @@ test("shows email, disabled rows, and re-login button only when unhealthy", asyn
   const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": sick, "POST /api/portals/naukri/login-ok": 204 });
   renderAt("/profile");
   expect(await screen.findByText("a@b.c")).toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: "Tailor resume" })).toBeDisabled();
+  expect(screen.getByRole("link", { name: /Versions & prompt/ })).toHaveAttribute("href", "/profile/resume");
   expect(await screen.findByText("Needs attention: login_required")).toBeInTheDocument();
   await userEvent.click(await screen.findByText("I've logged in again"));
   await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/login-ok"]));

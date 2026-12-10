@@ -11,6 +11,7 @@ import ProfileEdit from "./screens/ProfileEdit";
 import ProfileHub from "./screens/ProfileHub";
 import Pacing from "./screens/Pacing";
 import AnswerBank from "./screens/AnswerBank";
+import ResumeVersions from "./screens/ResumeVersions";
 import Takeover from "./screens/Takeover";
 import WorkdayCompanies from "./screens/WorkdayCompanies";
 import { TabBar } from "./components/TabBar";
@@ -74,6 +75,7 @@ export function AppRoutes() {
         <Route path="/profile/search/:id" element={<ProfileEdit />} />
         <Route path="/profile/pacing" element={<Pacing />} />
         <Route path="/profile/answers" element={<AnswerBank />} />
+        <Route path="/profile/resume" element={<ResumeVersions />} />
         <Route path="/profile/workday" element={<WorkdayCompanies />} />
         {/* Old routes from before the Profile hub, kept for bookmarks. */}
         <Route path="/more" element={<Navigate replace to="/profile" />} />
