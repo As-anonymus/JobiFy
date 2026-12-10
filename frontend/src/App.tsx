@@ -1,14 +1,13 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { ApiError, apiGet } from "./api/client";
-import { ToastProvider } from "./components/Toast";
+import { ToastHost } from "./components/ToastHost";
 import Home from "./screens/Home";
 import Review from "./screens/Review";
 import Tracker from "./screens/Tracker";
 import ApplicationDetail from "./screens/ApplicationDetail";
-import Profiles from "./screens/Profiles";
 import ProfileEdit from "./screens/ProfileEdit";
-import More from "./screens/More";
+import ProfileHub from "./screens/ProfileHub";
 import Pacing from "./screens/Pacing";
 import AnswerBank from "./screens/AnswerBank";
 import WorkdayCompanies from "./screens/WorkdayCompanies";
@@ -22,6 +21,12 @@ export const makeQueryClient = () =>
   new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: shouldRetry } } });
 
 export const queryClient = makeQueryClient();
+
+/** `/profiles/:id` (before the Profile hub) → `/profile/search/:id`. */
+function OldProfileRedirect() {
+  const { id } = useParams();
+  return <Navigate replace to={`/profile/search/${id}`} />;
+}
 
 export function AppRoutes() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me"), retry: false });
@@ -38,24 +43,31 @@ export function AppRoutes() {
   }
   if (!me.data) return <div className="splash">Loading…</div>;
   return (
-    <ToastProvider>
+    <ToastHost>
     <div className="shell">
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/review" element={<Review />} />
         <Route path="/tracker" element={<Tracker />} />
         <Route path="/tracker/:id" element={<ApplicationDetail />} />
-        <Route path="/profiles" element={<Profiles />} />
-        <Route path="/profiles/new" element={<ProfileEdit />} />
-        <Route path="/profiles/:id" element={<ProfileEdit />} />
-        <Route path="/more" element={<More />} />
-        <Route path="/more/pacing" element={<Pacing />} />
-        <Route path="/more/answers" element={<AnswerBank />} />
-        <Route path="/more/workday" element={<WorkdayCompanies />} />
+        <Route path="/profile" element={<ProfileHub />} />
+        <Route path="/profile/search/new" element={<ProfileEdit />} />
+        <Route path="/profile/search/:id" element={<ProfileEdit />} />
+        <Route path="/profile/pacing" element={<Pacing />} />
+        <Route path="/profile/answers" element={<AnswerBank />} />
+        <Route path="/profile/workday" element={<WorkdayCompanies />} />
+        {/* Old routes from before the Profile hub, kept for bookmarks. */}
+        <Route path="/more" element={<Navigate replace to="/profile" />} />
+        <Route path="/more/pacing" element={<Navigate replace to="/profile/pacing" />} />
+        <Route path="/more/answers" element={<Navigate replace to="/profile/answers" />} />
+        <Route path="/more/workday" element={<Navigate replace to="/profile/workday" />} />
+        <Route path="/profiles" element={<Navigate replace to="/profile" />} />
+        <Route path="/profiles/new" element={<Navigate replace to="/profile/search/new" />} />
+        <Route path="/profiles/:id" element={<OldProfileRedirect />} />
       </Routes>
       <TabBar />
     </div>
-    </ToastProvider>
+    </ToastHost>
   );
 }
 

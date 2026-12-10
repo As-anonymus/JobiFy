@@ -8,7 +8,7 @@ const base = { "/api/me": { email: "a@b.c" } };
 
 test("lists and masks sensitive", async () => {
   mockFetch({ ...base, "/api/answers?q=": ANSWERS });
-  renderAt("/more/answers");
+  renderAt("/profile/answers");
   expect(await screen.findByText("Notice period")).toBeInTheDocument();
   expect(screen.getByText("30 days")).toBeInTheDocument();
   expect(screen.getByText(/Used 4×/)).toHaveTextContent("matches “notice”, “joining time”");
@@ -19,14 +19,14 @@ test("lists and masks sensitive", async () => {
 
 test("reveal on tap", async () => {
   mockFetch({ ...base, "/api/answers?q=": ANSWERS });
-  renderAt("/more/answers");
+  renderAt("/profile/answers");
   await userEvent.click(await screen.findByText("••••"));
   expect(screen.getByText("28")).toBeInTheDocument();
 });
 
 test("edit saves via PUT", async () => {
   const calls = mockFetch({ ...base, "/api/answers?q=": ANSWERS, "PUT /api/answers/1": { ...ANSWERS[0], answer: "60 days" } });
-  renderAt("/more/answers");
+  renderAt("/profile/answers");
   await userEvent.click(await screen.findByLabelText("Edit Notice period"));
   const ans = screen.getByLabelText("Answer");
   await userEvent.clear(ans);
@@ -40,7 +40,7 @@ test("edit saves via PUT", async () => {
 
 test("add posts a new answer", async () => {
   const calls = mockFetch({ ...base, "/api/answers?q=": ANSWERS, "POST /api/answers": ANSWERS[0] });
-  renderAt("/more/answers");
+  renderAt("/profile/answers");
   await userEvent.click(await screen.findByText("+ Add"));
   await userEvent.type(screen.getByLabelText("Label"), "PAN");
   await userEvent.click(screen.getByText("Save"));
@@ -50,7 +50,7 @@ test("add posts a new answer", async () => {
 
 test("delete confirms then deletes", async () => {
   const calls = mockFetch({ ...base, "/api/answers?q=": ANSWERS, "DELETE /api/answers/1": 204 });
-  renderAt("/more/answers");
+  renderAt("/profile/answers");
   await userEvent.click(await screen.findByLabelText("Edit Notice period"));
   await userEvent.click(screen.getByText("Delete"));
   expect(calls.some((c) => c[0] === "DELETE")).toBe(false);
@@ -60,7 +60,7 @@ test("delete confirms then deletes", async () => {
 
 test("search queries server", async () => {
   const calls = mockFetch({ ...base, "/api/answers?q=": ANSWERS, "/api/answers?q=notice": [ANSWERS[0]] });
-  renderAt("/more/answers");
+  renderAt("/profile/answers");
   await userEvent.type(await screen.findByLabelText("Search answers"), "notice");
   await waitFor(() => expect(calls).toContainEqual(["GET", "/api/answers?q=notice"]));
   await waitFor(() => expect(screen.queryByText("Willing to relocate?")).toBeNull());
@@ -72,7 +72,7 @@ test.each([
 ])("a %s answer is edited with a %s picker and saved as ISO", async (kind, type, value) => {
   const entry = { ...ANSWERS[0], id: 7, label: "Work Experience — From", answer: "", aliases: [], kind };
   const calls = mockFetch({ ...base, "/api/answers?q=": [entry], "PUT /api/answers/7": { ...entry, answer: value } });
-  renderAt("/more/answers");
+  renderAt("/profile/answers");
   await userEvent.click(await screen.findByLabelText("Edit Work Experience — From"));
   const ans = screen.getByLabelText("Answer") as HTMLInputElement;
   expect(ans.type).toBe(type);
@@ -85,7 +85,7 @@ test.each([
 test("a year answer is edited as four digits", async () => {
   const entry = { ...ANSWERS[0], id: 8, label: "Education — To", answer: "", aliases: [], kind: "year" };
   const calls = mockFetch({ ...base, "/api/answers?q=": [entry], "PUT /api/answers/8": { ...entry, answer: "2015" } });
-  renderAt("/more/answers");
+  renderAt("/profile/answers");
   await userEvent.click(await screen.findByLabelText("Edit Education — To"));
   const ans = screen.getByLabelText("Answer") as HTMLInputElement;
   expect(ans.inputMode).toBe("numeric");

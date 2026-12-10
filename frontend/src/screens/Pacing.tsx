@@ -67,7 +67,7 @@ export default function Pacing() {
   const ready = form && mailCap !== null;
   return (
     <div className="screen">
-      <Link to="/more" className="back">‹ Back to More</Link>
+      <Link to="/profile" className="back">‹ Back to Profile</Link>
       <h2>Pacing</h2>
       <div className="seg">
         {PORTALS.map(([p, name]) => (

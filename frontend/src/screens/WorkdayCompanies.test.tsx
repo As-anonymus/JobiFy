@@ -13,7 +13,7 @@ test("lists companies and toggles enabled", async () => {
     "/api/workday/companies": [WORKDAY_CO, naukriCo],
     "PATCH /api/workday/companies/1": { ...WORKDAY_CO, enabled: false },
   });
-  renderAt("/more/workday");
+  renderAt("/profile/workday");
   expect(await screen.findByText("Deutsche Bank")).toBeInTheDocument();
   expect(screen.getByText("added via Naukri")).toBeInTheDocument();
   expect(screen.getByText("HTTP 500")).toHaveClass("err-text");
@@ -27,7 +27,7 @@ test("add shows server validation error", async () => {
     "/api/workday/companies": [],
     "POST /api/workday/companies": [422, { detail: "Not a Workday careers URL" }],
   });
-  renderAt("/more/workday");
+  renderAt("/profile/workday");
   await userEvent.click(await screen.findByText("+ Add company"));
   await userEvent.type(screen.getByLabelText("Name"), "Foo");
   await userEvent.type(screen.getByLabelText("Careers URL"), "https://foo.com");
@@ -37,7 +37,7 @@ test("add shows server validation error", async () => {
 
 test("add shows duplicate as already in list", async () => {
   mockFetch({ ...ME, "/api/workday/companies": [], "POST /api/workday/companies": [409, { detail: "Company already added" }] });
-  renderAt("/more/workday");
+  renderAt("/profile/workday");
   await userEvent.click(await screen.findByText("+ Add company"));
   await userEvent.type(screen.getByLabelText("Name"), "Foo");
   await userEvent.type(screen.getByLabelText("Careers URL"), "https://x.wd3.myworkdayjobs.com/S");
@@ -47,7 +47,7 @@ test("add shows duplicate as already in list", async () => {
 
 test("delete confirms first", async () => {
   const calls = mockFetch({ ...ME, "/api/workday/companies": [WORKDAY_CO], "DELETE /api/workday/companies/1": 204 });
-  renderAt("/more/workday");
+  renderAt("/profile/workday");
   await userEvent.click(await screen.findByRole("button", { name: "Delete Deutsche Bank" }));
   expect(calls.some((c) => c[0] === "DELETE")).toBe(false);
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -59,7 +59,7 @@ test("delete confirms first", async () => {
 
 test("shows loading then a retryable error when the fetch fails", async () => {
   mockFetch({ ...ME, "/api/workday/companies": [500, { detail: "boom" }] });
-  renderAt("/more/workday");
+  renderAt("/profile/workday");
   expect(screen.getByText("Loading…")).toBeInTheDocument();
   expect(await screen.findByText("boom")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();

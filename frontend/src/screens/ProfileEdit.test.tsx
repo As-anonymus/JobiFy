@@ -9,7 +9,7 @@ const base = { "/api/me": { email: "a@b.c" } };
 describe("ProfileEdit", () => {
   test("profile save posts tag lists and modes", async () => {
     const calls = mockFetch({ ...base, "POST /api/profiles": { id: 1, ...NEW_PROFILE }, "/api/profiles": [] });
-    renderAt("/profiles/new");
+    renderAt("/profile/search/new");
     await userEvent.type(await screen.findByLabelText("Name"), "Data Scientist · Pune");
     await userEvent.type(screen.getByLabelText("Keywords"), "Data Scientist{enter}GenAI{enter}genai{enter}  {enter}");
     await userEvent.type(screen.getByLabelText("Locations"), "Pune,Mumbai,");
@@ -21,12 +21,12 @@ describe("ProfileEdit", () => {
     expect(body.locations).toEqual(["Pune", "Mumbai"]);
     expect(body.work_modes).toEqual(["remote"]);
     expect(body.portal_auto_apply).toEqual({ workday: false });
-    expect(await screen.findByRole("heading", { name: "Profiles" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "Profile" })).toBeInTheDocument();
   });
 
   test("min ctc sends number and empty sends null", async () => {
     const calls = mockFetch({ ...base, "POST /api/profiles": { id: 1, ...NEW_PROFILE }, "/api/profiles": [] });
-    renderAt("/profiles/new");
+    renderAt("/profile/search/new");
     await userEvent.type(await screen.findByLabelText("Name"), "A");
     await userEvent.type(screen.getByLabelText("Keywords"), "py{enter}");
     await userEvent.type(screen.getByLabelText("Minimum CTC (LPA)"), "25");
@@ -38,7 +38,7 @@ describe("ProfileEdit", () => {
 
   test("empty min ctc is null", async () => {
     const calls = mockFetch({ ...base, "/api/profiles/3": { id: 3, ...NEW_PROFILE, min_ctc_lpa: 20 }, "PUT /api/profiles/3": { id: 3, ...NEW_PROFILE }, "/api/profiles": [] });
-    renderAt("/profiles/3");
+    renderAt("/profile/search/3");
     const input = await screen.findByLabelText("Minimum CTC (LPA)");
     expect(input).toHaveValue(20);
     await userEvent.clear(input);
@@ -49,7 +49,7 @@ describe("ProfileEdit", () => {
 
   test("company type pills toggle and preselect case-insensitively", async () => {
     const calls = mockFetch({ ...base, "/api/profiles/3": { id: 3, ...NEW_PROFILE, company_types: ["Startup", "foreign mnc"] }, "PUT /api/profiles/3": { id: 3, ...NEW_PROFILE }, "/api/profiles": [] });
-    renderAt("/profiles/3");
+    renderAt("/profile/search/3");
     const pill = async (n: string) => within_group("Company types", n);
     await screen.findByLabelText("Name");
     expect((await pill("Startup")).getAttribute("aria-pressed")).toBe("true");
@@ -64,7 +64,7 @@ describe("ProfileEdit", () => {
 
   test("tag can be removed and overrides map to true/false/absent", async () => {
     const calls = mockFetch({ ...base, "/api/profiles/3": { id: 3, ...NEW_PROFILE }, "PUT /api/profiles/3": { id: 3, ...NEW_PROFILE }, "/api/profiles": [] });
-    renderAt("/profiles/3");
+    renderAt("/profile/search/3");
     await userEvent.click(await screen.findByLabelText("Remove fastapi"));
     await userEvent.click(within_group("Naukri auto-apply", "Auto"));
     await userEvent.click(within_group("Workday auto-apply", "Follow"));
@@ -83,7 +83,7 @@ describe("ProfileEdit", () => {
       "PUT /api/profiles/3": saved,
       "/api/profiles": [{ id: 3, ...NEW_PROFILE }],
     });
-    renderAt("/profiles/3");
+    renderAt("/profile/search/3");
     await userEvent.type(await screen.findByLabelText("Keywords"), "newtag{enter}");
     await userEvent.click(screen.getByText("Save"));
     await userEvent.click(await screen.findByText("Backend"));
@@ -95,14 +95,14 @@ describe("ProfileEdit", () => {
       ...base,
       "POST /api/profiles": [422, { detail: [{ loc: ["body", "keywords"], msg: "Value error, at least one keyword is required" }] }],
     });
-    renderAt("/profiles/new");
+    renderAt("/profile/search/new");
     await userEvent.click(await screen.findByText("Save"));
     expect(await screen.findByText(/keywords: Value error, at least one keyword/)).toBeInTheDocument();
   });
 
   test("delete asks for confirmation then navigates to the list", async () => {
     const calls = mockFetch({ ...base, "/api/profiles/3": { id: 3, ...NEW_PROFILE }, "DELETE /api/profiles/3": 204, "/api/profiles": [] });
-    renderAt("/profiles/3");
+    renderAt("/profile/search/3");
     await userEvent.click(await screen.findByText("Delete"));
     expect(calls.some((c) => c[0] === "DELETE")).toBe(false);
     await userEvent.click(screen.getByText("Cancel"));
@@ -121,7 +121,7 @@ function within_group(group: string, name: string): HTMLElement {
 describe("ProfileEdit whole numbers", () => {
   test("min ctc and experience are rounded and never negative when sent", async () => {
     const calls = mockFetch({ ...base, "POST /api/profiles": { id: 1, ...NEW_PROFILE }, "/api/profiles": [] });
-    renderAt("/profiles/new");
+    renderAt("/profile/search/new");
     await userEvent.type(await screen.findByLabelText("Name"), "A");
     await userEvent.type(screen.getByLabelText("Keywords"), "py{enter}");
     const ctc = screen.getByLabelText("Minimum CTC (LPA)");

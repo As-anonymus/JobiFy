@@ -7,19 +7,19 @@ const TABS = [
   { to: "/", label: "Home", icon: "⌂" },
   { to: "/review", label: "Review", icon: "▤" },
   { to: "/tracker", label: "Tracker", icon: "◷" },
-  { to: "/profiles", label: "Profiles", icon: "◎" },
-  { to: "/more", label: "More", icon: "⋯" },
+  { to: "/profile", label: "Profile", icon: "◎" },
 ];
 
+/** Bottom tab bar on phones; theme.css turns it into a left rail at 900px and wider. */
 export function TabBar() {
   const { data } = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
   const pending = data?.today.needs_review ?? 0;
   return (
-    <nav className="tabs">
+    <nav className="tabs" aria-label="Main">
       {TABS.map((t) => (
         <NavLink key={t.to} to={t.to} end={t.to === "/"} className={({ isActive }) => `tab${isActive ? " on" : ""}`}>
-          <span className="ic">{t.icon}</span>
-          <span>{t.label}</span>
+          <span className="ic" aria-hidden="true">{t.icon}</span>
+          <span className="lbl">{t.label}</span>
           {t.to === "/review" && pending > 0 && <span className="badge">{pending}</span>}
         </NavLink>
       ))}

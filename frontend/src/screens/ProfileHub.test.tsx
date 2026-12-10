@@ -1,0 +1,160 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+import { HOME_FIXTURE, NAUKRI_PORTAL, NEW_PROFILE, PS_DEFAULT } from "../test/fixtures";
+import { mockFetch, renderAt } from "../test/setup";
+
+const BASE = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE };
+const card = (name: string) => screen.getByRole("region", { name });
+
+test("ProfileHub shows the six cards and links to the existing editors", async () => {
+  mockFetch({
+    ...BASE,
+    "/api/profiles": [{ id: 3, ...NEW_PROFILE, name: "Backend · Bengaluru" }],
+    "/api/settings/portals/naukri": PS_DEFAULT,
+    "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [] },
+  });
+  renderAt("/profile");
+  expect(await screen.findByRole("heading", { level: 2, name: "Profile" })).toBeInTheDocument();
+  const titles = ["Search profiles", "Resume", "Answer bank", "Portals & pacing", "Workday companies", "Connections"];
+  expect(screen.getAllByRole("region").map((r) => r.querySelector("h3")?.textContent)).toEqual(titles);
+
+  // Search profiles: each profile opens its editor; "New profile" opens a blank one.
+  const profile = await within(card("Search profiles")).findByRole("link", { name: /Backend · Bengaluru/ });
+  expect(profile).toHaveAttribute("href", "/profile/search/3");
+  expect(profile).toHaveTextContent("Bengaluru · Hybrid · python, fastapi");
+  expect(within(card("Search profiles")).getByRole("link", { name: /New profile/ })).toHaveAttribute("href", "/profile/search/new");
+
+  expect(within(card("Answer bank")).getByRole("link")).toHaveAttribute("href", "/profile/answers");
+  expect(within(card("Workday companies")).getByRole("link")).toHaveAttribute("href", "/profile/workday");
+  expect(within(card("Portals & pacing")).getByRole("link", { name: /Pacing/ })).toHaveAttribute("href", "/profile/pacing");
+
+  // Portals: status, active hours and cap.
+  const portals = card("Portals & pacing");
+  expect(within(portals).getByText("Naukri")).toBeInTheDocument();
+  expect(await within(portals).findByText(/09:00–21:00/)).toBeInTheDocument();
+  expect(within(portals).getByText(/12 \/ 25 today/)).toBeInTheDocument();
+
+  // Resume: no /api/resume yet (404) shows a dash, and the tailor switch stays disabled.
+  expect(await within(card("Resume")).findByText("—")).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Tailor resume" })).toBeDisabled();
+});
+
+test("profile row opens the existing editor", async () => {
+  mockFetch({ ...BASE, "/api/profiles": [{ id: 3, ...NEW_PROFILE }], "/api/profiles/3": { id: 3, ...NEW_PROFILE } });
+  renderAt("/profile");
+  await userEvent.click(await within(await screen.findByRole("region", { name: "Search profiles" })).findByRole("link", { name: /Backend/ }));
+  expect(await screen.findByRole("heading", { name: "Edit profile" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Back to Profile/ })).toHaveAttribute("href", "/profile");
+});
+
+test("no search profiles shows an empty line", async () => {
+  mockFetch({ ...BASE, "/api/profiles": [] });
+  renderAt("/profile");
+  expect(await screen.findByText("No profiles yet.")).toBeInTheDocument();
+});
+
+test("resume card shows file name, size and date from /api/resume", async () => {
+  mockFetch({ ...BASE, "/api/resume": { name: "Resume_Person.pdf", size_bytes: 245_760, modified_at: "2026-12-01T10:00:00Z" } });
+  renderAt("/profile");
+  const resume = await screen.findByRole("region", { name: "Resume" });
+  expect(await within(resume).findByText("Resume_Person.pdf")).toBeInTheDocument();
+  expect(within(resume).getByText(/240 KB/)).toBeInTheDocument();
+  expect(within(resume).getByText(/1 Dec 2026/)).toBeInTheDocument();
+});
+
+test("resume card shows a dash when the network fails", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path === "/api/resume") throw new TypeError("Failed to fetch");
+    const body = path === "/api/me" ? { email: "a@b.c" } : path === "/api/home" ? HOME_FIXTURE : {};
+    return new Response(JSON.stringify(body), { status: path === "/api/me" || path === "/api/home" ? 200 : 404 });
+  }));
+  renderAt("/profile");
+  const resume = await screen.findByRole("region", { name: "Resume" });
+  expect(await within(resume).findByText("—")).toBeInTheDocument();
+});
+
+// Ported from More.test.tsx: Connections and portal status moved here.
+
+test("shows email, disabled rows, and re-login button only when unhealthy", async () => {
+  const sick = { ...HOME_FIXTURE, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, health: "login_required" }] } };
+  const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": sick, "POST /api/portals/naukri/login-ok": 204 });
+  renderAt("/profile");
+  expect(await screen.findByText("a@b.c")).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Tailor resume" })).toBeDisabled();
+  expect(await screen.findByText("Needs attention: login_required")).toBeInTheDocument();
+  await userEvent.click(await screen.findByText("I've logged in again"));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/login-ok"]));
+  await waitFor(() => expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(1));
+});
+
+test("no re-login button when healthy", async () => {
+  mockFetch(BASE);
+  renderAt("/profile");
+  await screen.findByText("Logged in on the Mac");
+  expect(screen.queryByText("I've logged in again")).toBeNull();
+});
+
+test("answer bank row navigates", async () => {
+  mockFetch({ ...BASE, "/api/answers?q=": [] });
+  renderAt("/profile");
+  await userEvent.click(within(await screen.findByRole("region", { name: "Answer bank" })).getByRole("link"));
+  expect(await screen.findByRole("heading", { level: 2, name: "Answer bank" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Back to Profile/ })).toHaveAttribute("href", "/profile");
+});
+
+test("pacing link navigates", async () => {
+  mockFetch({ ...BASE, "/api/settings/portals/naukri": PS_DEFAULT, "/api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false } });
+  renderAt("/profile");
+  await userEvent.click(within(await screen.findByRole("region", { name: "Portals & pacing" })).getByRole("link", { name: /Pacing/ }));
+  expect(await screen.findByRole("heading", { level: 2, name: "Pacing" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Back to Profile/ })).toHaveAttribute("href", "/profile");
+});
+
+test("gmail connect button navigates", async () => {
+  mockFetch({ ...BASE, "/api/connections": { google: true, gmail: { connected: false }, workday_tenants: [] } });
+  const assign = vi.fn();
+  vi.stubGlobal("location", { ...window.location, assign });
+  renderAt("/profile");
+  await userEvent.click(await screen.findByRole("button", { name: "Connect Gmail" }));
+  expect(assign).toHaveBeenCalledWith("/auth/gmail/connect");
+});
+
+test("tenant shows account tick without secret", async () => {
+  mockFetch({
+    ...BASE,
+    "/api/connections": {
+      google: true,
+      gmail: { connected: true },
+      workday_tenants: [{ tenant: "db", has_password: true }, { tenant: "acme", has_password: false }],
+    },
+  });
+  renderAt("/profile");
+  expect(await screen.findByText("db")).toBeInTheDocument();
+  expect(screen.getByText("account ✓")).toBeInTheDocument();
+  expect(screen.getByText("no account yet")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Connect Gmail" })).toBeNull();
+  expect(screen.getByText("Connected")).toBeInTheDocument();
+});
+
+test("workday companies row navigates", async () => {
+  mockFetch({ ...BASE, "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [] }, "/api/workday/companies": [] });
+  renderAt("/profile");
+  await userEvent.click(within(await screen.findByRole("region", { name: "Workday companies" })).getByRole("link"));
+  expect(await screen.findByRole("heading", { level: 2, name: "Workday companies" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Back to Profile/ })).toHaveAttribute("href", "/profile");
+});
+
+test("gmail row still offers connect when /api/connections fails", async () => {
+  mockFetch({ ...BASE, "/api/connections": [500, { detail: "x" }] });
+  renderAt("/profile");
+  expect(await screen.findByText("Couldn't check Gmail")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Connect Gmail" })).toBeInTheDocument();
+});
+
+test("shows the app version", async () => {
+  mockFetch(BASE);
+  renderAt("/profile");
+  expect(await screen.findByText(/Job App · v/)).toBeInTheDocument();
+});

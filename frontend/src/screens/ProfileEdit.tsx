@@ -106,7 +106,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
       qc.setQueryData(["profiles", String(saved.id)], saved);
       qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
       toast("Saved");
-      nav("/profiles");
+      nav("/profile");
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Save failed"),
   });
@@ -115,7 +115,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
     onSuccess: () => {
       qc.removeQueries({ queryKey: ["profiles", id] });
       qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
-      nav("/profiles");
+      nav("/profile");
     },
     onError: (e) => {
       setConfirming(false);
@@ -125,7 +125,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
 
   return (
     <div className="screen">
-      <Link to="/profiles" className="back">‹ Back to Profiles</Link>
+      <Link to="/profile" className="back">‹ Back to Profile</Link>
       <h2>{id ? "Edit profile" : "New profile"}</h2>
       <h3>Search</h3>
       <div className="card">
@@ -245,7 +245,7 @@ export default function ProfileEdit() {
   if (isError)
     return (
       <div className="screen">
-        <Link to="/profiles" className="back">‹ Back to Profiles</Link>
+        <Link to="/profile" className="back">‹ Back to Profile</Link>
         <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>
       </div>
     );

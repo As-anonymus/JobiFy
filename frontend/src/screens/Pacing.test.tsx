@@ -13,7 +13,7 @@ describe("Pacing", () => {
       "/api/settings/portals/naukri": PS_DEFAULT,
       "/api/settings/portals/workday": { ...PS_DEFAULT, portal: "workday" },
     });
-    renderAt("/more/pacing");
+    renderAt("/profile/pacing");
     await userEvent.click(await screen.findByText("Workday"));
     await waitFor(() => expect(calls).toContainEqual(["GET", "/api/settings/portals/workday"]));
     expect(await screen.findByLabelText("Daily apply cap")).toHaveValue(25);
@@ -25,7 +25,7 @@ describe("Pacing", () => {
       "/api/settings/portals/naukri": PS_DEFAULT,
       "PUT /api/settings/portals/naukri": [422, { detail: "scan_min_minutes must be ≤ scan_max_minutes" }],
     });
-    renderAt("/more/pacing");
+    renderAt("/profile/pacing");
     await userEvent.click(await screen.findByText("Save"));
     expect(await screen.findByText(/must be ≤/)).toBeInTheDocument();
   });
@@ -37,7 +37,7 @@ describe("Pacing", () => {
       "PUT /api/settings/portals/naukri": PS_DEFAULT,
       "PUT /api/settings/app": APP_DEFAULT,
     });
-    renderAt("/more/pacing");
+    renderAt("/profile/pacing");
     const mail = await screen.findByLabelText("Daily mail cap");
     await userEvent.clear(mail);
     await userEvent.type(mail, "20");

@@ -103,7 +103,7 @@ export default function WorkdayCompanies() {
   });
   return (
     <div className="screen">
-      <Link to="/more" className="back">‹ Back to More</Link>
+      <Link to="/profile" className="back">‹ Back to Profile</Link>
       <div className="head">
         <h2>Workday companies</h2>
         <button type="button" className="pill acc" onClick={() => setAdding(true)}>+ Add company</button>

@@ -1,0 +1,234 @@
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { apiGet, apiSend } from "../api/client";
+import { chipLabel } from "../api/format";
+import type { Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
+import { useToast } from "../components/ToastHost";
+
+/** `GET /api/resume`: the resume file the app applies with. */
+interface ResumeInfo {
+  name: string;
+  size_bytes: number;
+  modified_at: string;
+}
+
+const summary = (p: Profile) =>
+  [p.locations.join(", "), p.work_modes.map(chipLabel).join(", "), p.keywords.join(", ")]
+    .filter(Boolean)
+    .join(" · ");
+
+const fileSize = (bytes: number) =>
+  bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : "Failed to load");
+
+function HubCard({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="card hub" aria-labelledby={id}>
+      <h3 id={id} className="card-title">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** A card that is one link to an editor: the whole card is the tap target. */
+function LinkCard({ title, to, meta }: { title: string; to: string; meta: string }) {
+  const id = useId();
+  return (
+    <section className="card hub" aria-labelledby={id}>
+      <Link to={to} className="hub-link">
+        <div className="main">
+          <h3 id={id} className="card-title">{title}</h3>
+          <div className="xs muted">{meta}</div>
+        </div>
+        <span className="chev" aria-hidden="true">›</span>
+      </Link>
+    </section>
+  );
+}
+
+function SearchProfiles() {
+  const { data, isError, error } = useQuery({ queryKey: ["profiles"], queryFn: () => apiGet<Profile[]>("/api/profiles") });
+  return (
+    <HubCard title="Search profiles">
+      {isError && <p className="xs muted">{errorText(error)}</p>}
+      {!data && !isError && <p className="xs muted">Loading…</p>}
+      {data?.length === 0 && <p className="xs muted">No profiles yet.</p>}
+      {data?.map((p) => (
+        <Link key={p.id} to={`/profile/search/${p.id}`} className="row set">
+          <div className="main">
+            <div className="t">{p.name}</div>
+            <div className="xs muted">{summary(p)}</div>
+          </div>
+          <span className="chev" aria-hidden="true">›</span>
+        </Link>
+      ))}
+      <div className="btns">
+        <Link to="/profile/search/new" className="btn sec">+ New profile</Link>
+      </div>
+    </HubCard>
+  );
+}
+
+function Resume() {
+  // Until the backend serves /api/resume (or when it 404s or the network fails) the card shows a dash.
+  const resume = useQuery({ queryKey: ["resume"], queryFn: () => apiGet<ResumeInfo>("/api/resume"), retry: false });
+  const r = resume.data;
+  return (
+    <HubCard title="Resume">
+      <div className="set">
+        <div className="main">
+          <div className="t">{r ? r.name : resume.isPending ? "…" : "—"}</div>
+          {r && <div className="xs muted">{fileSize(r.size_bytes)} · Updated {shortDate(r.modified_at)}</div>}
+        </div>
+      </div>
+      <div className="set disabled">
+        <div className="main">
+          <div className="t">Tailor resume</div>
+          <div className="xs muted">Coming soon</div>
+        </div>
+        <input type="checkbox" role="switch" aria-label="Tailor resume" disabled checked={false} readOnly />
+      </div>
+    </HubCard>
+  );
+}
+
+function portalStatus(p: PortalHealth): string {
+  if (p.health === "ok") return p.portal === "naukri" ? "Logged in on the Mac" : "Online";
+  return `Needs attention: ${p.health}${p.last_error ? ` — ${p.last_error}` : ""}`;
+}
+
+function Portals({ home }: { home: Home | undefined }) {
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const portals = home?.worker.portals ?? [];
+  const settings = useQueries({
+    queries: portals.map((p) => ({
+      queryKey: ["portal-settings", p.portal],
+      queryFn: () => apiGet<PortalSettings>(`/api/settings/portals/${p.portal}`),
+    })),
+  });
+  const loginOk = useMutation({
+    mutationFn: () => apiSend<void>("POST", "/api/portals/naukri/login-ok"),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["home"] }),
+    onError: (e) => show({ text: e instanceof Error ? e.message : "Request failed" }),
+  });
+  return (
+    <HubCard title="Portals & pacing">
+      {!home && <p className="xs muted">…</p>}
+      {portals.map((p, i) => {
+        const healthy = p.health === "ok";
+        const ps = settings[i]?.data;
+        const hours = ps ? `Active ${ps.active_start}–${ps.active_end} · ` : "";
+        return (
+          <div key={p.portal}>
+            <div className="set">
+              <div className="main">
+                <div className="t">{chipLabel(p.portal)}</div>
+                <div className="xs muted">{portalStatus(p)}</div>
+                <div className="xs muted">{hours}{p.applied_today} / {p.daily_apply_cap} today</div>
+              </div>
+              <span className={`chip ${healthy ? "c-ok" : "c-bad"}`} aria-hidden="true">●</span>
+            </div>
+            {p.portal === "naukri" && !healthy && (
+              <div className="btns">
+                <button type="button" className="btn pri" disabled={loginOk.isPending} onClick={() => loginOk.mutate()}>
+                  I've logged in again
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <Link to="/profile/pacing" className="row set">
+        <div className="main">
+          <div className="t">Pacing</div>
+          <div className="xs muted">Scan timing, caps and active hours</div>
+        </div>
+        <span className="chev" aria-hidden="true">›</span>
+      </Link>
+    </HubCard>
+  );
+}
+
+function ConnectGmail() {
+  return (
+    <div className="btns">
+      <button type="button" className="btn pri" onClick={() => window.location.assign("/auth/gmail/connect")}>
+        Connect Gmail
+      </button>
+    </div>
+  );
+}
+
+function ConnectionsCard() {
+  const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
+  const conns = useQuery({ queryKey: ["connections"], queryFn: () => apiGet<Connections>("/api/connections") });
+  return (
+    <HubCard title="Connections">
+      <div className="set">
+        <div className="main">
+          <div className="t">Google sign-in</div>
+          <div className="xs muted">{me.data?.email ?? "…"}</div>
+        </div>
+      </div>
+      {conns.isError && (
+        <>
+          <div className="set">
+            <div className="main">
+              <div className="t">Gmail</div>
+              <div className="xs muted">Couldn't check Gmail</div>
+            </div>
+          </div>
+          <ConnectGmail />
+        </>
+      )}
+      {conns.data && (
+        <>
+          <div className="set">
+            <div className="main">
+              <div className="t">Gmail</div>
+              <div className="xs muted">
+                {conns.data.gmail.connected ? "Connected" : "Lets the app read Workday verification emails (read-only)."}
+              </div>
+            </div>
+            {conns.data.gmail.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
+          </div>
+          {!conns.data.gmail.connected && <ConnectGmail />}
+          <div className="set">
+            <div className="main">
+              <div className="t">Workday accounts</div>
+              {conns.data.workday_tenants.length === 0 && <div className="xs muted">None yet</div>}
+              {conns.data.workday_tenants.map((t) => (
+                <div className="xs muted" key={t.tenant}>
+                  <span>{t.tenant}</span> · <span>{t.has_password ? "account ✓" : "no account yet"}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </HubCard>
+  );
+}
+
+/** Profile tab: search profiles, resume, answers, portals and pacing, Workday companies, connections. */
+export default function ProfileHub() {
+  const home = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
+  return (
+    <div className="screen">
+      <h2>Profile</h2>
+      <SearchProfiles />
+      <Resume />
+      <LinkCard title="Answer bank" to="/profile/answers" meta="Saved answers for application questions" />
+      <Portals home={home.data} />
+      <LinkCard title="Workday companies" to="/profile/workday" meta="Career sites the app watches" />
+      <ConnectionsCard />
+      <p className="xs muted about">Job App · v{__APP_VERSION__}</p>
+    </div>
+  );
+}
