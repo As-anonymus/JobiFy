@@ -1,14 +1,18 @@
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from jobapp.api.applications import card, with_relations
+from jobapp.api.applications import REPLY_KINDS, card, with_relations
 from jobapp.api.schemas import HomeOut
 from jobapp.apply_queue import ApplyQueue, applied_today
 from jobapp.auth import require_owner
 from jobapp.db import get_session
 from jobapp.models import PORTALS, AppSettings, Application, ApplicationEvent, PortalSettings, PortalState
 from jobapp.timeutil import local_day_bounds, now_utc
+
+PIPELINE_STATUSES = ("applied", "interview", "offer", "rejected")
 
 router = APIRouter(prefix="/api", tags=["home"], dependencies=[Depends(require_owner)])
 
@@ -25,6 +29,15 @@ def home(request: Request, session: Session = Depends(get_session)):
     needs_review = session.scalar(
         select(func.count()).select_from(Application)
         .where(Application.status.in_(("matched", "needs_answer"))))
+
+    new_matches = session.scalar(
+        select(func.count()).select_from(Application)
+        .where(Application.created_at >= start, Application.created_at < end))
+    counts = dict(session.execute(
+        select(Application.status, func.count()).where(Application.status.in_(PIPELINE_STATUSES))
+        .group_by(Application.status)).all())
+    replies_7d = session.scalar(select(func.count()).select_from(ApplicationEvent).where(
+        ApplicationEvent.kind.in_(REPLY_KINDS), ApplicationEvent.at >= now - timedelta(days=7)))
 
     registered = set(request.app.state.portals)
     scheduler, queue = request.app.state.scheduler, request.app.state.apply_queue
@@ -57,7 +70,9 @@ def home(request: Request, session: Session = Depends(get_session)):
 
     return {
         "today": {"applied": today_count("applied"), "mails_sent": today_count("mail_sent"),
-                  "needs_review": needs_review, "replies": today_count("replied")},
+                  "needs_review": needs_review, "replies": today_count("replied"), "new_matches": new_matches},
         "worker": {"paused": bool(settings and settings.paused), "portals": portals},
         "needs_you": [card(a) for a in needs_you],
+        "pipeline": {s: counts.get(s, 0) for s in PIPELINE_STATUSES},
+        "replies_7d": replies_7d,
     }

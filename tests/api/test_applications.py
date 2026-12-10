@@ -55,7 +55,7 @@ def test_outcome_from_applied_and_bumps_updated_at(owner_client, make_applicatio
     assert owner_client.post(f"/api/applications/{a.id}/status", json={"status": "offer"}).json()["status"] == "offer"
     ev = owner_client.get(f"/api/applications/{a.id}").json()["events"][0]
     assert ev["kind"] == "status_set" and ev["detail"] == "offer"
-    assert owner_client.post(f"/api/applications/{a.id}/status", json={"status": "applied"}).status_code == 422
+    assert owner_client.post(f"/api/applications/{a.id}/status", json={"status": "bogus"}).status_code == 422
 
 
 def test_tracker_excludes_review_and_skipped_and_searches(owner_client, make_application):
@@ -356,3 +356,65 @@ def test_found_via_labels():
         None: "Search", "search": "Search", "invite": "Invite", "reco_apply": "Based on applies",
         "reco_handpicked": "Handpicked", "reco_profile": "Profile match", "reco_preference": "Preferences match",
         "reco_similar": "You might like", "reco_other": "Recommended"}
+
+
+def _add_event(session, app, kind, source, at):
+    from jobapp.models import ApplicationEvent
+    session.add(ApplicationEvent(application_id=app.id, kind=kind, source=source, at=at))
+    session.commit()
+
+
+def test_review_includes_recent_skipped_newest_first(owner_client, session, make_application):
+    t = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    a = make_application(status="skipped", updated_at=t)
+    b = make_application(status="skipped", updated_at=t + timedelta(hours=1))
+    a.last_error = "Below threshold"
+    a.updated_at = t
+    session.commit()
+    make_application(status="matched")
+    r = owner_client.get("/api/review").json()
+    assert [c["id"] for c in r["skipped"]] == [b.id, a.id]
+    assert r["skipped"][1]["last_error"] == "Below threshold"
+    for _ in range(55):
+        make_application(status="skipped", updated_at=t - timedelta(days=1))
+    assert len(owner_client.get("/api/review").json()["skipped"]) == 50
+
+
+def test_unskip_only_recent_owner_skip(owner_client, session, make_application, time_machine):
+    now = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
+    time_machine.move_to(now)
+    ok = make_application(status="skipped")
+    _add_event(session, ok, "skipped", "owner", now - timedelta(minutes=9))
+    c = owner_client.post(f"/api/applications/{ok.id}/unskip")
+    assert c.status_code == 200 and c.json()["status"] == "matched"
+    ev = owner_client.get(f"/api/applications/{ok.id}").json()["events"][0]
+    assert ev["kind"] == "unskipped" and ev["source"] == "owner"
+
+    old = make_application(status="skipped")
+    _add_event(session, old, "skipped", "owner", now - timedelta(minutes=11))
+    r = owner_client.post(f"/api/applications/{old.id}/unskip")
+    assert r.status_code == 409 and r.json()["detail"] == "Can't undo"
+
+    sysk = make_application(status="skipped")
+    _add_event(session, sysk, "skipped", "system", now - timedelta(minutes=1))
+    assert owner_client.post(f"/api/applications/{sysk.id}/unskip").status_code == 409
+
+    matched = make_application(status="matched")
+    _add_event(session, matched, "skipped", "owner", now - timedelta(minutes=1))
+    assert owner_client.post(f"/api/applications/{matched.id}/unskip").status_code == 409
+    assert owner_client.post("/api/applications/9999/unskip").status_code == 404
+
+
+def test_status_back_to_applied_only_from_outcomes(owner_client, make_application):
+    for s in ("interview", "rejected", "offer"):
+        a = make_application(status=s)
+        r = owner_client.post(f"/api/applications/{a.id}/status", json={"status": "applied"})
+        assert r.status_code == 200 and r.json()["status"] == "applied"
+    for s in ("applied", "matched", "failed"):
+        a = make_application(status=s)
+        assert owner_client.post(f"/api/applications/{a.id}/status", json={"status": "applied"}).status_code == 409
+
+
+def test_new_endpoints_owner_only(client):
+    assert client.post("/api/applications/1/unskip").status_code in (401, 403)
+    assert client.post("/api/applications/1/status", json={"status": "applied"}).status_code in (401, 403)

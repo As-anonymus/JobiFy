@@ -207,10 +207,11 @@ class AnswersIn(BaseModel):
 class ReviewOut(BaseModel):
     ready: list[ApplicationCard]
     needs_answer: list[ApplicationCard]
+    skipped: list[ApplicationCard] = Field(default_factory=list)
 
 
 class StatusIn(BaseModel):
-    status: Literal["interview", "rejected", "offer"]
+    status: Literal["interview", "rejected", "offer", "applied"]
 
 
 class TrackerCounts(BaseModel):
@@ -230,6 +231,20 @@ class TodayOut(BaseModel):
     mails_sent: int
     needs_review: int
     replies: int
+    new_matches: int = 0
+
+
+class PipelineOut(BaseModel):
+    applied: int = 0
+    interview: int = 0
+    offer: int = 0
+    rejected: int = 0
+
+
+class ResumeOut(BaseModel):
+    name: str
+    size_bytes: int
+    modified_at: datetime
 
 
 class PortalHealthOut(BaseModel):
@@ -256,6 +271,8 @@ class HomeOut(BaseModel):
     today: TodayOut
     worker: WorkerOut
     needs_you: list[ApplicationCard]
+    pipeline: PipelineOut = Field(default_factory=PipelineOut)
+    replies_7d: int = 0
 
 
 AnswerKind = Literal["text", "number", "yes_no", "choice", "date", "month", "year"]

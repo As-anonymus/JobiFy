@@ -84,3 +84,23 @@ def test_home_reports_scanning_queue_and_wait_reason(owner_client, session, make
 
 def test_home_last_new_defaults_to_zero(owner_client):
     assert owner_client.get("/api/home").json()["worker"]["portals"][0]["last_new"] == 0
+
+
+def test_home_pipeline_and_new_matches_and_replies_7d(owner_client, session, make_application, time_machine):
+    now = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
+    time_machine.move_to(now)
+    for status in ("applied", "applied", "interview", "offer", "rejected", "rejected", "matched"):
+        make_application(status=status)
+    old = make_application(status="matched")
+    old.created_at = now - timedelta(days=2)
+    make_application(status="applied", events=[("replied", now - timedelta(days=1))])
+    make_application(status="applied", events=[("replied_probable", now - timedelta(days=6)),
+                                               ("replied", now - timedelta(days=8))])
+    session.commit()
+    h = owner_client.get("/api/home").json()
+    assert h["pipeline"] == {"applied": 4, "interview": 1, "offer": 1, "rejected": 2}
+    assert h["today"]["new_matches"] == 9 and h["replies_7d"] == 2
+
+
+def test_home_owner_only(client):
+    assert client.get("/api/home").status_code in (401, 403)

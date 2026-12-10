@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -105,15 +106,34 @@ def review(session: Session = Depends(get_session)):
         .order_by(Application.score.desc(), Job.posted_at.desc(), Application.id)
         .options(*with_relations())
     ).all()
+    skipped = session.scalars(
+        select(Application).where(Application.status == "skipped")
+        .order_by(Application.updated_at.desc(), Application.id.desc()).limit(50)
+        .options(*with_relations())
+    ).all()
     return ReviewOut(
         ready=[card(a) for a in rows if a.status == "matched"],
         needs_answer=[card(a) for a in rows if a.status == "needs_answer"],
+        skipped=[card(a) for a in skipped],
     )
 
 
 @router.post("/applications/{app_id}/skip", response_model=ApplicationCard)
 def skip(app_id: int, session: Session = Depends(get_session)):
     return _change(session, _get(session, app_id), REVIEW_STATUSES, "skipped", "skipped", "owner")
+
+
+UNSKIP_WINDOW = timedelta(minutes=10)
+
+
+@router.post("/applications/{app_id}/unskip", response_model=ApplicationCard)
+def unskip(app_id: int, session: Session = Depends(get_session)):
+    app = _get(session, app_id)
+    latest = max(app.events, key=lambda e: (e.at, e.id), default=None)
+    if (app.status != "skipped" or latest is None or latest.kind != "skipped" or latest.source != "owner"
+            or now_utc() - latest.at > UNSKIP_WINDOW):
+        raise HTTPException(status_code=409, detail="Can't undo")
+    return _change(session, app, ("skipped",), "matched", "unskipped", "owner")
 
 
 @router.post("/applications/{app_id}/mark-applied", response_model=ApplicationCard)
@@ -123,7 +143,10 @@ def mark_applied(app_id: int, session: Session = Depends(get_session)):
 
 @router.post("/applications/{app_id}/status", response_model=ApplicationCard)
 def set_status(app_id: int, body: StatusIn, session: Session = Depends(get_session)):
-    return _change(session, _get(session, app_id), ("applied", *OUTCOME_STATUSES), body.status,
+    app = _get(session, app_id)
+    if body.status == "applied":  # Undo of an outcome only
+        return _change(session, app, OUTCOME_STATUSES, "applied", "status_set", "owner", "applied")
+    return _change(session, app, ("applied", *OUTCOME_STATUSES), body.status,
                    "status_set", "owner", body.status)
 
 

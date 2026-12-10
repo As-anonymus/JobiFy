@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
-from jobapp.api import answers as answers_api, applications, connections as connections_api, home, profiles, settings as settings_api, workday as workday_api
+from jobapp.api import answers as answers_api, applications, connections as connections_api, home, profiles, resume as resume_api, settings as settings_api, workday as workday_api
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
 from jobapp.portals.workday.adapter import WorkdayAdapter
@@ -76,6 +76,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(settings_api.router)
     app.include_router(applications.router)
     app.include_router(home.router)
+    app.include_router(resume_api.router)
     app.include_router(answers_api.router)
     app.include_router(workday_api.router)
     app.include_router(connections_api.router)
