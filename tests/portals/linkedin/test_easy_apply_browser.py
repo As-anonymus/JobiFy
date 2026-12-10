@@ -341,6 +341,22 @@ async def test_step_rerendered_after_each_selection_is_still_filled(page, resume
     assert await page.evaluate("[document.getElementById('n1').checked, document.getElementById('y2').checked]") == [True, True]
 
 
+DECLARATION = """<dialog open><div><p>I declare that the information I provided is true and accurate.*</p>
+<fieldset aria-describedby="error-message-x"><div><div><div><div>
+  <input id="c1" tabindex="0" type="checkbox"><label for="c1"></label></div><p>Confirmed</p></div></div></div>
+</fieldset></div><button type="button"><span>Next</span></button></dialog>"""
+
+
+async def test_declaration_checkbox_asks_the_statement_as_a_required_question(page, resume):
+    await page.set_content(DECLARATION)
+    dlg = page.locator("dialog").first
+    plan = easy_apply._Plan(used=[])
+    fields = await dlg.evaluate(easy_apply.READ_JS)
+    assert await easy_apply._fill(page, dlg, fields, bank(), resume, plan) is None
+    assert [q.text for q in plan.questions] == ["I declare that the information I provided is true and accurate."]
+    assert await page.evaluate("document.getElementById('c1').checked") is False
+
+
 NEXT_BUTTON = "<button type='button'><span>Next</span></button>"
 
 

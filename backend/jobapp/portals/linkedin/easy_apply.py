@@ -113,7 +113,15 @@ READ_JS = """
     }
     const f = {idx: tag(e), label: fieldLabel(e), required: e.required || e.getAttribute('aria-required') === 'true',
                value: '', options: []};
-    if (t === 'checkbox') { f.kind = 'checkbox'; f.checked = e.checked; f.value = e.checked ? 'yes' : ''; }
+    if (t === 'checkbox') {
+      f.kind = 'checkbox'; f.checked = e.checked; f.value = e.checked ? 'yes' : '';
+      // LinkedIn's declarations: an empty <label for>, "Confirmed" in a sibling <p>, and the statement (with
+      // its required "*") in the text just before the fieldset. The statement is the question.
+      const own = f.label || ownText(e);
+      const fs = e.closest('fieldset');
+      const prompt = fs ? groupLabel(e, fs) : '';
+      f.label = prompt && prompt !== own ? prompt : own;
+    }
     else if (tagName === 'select') {
       f.kind = 'select';
       for (const o of e.options) {
