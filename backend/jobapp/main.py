@@ -19,6 +19,7 @@ from jobapp.portals.workday.adapter import WorkdayAdapter
 from jobapp.config import Settings, get_secret, get_settings
 from jobapp.locks import PortalLocks
 from jobapp.portals.naukri.adapter import NaukriAdapter
+from jobapp.portals.linkedin.linkcheck import LinkChecker
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
 
@@ -57,13 +58,16 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                                                    screenshots_dir=settings.data_dir / "screenshots")
                 app.state.scheduler = ScanScheduler(lambda: Session(engine), {**adapters, **sources}, browser=browser,
                                                     locks=locks, after_scan=app.state.apply_queue.kick)
+                app.state.link_checker = LinkChecker(lambda: Session(engine), browser, locks,
+                                                     on_workday=lambda: app.state.apply_queue.kick("workday"))
                 app.state.apply_queue.start()
+                app.state.link_checker.start()
                 app.state.scheduler.start()
             yield
         finally:
             # Cancel in-flight scans and applies before Chrome goes away; each step on its own,
             # so one failure does not skip the rest.
-            for worker in (app.state.scheduler, app.state.apply_queue):
+            for worker in (app.state.scheduler, app.state.link_checker, app.state.apply_queue):
                 if worker is not None:
                     try:
                         await worker.stop()
@@ -79,6 +83,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.apify_http = apify_http
     app.state.scheduler = None
     app.state.apply_queue = None
+    app.state.link_checker = None
 
     auth.configure_oauth(settings)
     app.add_middleware(

@@ -99,6 +99,8 @@ class Job(Base):
     emails: Mapped[list[str]] = mapped_column(JSON, default=list)
     external_url: Mapped[str | None] = mapped_column(default=None)
     external_kind: Mapped[str | None] = mapped_column(default=None)  # "workday" | "other"
+    # When the daily LinkedIn Apply-link check last opened this job's page (None: not yet checked).
+    link_checked_at: Mapped[datetime | None] = _tstamp(default=None)
     invite_kind: Mapped[str | None] = mapped_column(default=None)  # "direct" | "form" | "mail"
     invite_source: Mapped[str | None] = mapped_column(default=None)
     invite_form_url: Mapped[str | None] = mapped_column(default=None)
@@ -158,6 +160,8 @@ class PortalSettings(Base):
     gap_min_seconds: Mapped[int] = mapped_column(default=45)
     gap_max_seconds: Mapped[int] = mapped_column(default=180)
     daily_apply_cap: Mapped[int] = mapped_column(default=25)
+    # LinkedIn only: how many job pages the Apply-link check may open per local day.
+    linkcheck_daily_cap: Mapped[int] = mapped_column(default=20)
     active_start: Mapped[str] = mapped_column(default="09:00")
     active_end: Mapped[str] = mapped_column(default="21:00")
 
@@ -291,7 +295,8 @@ def _legacy_section_aliases(session: Session) -> None:
 
 
 # LinkedIn applies slowly: an account restriction is the risk, so a low cap and long gaps.
-PORTAL_SETTINGS_SEED = {"linkedin": {"daily_apply_cap": 10, "gap_min_seconds": 300, "gap_max_seconds": 900}}
+PORTAL_SETTINGS_SEED = {"linkedin": {"daily_apply_cap": 10, "gap_min_seconds": 300, "gap_max_seconds": 900,
+                                     "linkcheck_daily_cap": 20}}
 
 
 def ensure_defaults(session: Session) -> None:
