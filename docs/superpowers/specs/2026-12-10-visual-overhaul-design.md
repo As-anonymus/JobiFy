@@ -97,3 +97,28 @@ The app works, but it looks basic and static. The owner wants a first look to sa
 - The component file layout (follow the existing `components/` and `screens/` pattern).
 - Which Lucide icons to use.
 - The Kanban drag implementation (HTML5 drag events at ≥900px are enough; touch drag is not needed, since the phone uses the list).
+
+## Builder-check answers (2026-12-10, controller's calls)
+
+1. **Build against the Apify sources' finished state.** The Apify sources plan (`docs/superpowers/plans/2026-12-10-apify-job-sources.md`) lands first. It adds:
+   - `SOURCE_PORTALS`;
+   - the sources in `/api/home`'s worker portals;
+   - scan-now support for them.
+
+   The cards cover `PORTALS + SOURCE_PORTALS`. Only `PORTALS` show the daily apply-cap bar. `PortalState.paused` and its routes apply to all five.
+2. **Scan counts come from `ScanLog`.** `ScanLog.stats` stores `run_scan`'s stats dict as is: `seen`, `new`, `duplicate`, `filtered` and any extras.
+   - Home's "scanned today" is the sum of `seen`; "matched today" is the sum of `new`.
+   - Analytics "found" is the sum of `seen` per portal.
+   - Before the first `ScanLog` row these show "—", with the note "since <first log date>". Nothing is back-filled.
+3. **Interviews.**
+   - The big number is the current count in `interview`.
+   - The sparkline and the change come from events: `ApplicationEvent(kind="status_set", detail="interview")` per local day, and those counts over 7 days against the previous 7 days.
+   - Total applications shows its all-time number. Its change line reads "+N this week" (applied in the last 7 days against the previous 7), with that label, so it can't be misread.
+4. **Analytics rates use the applied-in-range cohort.**
+   - Reply rate is applications applied in the range that have a `replied` event at any time, ÷ applications applied in the range. Interview and offer rates work the same way, with `status_set` interview/offer.
+   - "Previous period" is the preceding window of equal length.
+   - Per-source table: found/matched come from `ScanLog` and from `Application.created_at` in the range; applied, replies and interviews come from the cohort.
+5. **Routes.** Analytics lives at `/analytics`. Profile keeps its sub-routes: `/profile/pacing`, `/profile/workday` and the rest. "Settings" is a group on ProfileHub that links to them, plus the Theme control inline. "Connections" is the existing `ConnectionsCard` on ProfileHub. Existing tests are ported, not rewritten.
+6. **Owner name.** A new field, `AppSettings.owner_name` (string, default ""), editable in Profile › Settings. When it is empty, the greeting falls back to the first word of the first profile's name. If that's also empty, the greeting has no name. The sidebar owner block shows the same name, plus the automation status.
+7. **Activity items.** The server builds `text` ("Applied to <title> at <company>", "Naukri scan: 12 new matches", and so on). Each item carries `app_id` for application events and `portal` (`apply_portal(job)`, or the `ScanLog` portal). The server limits the list to the newest 30 after merging. The wording per kind is the builder's call.
+8. **Bundle budget.** The +90 KB gzip limit covers JS and CSS only. Fonts are separate: Inter variable, latin subset only, woff2 at most 50 KB. Import Lucide icons individually (named imports, tree-shaken).
