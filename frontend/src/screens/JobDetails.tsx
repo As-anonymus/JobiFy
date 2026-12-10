@@ -3,7 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, applyKind, isChallengeFailure } from "../api/apply";
-import { chipLabel, relativeTime } from "../api/format";
+import { chipLabel, relativeTime, siteLabel } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import { MOVED, NEXT } from "../api/status";
 import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, ChipKind } from "../api/types";
@@ -277,13 +277,13 @@ export default function JobDetails({ back, backLabel = "Back" }: {
         <>
           <button type="button" className="btn pri" disabled={busy} onClick={() => setConfirm(true)}>Apply</button>
           <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
-          {posting && <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Company site</a>}
+          {posting && <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">{siteLabel(posting)}</a>}
         </>
       );
     } else {
       bar = (
         <>
-          {posting && <a className="btn pri" href={posting} target="_blank" rel="noopener noreferrer">Company site</a>}
+          {posting && <a className="btn pri" href={posting} target="_blank" rel="noopener noreferrer">{siteLabel(posting)}</a>}
           <button type="button" className="btn sec" disabled={busy} onClick={() => markApplied.mutate()}>Mark applied</button>
           <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
         </>

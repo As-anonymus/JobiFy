@@ -1,9 +1,9 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
-import { chipLabel } from "../api/format";
-import type { Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
+import { chipLabel, isSource } from "../api/format";
+import type { ApifyConnection, Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
 import { useToast } from "../components/ToastHost";
 
 /** `GET /api/resume`: the resume file the app applies with. */
@@ -105,7 +105,7 @@ function portalStatus(p: PortalHealth): string {
 function Portals({ home }: { home: Home | undefined }) {
   const qc = useQueryClient();
   const { show } = useToast();
-  const portals = home?.worker.portals ?? [];
+  const portals = (home?.worker.portals ?? []).filter((p) => !isSource(p.portal));
   const settings = useQueries({
     queries: portals.map((p) => ({
       queryKey: ["portal-settings", p.portal],
@@ -165,6 +165,110 @@ function ConnectGmail() {
   );
 }
 
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+function ApifyRow({ apify }: { apify: ApifyConnection }) {
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const [token, setToken] = useState("");
+  const [cap, setCap] = useState(String(apify.cap_usd));
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["connections"] });
+    void qc.invalidateQueries({ queryKey: ["home"] });
+  };
+  const onError = (e: unknown) => show({ text: e instanceof Error ? e.message : "Request failed" });
+  const save = useMutation({
+    mutationFn: (t: string) => apiSend<void>("PUT", "/api/connections/apify", { token: t }),
+    onSuccess: () => {
+      setToken(""); // never kept in the page once it is stored
+      refresh();
+    },
+    onError,
+  });
+  const remove = useMutation({
+    mutationFn: () => apiSend<void>("DELETE", "/api/connections/apify"),
+    onSuccess: refresh,
+    onError,
+  });
+  const saveCap = useMutation({
+    mutationFn: (v: number) => apiSend<void>("PUT", "/api/connections/apify/cap", { cap_usd: v }),
+    onSuccess: refresh,
+    onError,
+  });
+  const scan = useMutation({
+    mutationFn: (portal: string) => apiSend<{ started: boolean; reason: string }>("POST", `/api/portals/${portal}/scan`),
+    onSuccess: (r) => {
+      if (!r.started) show({ text: r.reason === "inactive" ? "Outside active hours" : `Not started: ${r.reason}` });
+      refresh();
+    },
+    onError,
+  });
+  const capValue = Number(cap);
+  const capValid = cap.trim() !== "" && Number.isFinite(capValue) && capValue >= 0 && capValue <= 5;
+  return (
+    <>
+      <div className="set">
+        <div className="main">
+          <div className="t">Apify</div>
+          <div className="xs muted">
+            {apify.connected ? `${usd(apify.used_usd)} of ${usd(apify.cap_usd)} this month` : "Not connected"}
+          </div>
+        </div>
+        {apify.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
+      </div>
+      {!apify.connected && (
+        <form
+          className="btns"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (token.trim()) save.mutate(token.trim());
+          }}
+        >
+          <input
+            type="password"
+            autoComplete="off"
+            aria-label="Apify token"
+            placeholder="Apify API token"
+            maxLength={200}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
+          <button type="submit" className="btn pri" disabled={!token.trim() || save.isPending}>Save token</button>
+        </form>
+      )}
+      {apify.connected && (
+        <>
+          {apify.sources.map((s) => (
+            <div className="set" key={s.portal}>
+              <div className="main">
+                <div className="t">{s.label}</div>
+                <div className="xs muted">
+                  {usd(s.used_usd)} of {usd(s.sub_budget_usd)}
+                  {s.health === "needs_token" ? " · Token missing or invalid" : s.health === "error" ? ` · ${s.last_error || "Error"}` : ""}
+                </div>
+              </div>
+              <button type="button" className="pill" disabled={scan.isPending} onClick={() => scan.mutate(s.portal)}>
+                Scan now
+              </button>
+            </div>
+          ))}
+          <form
+            className="btns"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (capValid) saveCap.mutate(capValue);
+            }}
+          >
+            <input type="number" inputMode="decimal" min={0} max={5} step="0.5" aria-label="Monthly cap (USD)" value={cap} onChange={(e) => setCap(e.target.value)} />
+            <button type="submit" className="btn sec" disabled={!capValid || saveCap.isPending}>Save cap</button>
+            <button type="button" className="btn sec" disabled={remove.isPending} onClick={() => remove.mutate()}>Disconnect</button>
+          </form>
+        </>
+      )}
+    </>
+  );
+}
+
 function ConnectionsCard() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
   const conns = useQuery({ queryKey: ["connections"], queryFn: () => apiGet<Connections>("/api/connections") });
@@ -199,6 +303,7 @@ function ConnectionsCard() {
             {conns.data.gmail.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
           </div>
           {!conns.data.gmail.connected && <ConnectGmail />}
+          {conns.data.apify && <ApifyRow key={String(conns.data.apify.cap_usd)} apify={conns.data.apify} />}
           <div className="set">
             <div className="main">
               <div className="t">Workday accounts</div>

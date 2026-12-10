@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, isChallengeFailure } from "../api/apply";
-import { lastScanLabel, nextScanLabel } from "../api/format";
+import { SOURCE_LABELS, isSource, lastScanLabel, nextScanLabel } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home as HomeData, PipelineStatus, PortalHealth } from "../api/types";
 import { postingUrl } from "../components/JobCard";
@@ -199,9 +199,12 @@ export default function Home() {
   const { today, worker, needs_you } = data;
   const pipeline = { ...ZERO_PIPELINE, ...data.pipeline };
   const pipelineTotal = PIPELINE.reduce((n, s) => n + pipeline[s.key], 0);
-  const appliedToday = worker.portals.reduce((n, p) => n + p.applied_today, 0);
-  const dailyCap = worker.portals.reduce((n, p) => n + p.daily_apply_cap, 0);
+  // The Apify sources have no login, applies or daily cap: they show up here only when they need a token.
+  const applyPortals = worker.portals.filter((p) => !isSource(p.portal));
+  const appliedToday = applyPortals.reduce((n, p) => n + p.applied_today, 0);
+  const dailyCap = applyPortals.reduce((n, p) => n + p.daily_apply_cap, 0);
   const loggedOut = worker.portals.filter((p) => p.health === "needs_login");
+  const needsToken = worker.portals.filter((p) => p.health === "needs_token");
   return (
     <div className="screen home">
       <header className="home-head">
@@ -223,7 +226,7 @@ export default function Home() {
       </header>
 
       <Section title="Needs you">
-        {needs_you.length === 0 && loggedOut.length === 0 ? (
+        {needs_you.length === 0 && loggedOut.length === 0 && needsToken.length === 0 ? (
           <div className="card empty">
             <span className="tick" aria-hidden="true">✓</span>
             <div>
@@ -245,6 +248,16 @@ export default function Home() {
                     I've logged in again
                   </button>
                 }
+              />
+            ))}
+            {needsToken.map((p) => (
+              <NeedCard
+                key={`token-${p.portal}`}
+                chip="Apify token"
+                title={`${SOURCE_LABELS[p.portal] ?? cap(p.portal)} — ${p.last_error || "Apify token missing or invalid"}`}
+                sub="Jobs from this source are paused"
+                why="Add or replace the token under Profile → Connections."
+                action={<Link className="btn sec" to="/profile">Add token</Link>}
               />
             ))}
             {needs_you.map((c) =>
@@ -302,7 +315,7 @@ export default function Home() {
 
       <Section title="Portals">
         <div className="card worker">
-          {worker.portals.map((p) => (
+          {applyPortals.map((p) => (
             <PortalRow
               key={p.portal}
               p={p}
@@ -311,7 +324,7 @@ export default function Home() {
               onScan={() => scan.mutate(p.portal)}
             />
           ))}
-          {worker.portals.length === 0 && <div className="muted sm">No portals yet</div>}
+          {applyPortals.length === 0 && <div className="muted sm">No portals yet</div>}
         </div>
       </Section>
     </div>

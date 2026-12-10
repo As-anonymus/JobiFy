@@ -493,4 +493,17 @@ describe("JobDetails from the Tracker", () => {
       expect(screen.getByRole("button", { name: "Mark applied" })).toBeInTheDocument();
     }
   });
+
+  test("a linkedin.com posting is Open on LinkedIn; the Apply button never shows for a LinkedIn job", async () => {
+    const li = { ...MATCHED.job, portal: "linkedin", external_kind: "other", external_url: "https://www.linkedin.com/jobs/view/9" };
+    await openDetails({ ...MATCHED, id: 11, job: li });
+    expect(screen.getByRole("link", { name: "Open on LinkedIn" })).toHaveAttribute("href", li.external_url);
+    expect(screen.queryByRole("link", { name: "Company site" })).toBeNull();
+    noButton("Apply");
+    expect(button("Mark applied")).toBeInTheDocument();
+    await openDetails({ ...MATCHED, id: 12, job: { ...li, external_url: "https://jobs.linkedin.com/x" } });
+    expect(screen.getByRole("link", { name: "Open on LinkedIn" })).toBeInTheDocument();
+    await openDetails({ ...MATCHED, id: 13, job: { ...li, external_url: "https://evil.example/linkedin.com" } });
+    expect(screen.getByRole("link", { name: "Company site" })).toBeInTheDocument();
+  });
 });

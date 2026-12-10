@@ -1,6 +1,25 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { isEmail } from "../api/apply";
-import type { ApplicationCard } from "../api/types";
+import { apiGet } from "../api/client";
+import type { ApplicationCard, Profile } from "../api/types";
+
+/** The reply link for a LinkedIn post's mail invite: a subject and the profile's email template
+ * ({role} {company} {matched_skills} {name}), so the mail is a tap from ready. */
+function PostMailLink({ card, to }: { card: ApplicationCard; to: string }) {
+  const profiles = useQuery({ queryKey: ["profiles"], queryFn: () => apiGet<Profile[]>("/api/profiles") });
+  const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ name?: string }>("/api/me") });
+  const template = profiles.data?.find((p) => p.name === card.profile_name)?.email_template ?? "";
+  const fill = (t: string) =>
+    t
+      .replaceAll("{role}", card.job.title)
+      .replaceAll("{company}", card.job.company)
+      .replaceAll("{matched_skills}", card.matched_keywords.join(", "))
+      .replaceAll("{name}", me.data?.name ?? "");
+  let href = `mailto:${to}?subject=${encodeURIComponent(`Application: ${card.job.title}`)}`;
+  if (template.trim()) href += `&body=${encodeURIComponent(fill(template))}`;
+  return <a className="btn" href={href}>{to}</a>;
+}
 
 function InviteMessage({ message }: { message: string }) {
   const [open, setOpen] = useState(false);
@@ -30,7 +49,10 @@ export function InviteActions({ card, onSkip, onMark }: { card: ApplicationCard;
         {inv.kind === "form" && inv.form_url?.startsWith("https://") && (
           <a className="btn" href={inv.form_url} target="_blank" rel="noopener noreferrer">Open form</a>
         )}
-        {inv.kind === "mail" && isEmail(inv.reply_to) && (
+        {inv.kind === "mail" && isEmail(inv.reply_to) && inv.source === "linkedin_post" && (
+          <PostMailLink card={card} to={inv.reply_to} />
+        )}
+        {inv.kind === "mail" && isEmail(inv.reply_to) && inv.source !== "linkedin_post" && (
           <a className="btn" href={`mailto:${inv.reply_to}`}>{inv.reply_to}</a>
         )}
         <button type="button" className="btn pri" onClick={onMark}>Mark applied</button>

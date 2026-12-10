@@ -189,7 +189,26 @@ export interface WorkdayCompany {
   created_at: string;
 }
 
+export interface ApifySource {
+  portal: string;
+  label: string;
+  used_usd: number;
+  sub_budget_usd: number;
+  health: string;
+  last_error: string;
+  last_scan_at: string | null;
+  next_scan_at: string | null;
+}
+
+export interface ApifyConnection {
+  connected: boolean;
+  cap_usd: number;
+  used_usd: number;
+  sources: ApifySource[];
+}
+
 export interface Connections {
+  apify?: ApifyConnection; // absent from an older backend
   google: boolean;
   gmail: { connected: boolean };
   workday_tenants: { tenant: string; has_password: boolean }[];

@@ -181,7 +181,7 @@ const FAILED_EXTERNAL: ApplicationCard = {
   id: 10,
   job: { ...FAILED.job, title: "SRE", company: "Kite Labs", external_kind: "other", external_url: "https://kite.example/sre" },
 };
-const LINKEDIN = { ...NAUKRI_PORTAL, portal: "linkedin", applied_today: 3, daily_apply_cap: 10 };
+const LINKEDIN = { ...NAUKRI_PORTAL, portal: "workday", applied_today: 3, daily_apply_cap: 10 };
 
 /** Shows where a tap went, so navigation from Home can be checked. */
 function Where() {
@@ -419,7 +419,29 @@ describe("Home portal rows", () => {
     renderAt("/");
     const rows = await screen.findByRole("region", { name: "Portals" });
     expect(within(rows).getByText("Naukri daily cap · 12 / 25")).toBeInTheDocument();
-    expect(within(rows).getByText("Linkedin daily cap · 3 / 10")).toBeInTheDocument();
+    expect(within(rows).getByText("Workday daily cap · 3 / 10")).toBeInTheDocument();
     expect(within(rows).getAllByRole("button", { name: "Scan now" })).toHaveLength(2);
+  });
+});
+
+describe("Home Apify sources", () => {
+  const src = (over: object = {}) => ({ ...NAUKRI_PORTAL, portal: "linkedin", ...over });
+
+  test("Needs you lists a source that needs its Apify token", async () => {
+    const portals = [NAUKRI_PORTAL, src({ health: "needs_token", last_error: "Apify token missing or invalid" })];
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...HOME_FIXTURE, needs_you: [], worker: { paused: false, portals } } });
+    renderAt("/");
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    expect(await within(strip).findByText("LinkedIn — Apify token missing or invalid")).toBeInTheDocument();
+    expect(within(strip).getByRole("link", { name: "Add token" })).toHaveAttribute("href", "/profile");
+    expect(within(strip).queryByText("All caught up")).toBeNull();
+  });
+
+  test("sources are not in the Portals list or the daily cap", async () => {
+    const portals = [NAUKRI_PORTAL, src()];
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...HOME_FIXTURE, worker: { paused: false, portals } } });
+    renderAt("/");
+    const list = await screen.findByRole("region", { name: "Portals" });
+    expect(within(list).getAllByRole("button", { name: /Scan now|Scanning/ })).toHaveLength(1);
   });
 });

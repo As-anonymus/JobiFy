@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { apiGet, apiSend } from "../api/client";
 import { appliesHere, applyKind } from "../api/apply";
-import { chipLabel, nextScanLabel, relativeTime } from "../api/format";
+import { chipLabel, nextScanLabel, relativeTime, siteLabel } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { postingUrl, ReviewCard } from "../components/JobCard";
@@ -229,7 +229,7 @@ export default function Review() {
     }
     if (kind === "external") {
       return (
-        <a className="icon-btn" aria-label="Company site" href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">
+        <a className="icon-btn" aria-label={siteLabel(c.job.external_url ?? c.job.url)} href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">
           <span aria-hidden="true">↗</span>
         </a>
       );
@@ -338,7 +338,7 @@ export default function Review() {
             )}
             {postingUrl(menuCard) && (
               <a className="btn sec" href={postingUrl(menuCard)!} target="_blank" rel="noopener noreferrer" onClick={() => setMenuFor(null)}>
-                Company site
+                {siteLabel(postingUrl(menuCard))}
               </a>
             )}
             {menuCard.status !== "skipped" && applyKind(menuCard) === "external" && (

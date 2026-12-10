@@ -9,7 +9,7 @@ from jobapp.api.schemas import HomeOut
 from jobapp.apply_queue import ApplyQueue, applied_today
 from jobapp.auth import require_owner
 from jobapp.db import get_session
-from jobapp.models import PORTALS, AppSettings, Application, ApplicationEvent, PortalSettings, PortalState
+from jobapp.models import PORTALS, SOURCE_PORTALS, AppSettings, Application, ApplicationEvent, PortalSettings, PortalState
 from jobapp.timeutil import local_day_bounds, now_utc
 
 PIPELINE_STATUSES = ("applied", "interview", "offer", "rejected")
@@ -42,7 +42,7 @@ def home(request: Request, session: Session = Depends(get_session)):
     registered = set(request.app.state.portals)
     scheduler, queue = request.app.state.scheduler, request.app.state.apply_queue
     portals = []
-    for name in (p for p in PORTALS if p in registered):
+    for name in (p for p in (*PORTALS, *SOURCE_PORTALS) if p in registered):
         state = session.get(PortalState, name)
         cfg = session.get(PortalSettings, name)
         queued = ApplyQueue.queued_count(session, name)

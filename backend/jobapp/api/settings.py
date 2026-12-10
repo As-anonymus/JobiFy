@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from jobapp.api.schemas import AppSettingsIn, AppSettingsOut, PortalSettingsIn, PortalSettingsOut
 from jobapp.auth import require_owner
 from jobapp.db import get_session
-from jobapp.models import PORTALS, AppSettings, PortalSettings, PortalState
+from jobapp.models import PORTALS, SOURCE_PORTALS, AppSettings, PortalSettings, PortalState
 
 router = APIRouter(prefix="/api", tags=["settings"], dependencies=[Depends(require_owner)])
 
@@ -67,7 +67,8 @@ def resume(request: Request, session: Session = Depends(get_session)):
     queue = request.app.state.apply_queue
     if queue is not None:
         for portal in request.app.state.portals:
-            queue.kick(portal)
+            if portal not in SOURCE_PORTALS:  # sources have no apply queue
+                queue.kick(portal)
     return Response(status_code=204)
 
 

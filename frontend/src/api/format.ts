@@ -41,5 +41,25 @@ export function firstName(email: string | undefined): string | null {
   return word ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : null;
 }
 
+/** The portals fed by Apify (no login, no apply queue). */
+export const SOURCE_PORTALS = ["linkedin", "careers", "linkedin_posts"];
+export const isSource = (portal: string): boolean => SOURCE_PORTALS.includes(portal);
+export const SOURCE_LABELS: Record<string, string> = {
+  linkedin: "LinkedIn",
+  careers: "Company careers",
+  linkedin_posts: "LinkedIn post",
+};
+
+/** "Open on LinkedIn" for a linkedin.com (or *.linkedin.com) link, else "Company site". */
+export function siteLabel(url: string | null | undefined): string {
+  try {
+    const host = new URL(url ?? "").hostname.toLowerCase();
+    if (host === "linkedin.com" || host.endsWith(".linkedin.com")) return "Open on LinkedIn";
+  } catch {
+    /* not a URL */
+  }
+  return "Company site";
+}
+
 /** The shared Naukri inbox page an invite posting stores as its url: not a job page. */
 export const INBOX_URL = "https://www.naukri.com/mnjuser/inbox";

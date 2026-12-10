@@ -158,3 +158,60 @@ test("shows the app version", async () => {
   renderAt("/profile");
   expect(await screen.findByText(/Job App · v/)).toBeInTheDocument();
 });
+
+const APIFY_SOURCES = [
+  { portal: "linkedin", label: "LinkedIn", used_usd: 0.5, sub_budget_usd: 0.5, health: "ok", last_error: "", last_scan_at: null, next_scan_at: null },
+  { portal: "careers", label: "Company careers", used_usd: 0.73, sub_budget_usd: 2, health: "ok", last_error: "", last_scan_at: null, next_scan_at: null },
+  { portal: "linkedin_posts", label: "LinkedIn post", used_usd: 0, sub_budget_usd: 2, health: "ok", last_error: "", last_scan_at: null, next_scan_at: null },
+];
+
+test("Apify row: not connected shows a token field; saving shows usage and a row per source", async () => {
+  let connected = false;
+  const calls = mockFetch({
+    ...BASE,
+    get "/api/connections"() {
+      return {
+        google: true, gmail: { connected: true }, workday_tenants: [],
+        apify: { connected, cap_usd: 4.5, used_usd: connected ? 1.23 : 0, sources: APIFY_SOURCES },
+      };
+    },
+    "PUT /api/connections/apify": 204,
+    "POST /api/portals/careers/scan": [202, { started: true, reason: "started" }],
+  });
+  renderAt("/profile");
+  const conn = await screen.findByRole("region", { name: "Connections" });
+  expect(await within(conn).findByText("Not connected")).toBeInTheDocument();
+  const field = within(conn).getByLabelText("Apify token");
+  expect(field).toHaveAttribute("type", "password");
+  expect(field).toHaveAttribute("autocomplete", "off");
+  expect(within(conn).queryByRole("button", { name: "Scan now" })).toBeNull();
+
+  await userEvent.type(field, "apify_api_secret");
+  connected = true;
+  await userEvent.click(within(conn).getByRole("button", { name: "Save token" }));
+  expect(await within(conn).findByText("$1.23 of $4.50 this month")).toBeInTheDocument();
+  expect(calls).toContainEqual(["PUT", "/api/connections/apify", { token: "apify_api_secret" }]);
+  expect(within(conn).queryByLabelText("Apify token")).toBeNull();
+  const scans = within(conn).getAllByRole("button", { name: "Scan now" });
+  expect(scans).toHaveLength(3);
+  expect(within(conn).getByText("Company careers")).toBeInTheDocument();
+  await userEvent.click(scans[1]);
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/careers/scan"]));
+  expect(document.body.textContent).not.toContain("apify_api_secret");
+});
+
+test("an older backend without the apify block still renders the Connections card", async () => {
+  mockFetch({ ...BASE, "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [] } });
+  renderAt("/profile");
+  expect(await within(await screen.findByRole("region", { name: "Connections" })).findByText("Workday accounts")).toBeInTheDocument();
+});
+
+test("Portals & pacing leaves the Apify sources out", async () => {
+  const src = { ...NAUKRI_PORTAL, portal: "linkedin" };
+  mockFetch({ ...BASE, "/api/home": { ...HOME_FIXTURE, worker: { paused: false, portals: [NAUKRI_PORTAL, src] } },
+    "/api/settings/portals/naukri": PS_DEFAULT });
+  renderAt("/profile");
+  const portals = await screen.findByRole("region", { name: "Portals & pacing" });
+  expect(await within(portals).findByText("Naukri")).toBeInTheDocument();
+  expect(within(portals).queryByText("Linkedin")).toBeNull();
+});

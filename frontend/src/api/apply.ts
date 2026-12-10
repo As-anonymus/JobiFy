@@ -1,3 +1,4 @@
+import { isSource } from "./format";
 import type { ApplicationCard } from "./types";
 
 /** How a job is applied to: an invite answered off-app (form or mail), Workday (the app applies),
@@ -8,6 +9,8 @@ export function applyKind(c: ApplicationCard): ApplyKind {
   if (c.invite && c.invite.kind !== "direct") return "invite";
   if (c.job.external_kind === "workday") return "workday";
   if (c.job.external_kind) return "external";
+  // An Apify source job always links elsewhere; one without a link is still never applied by the app.
+  if (isSource(c.job.portal)) return "external";
   return "native";
 }
 

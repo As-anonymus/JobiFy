@@ -5,7 +5,7 @@ import { Route, Routes, useParams } from "react-router-dom";
 import { describe, expect, test, vi } from "vitest";
 import type { ApplicationCard } from "../api/types";
 import { ToastHost } from "../components/ToastHost";
-import { CARD_60, CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
+import { CARD_60, CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL, NEW_PROFILE } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
 import Review from "./Review";
 
@@ -791,5 +791,51 @@ describe("Review state and refreshes", () => {
     await userEvent.click(await screen.findByRole("button", { name: /^Needs answer/ }));
     await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: "Mark applied" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Marked applied");
+  });
+
+  test("a linkedin.com posting says Open on LinkedIn, another site says Company site", async () => {
+    const li = { ...CARD_60, job: { ...CARD_60.job, portal: "linkedin", external_kind: "other", external_url: "https://www.linkedin.com/jobs/view/1" } };
+    const gh = { ...CARD_92, job: { ...CARD_92.job, portal: "careers", external_kind: "other", external_url: "https://boards.greenhouse.io/x/1" } };
+    mockFetch({ ...base, "/api/review": rv([li, gh]) });
+    renderAt("/review");
+    expect(within(await card(li.job.title)).getByRole("link", { name: "Open on LinkedIn" })).toHaveAttribute("href", li.job.external_url);
+    expect(within(await card(gh.job.title)).getByRole("link", { name: "Company site" })).toHaveAttribute("href", gh.job.external_url);
+    const menu = await openMenu(li.job.title);
+    expect(within(menu).getByRole("link", { name: "Open on LinkedIn" })).toBeInTheDocument();
+  });
+
+  test("a look-alike host is not LinkedIn, and a LinkedIn job is never offered Apply", async () => {
+    const fake = { ...CARD_60, job: { ...CARD_60.job, portal: "linkedin", external_kind: "other", external_url: "https://notlinkedin.com/x" } };
+    const nokind = { ...CARD_92, job: { ...CARD_92.job, portal: "linkedin", external_kind: null, external_url: null } };
+    mockFetch({ ...base, "/api/review": rv([fake, nokind]) });
+    renderAt("/review");
+    expect(within(await card(fake.job.title)).getByRole("link", { name: "Company site" })).toBeInTheDocument();
+    expect(within(await card(nokind.job.title)).queryByRole("button", { name: "Apply" })).toBeNull();
+  });
+
+  test("a LinkedIn post's mail invite prefills the subject and the profile's template", async () => {
+    const inv = {
+      ...CARD_92,
+      profile_name: "Backend",
+      job: { ...CARD_92.job, title: "Data Engineer & ML", company: "Acme", portal: "linkedin_posts", external_kind: "other" },
+      invite: { kind: "mail" as const, source: "linkedin_post", form_url: null, message: "We're hiring", reply_to: "hr@acme.com" },
+    };
+    const profile = { id: 3, ...NEW_PROFILE, name: "Backend", email_template: "Hi, applying for {role} at {company}." };
+    mockFetch({ ...base, "/api/review": rv([inv]), "/api/profiles": [profile] });
+    renderAt("/review");
+    const link = await screen.findByRole("link", { name: "hr@acme.com" });
+    await waitFor(() => expect(link.getAttribute("href")).toContain("body="));
+    const href = link.getAttribute("href")!;
+    expect(href.startsWith("mailto:hr@acme.com?subject=")).toBe(true);
+    expect(href).toContain("subject=" + encodeURIComponent("Application: Data Engineer & ML"));
+    expect(href).toContain("body=" + encodeURIComponent("Hi, applying for Data Engineer & ML at Acme."));
+  });
+
+  test("a LinkedIn post's mail invite gets a subject even without a template", async () => {
+    const inv = { ...CARD_92, invite: { kind: "mail" as const, source: "linkedin_post", form_url: null, message: "hi", reply_to: "hr@acme.com" } };
+    mockFetch({ ...base, "/api/review": rv([inv]) });
+    renderAt("/review");
+    const link = await screen.findByRole("link", { name: "hr@acme.com" });
+    expect(link).toHaveAttribute("href", `mailto:hr@acme.com?subject=${encodeURIComponent("Application: " + inv.job.title)}`);
   });
 });

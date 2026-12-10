@@ -63,13 +63,16 @@ def test_scan_endpoint(owner_client):
         async def stop(self):
             pass
 
-    assert owner_client.post("/api/portals/linkedin/scan").status_code == 404
+    assert owner_client.post("/api/portals/bogus/scan").status_code == 404
     assert owner_client.post("/api/portals/naukri/scan").status_code == 503
     app.state.scheduler = stub = Stub()
     stub.reason = "started"
     r = owner_client.post("/api/portals/naukri/scan")
     assert r.status_code == 202 and r.json() == {"started": True, "reason": "started"}
     assert stub.calls == ["naukri"]
+    for portal in ("linkedin", "careers", "linkedin_posts"):  # the Apify sources scan on demand too
+        assert owner_client.post(f"/api/portals/{portal}/scan").status_code == 202
+    assert stub.calls[1:] == ["linkedin", "careers", "linkedin_posts"]
     stub.reason = "paused"
     assert owner_client.post("/api/portals/naukri/scan").json() == {"started": False, "reason": "paused"}
 
