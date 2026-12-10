@@ -23,6 +23,13 @@ async function openMenu(title: string) {
 
 const segment = (name: string) => screen.getByRole("button", { name });
 
+/** Switches to Needs answer and opens a card's answer stepper; returns the sheet. */
+async function openStepper(title: string) {
+  await userEvent.click(await screen.findByRole("button", { name: /^Needs answer/ }));
+  await userEvent.click(within(await card(title)).getByRole("button", { name: "Answer questions" }));
+  return screen.findByRole("dialog", { name: "Answer questions" });
+}
+
 describe("Review", () => {
   test("filters by search text", async () => {
     mockFetch({ ...base, "/api/review": rv([CARD_92, CARD_60]) });
@@ -378,18 +385,32 @@ describe("Review", () => {
       "POST /api/applications/3/answers": { ...CARD_NEEDS_ANSWER, status: "queued" },
     });
     renderAt("/review");
-    await screen.findByRole("button", { name: "Needs answer 1" });
-    await userEvent.click(segment("Needs answer 1"));
-    expect(screen.getByText("Saved to your answer bank")).toBeInTheDocument();
-    await userEvent.click(screen.getByText("30 days"));
-    await userEvent.type(screen.getByLabelText("Expected CTC (LPA)"), "40");
-    await userEvent.click(screen.getByText("Save & Apply"));
+    const sheet = await openStepper(CARD_NEEDS_ANSWER.job.title);
+    expect(within(sheet).getByText("Saved to your answer bank")).toBeInTheDocument();
+    expect(within(sheet).getByText("1 of 2")).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByText("30 days"));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Next" }));
+    await userEvent.type(within(sheet).getByLabelText("Expected CTC (LPA)"), "40");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save & apply" }));
     await waitFor(() =>
       expect(calls).toContainEqual(["POST", "/api/applications/3/answers", {
         answers: [{ question: "Notice period?", answer: "30 days" }, { question: "Expected CTC (LPA)", answer: "40" }],
       }]),
     );
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("a failed answer save keeps the stepper open", async () => {
+    const c = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Shift?", kind: "text", options: [] }] };
+    mockFetch({ ...base, "/api/review": rv([], [c]), "POST /api/applications/3/answers": [422, { detail: "Every pending question needs an answer" }] });
+    renderAt("/review");
+    const sheet = await openStepper(c.job.title);
+    await userEvent.type(within(sheet).getByLabelText("Shift?"), "Day");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save & apply" }));
+    expect(await screen.findByText("Every pending question needs an answer")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Answer questions" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Save & apply" })).toBeEnabled();
   });
 
   test("a needs-answer card has no quick Apply", async () => {
@@ -414,16 +435,19 @@ describe("Review", () => {
       "POST /api/applications/3/answers": { ...c, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
-    const month = screen.getByLabelText("Work Experience — From") as HTMLInputElement;
-    const day = screen.getByLabelText("Date of birth") as HTMLInputElement;
-    const year = screen.getByLabelText("Education — To") as HTMLInputElement;
+    const sheet = await openStepper(c.job.title);
+    const next = () => within(sheet).getByRole("button", { name: "Next" });
+    const month = within(sheet).getByLabelText("Work Experience — From") as HTMLInputElement;
     expect(month.type).toBe("month");
-    expect(day.type).toBe("date");
-    expect(year.inputMode).toBe("numeric");
-    const save = screen.getByText("Save & Apply");
     fireEvent.change(month, { target: { value: "2023-07" } });
+    await userEvent.click(next());
+    const day = within(sheet).getByLabelText("Date of birth") as HTMLInputElement;
+    expect(day.type).toBe("date");
     fireEvent.change(day, { target: { value: "1990-01-31" } });
+    await userEvent.click(next());
+    const year = within(sheet).getByLabelText("Education — To") as HTMLInputElement;
+    expect(year.inputMode).toBe("numeric");
+    const save = within(sheet).getByRole("button", { name: "Save & apply" });
     await userEvent.type(year, "20x15");
     expect(year.value).toBe("2015");
     expect(save).toBeEnabled();
@@ -443,20 +467,21 @@ describe("Review", () => {
     const c = { ...CARD_NEEDS_ANSWER, pending_questions: [{ text: "Education — To", kind: "date", options: ["year"] }] };
     mockFetch({ ...base, "/api/review": rv([], [c]) });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
-    await userEvent.type(screen.getByLabelText("Education — To"), "201");
-    expect(screen.getByText("Save & Apply")).toBeDisabled();
+    const sheet = await openStepper(c.job.title);
+    await userEvent.type(within(sheet).getByLabelText("Education — To"), "201");
+    expect(within(sheet).getByRole("button", { name: "Save & apply" })).toBeDisabled();
   });
 
-  test("save and apply disabled until all answered", async () => {
+  test("each step waits for a valid answer", async () => {
     mockFetch({ ...base, "/api/review": rv([], [CARD_NEEDS_ANSWER]) });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
-    const save = screen.getByText("Save & Apply");
+    const sheet = await openStepper(CARD_NEEDS_ANSWER.job.title);
+    expect(within(sheet).getByRole("button", { name: "Next" })).toBeDisabled();
+    await userEvent.click(within(sheet).getByText("Immediate"));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Next" }));
+    const save = within(sheet).getByRole("button", { name: "Save & apply" });
     expect(save).toBeDisabled();
-    await userEvent.click(screen.getByText("Immediate"));
-    expect(save).toBeDisabled();
-    await userEvent.type(screen.getByLabelText("Expected CTC (LPA)"), "40");
+    await userEvent.type(within(sheet).getByLabelText("Expected CTC (LPA)"), "40");
     expect(save).toBeEnabled();
   });
 
@@ -498,10 +523,10 @@ describe("Review", () => {
       "POST /api/applications/5/answers": { ...c, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
-    await userEvent.click(screen.getByText("Go"));
-    await userEvent.click(screen.getByText("Python"));
-    await userEvent.click(screen.getByText("Save & Apply"));
+    const sheet = await openStepper(c.job.title);
+    await userEvent.click(within(sheet).getByText("Go"));
+    await userEvent.click(within(sheet).getByText("Python"));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save & apply" }));
     await waitFor(() =>
       expect(calls).toContainEqual(["POST", "/api/applications/5/answers", { answers: [{ question: "Skills?", answer: ["Go", "Python"] }] }]),
     );
@@ -522,7 +547,7 @@ describe("Review needs answer escape hatches", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
     await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: label }));
     await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/3/${action}`]));
-    await waitFor(() => expect(screen.queryByText("Notice period?")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("article", { name: CARD_NEEDS_ANSWER.job.title })).toBeNull());
   });
 
   test("a choice question without options is answered as text", async () => {
@@ -533,9 +558,9 @@ describe("Review needs answer escape hatches", () => {
       "POST /api/applications/3/answers": { ...c, status: "queued" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
-    await userEvent.type(screen.getByLabelText("Shift?"), "Day");
-    await userEvent.click(screen.getByText("Save & Apply"));
+    const sheet = await openStepper(c.job.title);
+    await userEvent.type(within(sheet).getByLabelText("Shift?"), "Day");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save & apply" }));
     await waitFor(() =>
       expect(calls).toContainEqual(["POST", "/api/applications/3/answers", { answers: [{ question: "Shift?", answer: "Day" }] }]),
     );
@@ -609,12 +634,12 @@ describe("Review needs answer escape hatches", () => {
     expect(el.closest("a")).toBeNull();
   });
 
-  test("needs_answer form invite shows invite actions, not Save & Apply", async () => {
+  test("needs_answer form invite shows invite actions, not Answer questions", async () => {
     const inv = { ...CARD_NEEDS_ANSWER, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
     mockFetch({ ...base, "/api/review": rv([], [inv]) });
     renderAt("/review");
     await userEvent.click(await screen.findByRole("button", { name: /Needs answer/ }));
     expect(await screen.findByText("Open form")).toBeInTheDocument();
-    expect(screen.queryByText(/Save & Apply/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Answer questions" })).toBeNull();
   });
 });

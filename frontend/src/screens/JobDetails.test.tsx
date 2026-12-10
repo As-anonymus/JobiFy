@@ -1,0 +1,301 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+import type { ApplicationDetail } from "../api/types";
+import { CARD_92, DETAIL_FAILED, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
+import { mockFetch, renderAt } from "../test/setup";
+
+const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+const LONG = Array.from({ length: 10 }, (_, i) => `Line ${i + 1} of the job description.`).join("\n");
+
+const MATCHED: ApplicationDetail = {
+  ...CARD_92,
+  id: 5,
+  status: "matched",
+  job: { ...CARD_92.job, posted_at: ago(3) },
+  events: [],
+  description: LONG,
+};
+const NEEDS: ApplicationDetail = {
+  ...MATCHED,
+  status: "needs_answer",
+  pending_questions: [
+    { text: "Notice period?", kind: "choice", options: ["Immediate", "30 days"] },
+    { text: "Expected CTC (LPA)", kind: "number", options: [] },
+  ],
+};
+const WORKDAY = { ...MATCHED.job, external_kind: "workday", external_url: "https://db.wd3.myworkdayjobs.com/job/1" };
+const EXTERNAL = { ...MATCHED.job, external_kind: "other", external_url: "https://careers.kite.example/2" };
+const FORM_INVITE = { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null };
+
+const base = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE, "/api/resume": { name: "Resume_Person.pdf", size_bytes: 1000, modified_at: ago(48) } };
+
+/** Renders job details (replacing any earlier render in the same test). */
+async function openDetails(detail: ApplicationDetail, extra: Record<string, unknown> = {}) {
+  cleanup();
+  const calls = mockFetch({ ...base, [`/api/applications/${detail.id}`]: detail, ...extra });
+  renderAt(`/job/${detail.id}`);
+  await screen.findByRole("heading", { name: detail.job.title });
+  return calls;
+}
+
+const button = (name: string) => screen.getByRole("button", { name });
+const noButton = (name: string) => expect(screen.queryByRole("button", { name })).toBeNull();
+const tags = (label: string) =>
+  within(screen.getByRole("list", { name: label })).getAllByRole("listitem").map((li) => li.textContent);
+
+describe("JobDetails", () => {
+  test("details shows header, match, collapsible description", async () => {
+    await openDetails(MATCHED);
+    expect(screen.getByText("Z")).toBeInTheDocument(); // letter logo
+    expect(screen.getByText("Zeta")).toBeInTheDocument();
+    expect(screen.getByText("Bengaluru · 3h ago")).toBeInTheDocument();
+    // Portal, source, work mode, job type and salary (the Review card no longer shows the last two).
+    expect(tags("Job tags")).toEqual(["Naukri", "Search", "Hybrid", "Full-time", "₹30-40 LPA"]);
+
+    const match = screen.getByRole("region", { name: "Match" });
+    expect(within(match).getByText("92")).toBeInTheDocument();
+    expect(tags("Matched keywords")).toEqual(["python", "fastapi"]);
+
+    expect(tags("Skills")).toEqual(["Python", "FastAPI", "PostgreSQL"]);
+
+    const desc = screen.getByText(/Line 1 of the job description/);
+    expect(desc).toHaveClass("clamp");
+    const more = button("Show more");
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(more);
+    expect(desc).not.toHaveClass("clamp");
+    expect(button("Show less")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("a short description has no toggle; no salary, skills or description when empty", async () => {
+    await openDetails({ ...MATCHED, description: "Build APIs." });
+    expect(screen.getByText("Build APIs.")).toBeInTheDocument();
+    noButton("Show more");
+    await openDetails({ ...MATCHED, id: 6, description: "", job: { ...MATCHED.job, salary_text: "", job_type: null, skills: [] } });
+    expect(tags("Job tags")).toEqual(["Naukri", "Search", "Hybrid"]);
+    expect(screen.queryByRole("list", { name: "Skills" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Description" })).toBeNull();
+  });
+
+  test("an older backend without description still renders", async () => {
+    const { description: _drop, ...old } = MATCHED;
+    await openDetails(old as ApplicationDetail);
+    expect(screen.queryByRole("heading", { name: "Description" })).toBeNull();
+  });
+
+  test("header falls back to the portal name and shows the Naukri → Workday label", async () => {
+    await openDetails({ ...MATCHED, portal_label: "" });
+    expect(tags("Job tags")[0]).toBe("Naukri");
+    await openDetails({ ...MATCHED, id: 6, portal_label: "Naukri → Workday" });
+    expect(tags("Job tags")[0]).toBe("Naukri → Workday");
+  });
+
+  test("header shows where a recommended job came from, and one Invite tag for an invite", async () => {
+    await openDetails({ ...MATCHED, found_via: "reco_handpicked", found_label: "Handpicked" });
+    expect(tags("Job tags")).toContain("Handpicked");
+    const invite = { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null };
+    await openDetails({ ...MATCHED, id: 6, invite, found_via: "invite", found_label: "Invite" });
+    expect(tags("Job tags").filter((t) => t === "Invite")).toHaveLength(1);
+    expect(tags("Job tags")).not.toContain("Search");
+  });
+
+  test("sticky bar actions per status", async () => {
+    // A Naukri job: Apply · Skip · Company site.
+    await openDetails(MATCHED);
+    expect(button("Apply")).toBeInTheDocument();
+    expect(button("Skip")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Company site" })).toHaveAttribute("href", MATCHED.job.url);
+    noButton("Mark applied");
+
+    // Naukri → Workday: the app applies, so Apply stays.
+    await openDetails({ ...MATCHED, id: 6, job: WORKDAY });
+    expect(button("Apply")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Company site" })).toHaveAttribute("href", WORKDAY.external_url);
+
+    // Another company site: Company site + Mark applied, no Apply.
+    await openDetails({ ...MATCHED, id: 7, job: EXTERNAL });
+    noButton("Apply");
+    expect(screen.getByRole("link", { name: "Company site" })).toHaveAttribute("href", EXTERNAL.external_url);
+    expect(button("Mark applied")).toBeInTheDocument();
+
+    // A form invite: no Apply.
+    await openDetails({ ...MATCHED, id: 8, invite: FORM_INVITE });
+    noButton("Apply");
+    expect(screen.getByRole("link", { name: "Open form" })).toHaveAttribute("href", FORM_INVITE.form_url);
+    expect(button("Mark applied")).toBeInTheDocument();
+
+    // Needs answer: Answer questions only.
+    await openDetails({ ...NEEDS, id: 10 });
+    expect(button("Answer questions")).toBeInTheDocument();
+    noButton("Apply");
+    noButton("Skip");
+
+    // A needs-answer form invite keeps the invite actions.
+    await openDetails({ ...NEEDS, id: 11, invite: FORM_INVITE });
+    noButton("Answer questions");
+    expect(screen.getByRole("link", { name: "Open form" })).toBeInTheDocument();
+
+    // Any other status: the status chip and the timeline.
+    await openDetails({
+      ...MATCHED,
+      id: 12,
+      status: "applied",
+      chips: ["applied"],
+      events: [{ kind: "applied", source: "naukri", detail: "Applied via Naukri", at: ago(1) }],
+    });
+    noButton("Apply");
+    noButton("Answer questions");
+    expect(screen.getByText("Applied")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Timeline" })).toBeInTheDocument();
+    expect(screen.getByText(/Applied · naukri — Applied via Naukri/)).toBeInTheDocument();
+  });
+
+  test("apply confirm sheet calls apply once", async () => {
+    const calls = await openDetails(MATCHED, { "POST /api/applications/5/apply": { ...MATCHED, status: "queued" } });
+    await userEvent.click(button("Apply"));
+    const sheet = await screen.findByRole("dialog", { name: "Apply with Resume_Person.pdf?" });
+    await userEvent.dblClick(within(sheet).getByRole("button", { name: "Confirm apply" }));
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+    expect(calls.filter(([m, p]) => m === "POST" && p === "/api/applications/5/apply")).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("apply confirm without a resume file still names the resume", async () => {
+    await openDetails(MATCHED, { "/api/resume": 404 });
+    await userEvent.click(button("Apply"));
+    const sheet = await screen.findByRole("dialog", { name: "Apply with your resume?" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("answer questions submits every answer once and toasts", async () => {
+    const calls = await openDetails(NEEDS, { "POST /api/applications/5/answers": { ...NEEDS, status: "queued", pending_questions: [] } });
+    await userEvent.click(button("Answer questions"));
+    const sheet = await screen.findByRole("dialog", { name: "Answer questions" });
+    expect(within(sheet).getByText("1 of 2")).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "30 days" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Next" }));
+    await userEvent.type(within(sheet).getByLabelText("Expected CTC (LPA)"), "40");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save & apply" }));
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+    expect(calls.filter(([m, p]) => m === "POST" && p === "/api/applications/5/answers")).toEqual([
+      ["POST", "/api/applications/5/answers", {
+        answers: [{ question: "Notice period?", answer: "30 days" }, { question: "Expected CTC (LPA)", answer: "40" }],
+      }],
+    ]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("skip shows Undo, which unskips", async () => {
+    const calls = await openDetails(MATCHED, {
+      "POST /api/applications/5/skip": { ...MATCHED, status: "skipped" },
+      "POST /api/applications/5/unskip": { ...MATCHED, status: "matched" },
+    });
+    await userEvent.click(button("Skip"));
+    await userEvent.click(await within(await screen.findByRole("status")).findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/unskip"]));
+  });
+
+  test("mark applied on a company-site job", async () => {
+    const calls = await openDetails({ ...MATCHED, job: EXTERNAL }, { "POST /api/applications/5/mark-applied": { ...MATCHED, status: "applied" } });
+    await userEvent.click(button("Mark applied"));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/mark-applied"]));
+    expect(await screen.findByText("Marked applied")).toBeInTheDocument();
+  });
+
+  test("Back returns to where the job was opened", async () => {
+    mockFetch({ ...base, "/api/applications/5": MATCHED, "/api/review": { ready: [MATCHED], needs_answer: [], skipped: [] } });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("link", { name: MATCHED.job.title }));
+    await screen.findByRole("heading", { name: MATCHED.job.title });
+    await userEvent.click(screen.getByRole("link", { name: "‹ Back" }));
+    expect(await screen.findByRole("heading", { name: "Review" })).toBeInTheDocument();
+  });
+
+  test("an unknown application says so", async () => {
+    mockFetch({ ...base, "/api/applications/99": [404, { detail: "Application not found" }] });
+    renderAt("/job/99");
+    expect(await screen.findByText("Application not found")).toBeInTheDocument();
+  });
+});
+
+// Ported from ApplicationDetail: the Tracker detail route renders JobDetails.
+describe("JobDetails from the Tracker", () => {
+  test("failed shows reason screenshot and retry", async () => {
+    const calls = mockFetch({
+      ...base,
+      "/api/applications/9": DETAIL_FAILED,
+      "POST /api/applications/9/apply": { ...DETAIL_FAILED, status: "queued" },
+    });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Apply button not found")).toBeInTheDocument();
+    expect(screen.getByRole("img")).toHaveAttribute("src", "/api/applications/9/screenshot");
+    await userEvent.click(screen.getByText("Retry"));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/apply"]));
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+  });
+
+  test("failed offers Mark applied next to Retry", async () => {
+    const calls = mockFetch({
+      ...base,
+      "/api/applications/9": DETAIL_FAILED,
+      "POST /api/applications/9/mark-applied": { ...DETAIL_FAILED, status: "applied" },
+    });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Retry")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Mark applied"));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/mark-applied"]));
+    expect(await screen.findByText("Marked applied")).toBeInTheDocument();
+  });
+
+  test("retry toast reflects a stopped portal", async () => {
+    const msg = "Stopped after 3 failures in a row: Unexpected error: x";
+    mockFetch({
+      ...base,
+      "/api/home": { ...HOME_FIXTURE, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, health: "error", queued: 1, queue_wait: msg }] } },
+      "/api/applications/9": DETAIL_FAILED,
+      "POST /api/applications/9/apply": { ...DETAIL_FAILED, status: "queued" },
+    });
+    renderAt("/tracker/9");
+    await userEvent.click(await screen.findByText("Retry"));
+    expect(await screen.findByText(`Queued — on hold: ${msg}`)).toBeInTheDocument();
+  });
+
+  test("set status posts the outcome", async () => {
+    const applied = { ...DETAIL_FAILED, status: "applied", chips: ["applied"], last_error: "" };
+    const calls = mockFetch({
+      ...base,
+      "/api/applications/9": applied,
+      "POST /api/applications/9/status": { ...applied, status: "interview", chips: ["interview"] },
+    });
+    renderAt("/tracker/9");
+    await userEvent.click(await screen.findByRole("button", { name: "Set status" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Interview" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/status", { status: "interview" }]));
+  });
+
+  const invite = { kind: "direct" as const, source: "pro", form_url: null, message: "", reply_to: null };
+
+  test("invite without external url has no Open job link", async () => {
+    mockFetch({
+      ...base,
+      "/api/applications/9": { ...DETAIL_FAILED, invite, job: { ...DETAIL_FAILED.job, url: "https://www.naukri.com/mnjuser/inbox", external_url: null } },
+    });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Apply button not found")).toBeInTheDocument();
+    expect(screen.queryByText("Open job")).toBeNull();
+  });
+
+  test("search job marked by an invite keeps Open job", async () => {
+    mockFetch({ ...base, "/api/applications/9": { ...DETAIL_FAILED, invite } });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Open job")).toBeInTheDocument();
+  });
+
+  test("non-invite keeps Open job", async () => {
+    mockFetch({ ...base, "/api/applications/9": DETAIL_FAILED });
+    renderAt("/tracker/9");
+    expect(await screen.findByText("Open job")).toBeInTheDocument();
+  });
+});

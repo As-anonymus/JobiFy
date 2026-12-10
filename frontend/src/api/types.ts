@@ -112,6 +112,8 @@ export interface ApplicationEvent {
 
 export interface ApplicationDetail extends ApplicationCard {
   events: ApplicationEvent[];
+  // The job's full description (detail only). Optional so an older backend still renders.
+  description?: string;
 }
 
 export interface Review {

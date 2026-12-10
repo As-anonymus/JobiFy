@@ -1,0 +1,381 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { ApiError, apiGet, apiSend } from "../api/client";
+import { appliesHere, applyKind } from "../api/apply";
+import { chipLabel, relativeTime } from "../api/format";
+import { freshHome, queuedMessage } from "../api/queued";
+import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, ChipKind } from "../api/types";
+import { AnswerStepper, type QuestionAnswer } from "../components/AnswerStepper";
+import { Chip } from "../components/Chip";
+import { InviteActions } from "../components/InviteActions";
+import { logoColor, postedAgo, postingUrl } from "../components/JobCard";
+import { Sheet } from "../components/Sheet";
+import { StickyBar } from "../components/StickyBar";
+import { useToast } from "../components/ToastHost";
+
+/** `GET /api/resume`: the resume file the app applies with. */
+interface ResumeInfo {
+  name: string;
+}
+
+const SETTABLE = ["applied", "interview", "rejected", "offer"];
+const OUTCOMES = [
+  { value: "interview", label: "Interview" },
+  { value: "rejected", label: "Rejected" },
+  { value: "offer", label: "Offer" },
+];
+/** Statuses the Review flow acts on; any other shows the status chips and the timeline. */
+const REVIEW = ["matched", "needs_answer"];
+/** Past this many lines (or characters, where the page cannot measure) the description starts collapsed. */
+const DESC_LINES = 6;
+const DESC_CHARS = 360;
+
+function eventLabel(e: ApplicationEvent): string {
+  const kind = e.kind.replace(/_/g, " ");
+  return `${kind.charAt(0).toUpperCase()}${kind.slice(1)} · ${e.source}${e.detail ? ` — ${e.detail}` : ""}`;
+}
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : "Request failed");
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="card jd-sec" aria-labelledby={id}>
+      <h3 id={id} className="t-section">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Tags({ label, items }: { label: string; items: string[] }) {
+  return (
+    <ul className="jd-tags" aria-label={label}>
+      {items.map((t, i) => <li key={i} className="chip">{t}</li>)}
+    </ul>
+  );
+}
+
+/** The description, clamped to 6 lines, with a Show more / Show less toggle when it runs longer. */
+function Description({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(() => text.split("\n").length > DESC_LINES || text.length > DESC_CHARS);
+  const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
+  useLayoutEffect(() => {
+    const el = ref.current;
+    // Measure when the browser has laid it out (clamped); otherwise keep the line/length estimate.
+    if (el && el.clientHeight > 0) setLong(el.scrollHeight > el.clientHeight + 1);
+  }, [text]);
+  return (
+    <Section title="Description">
+      <div id={id} ref={ref} className={`t-body jd-desc${open ? "" : " clamp"}`}>{text}</div>
+      {long && (
+        <button type="button" className="btn ter jd-more" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+          {open ? "Show less" : "Show more"}
+        </button>
+      )}
+    </Section>
+  );
+}
+
+function Header({ card }: { card: ApplicationCard }) {
+  const { job } = card;
+  const tags = [
+    card.portal_label || chipLabel(job.portal),
+    card.invite ? "Invite" : card.found_label,
+    job.work_mode && chipLabel(job.work_mode),
+    job.job_type && chipLabel(job.job_type),
+    job.salary_text,
+  ].filter(Boolean) as string[];
+  const where = [job.location_text, postedAgo(job.posted_at)].filter(Boolean).join(" · ");
+  return (
+    <header className="jd-head">
+      <div className="jd-co">
+        <div className="logo" aria-hidden="true" style={{ background: logoColor(job.company) }}>
+          {job.company.charAt(0).toUpperCase()}
+        </div>
+        <div className="who">
+          <h2 className="t-title">{job.title}</h2>
+          <div className="t-body">{job.company}</div>
+          {where && <div className="t-meta">{where}</div>}
+        </div>
+      </div>
+      <ul className="jd-tags" aria-label="Job tags">
+        {tags.map((t, i) => <li key={i} className="chip">{t}</li>)}
+        {applyKind(card) === "external" && <li className="chip c-warn">Apply on company site</li>}
+      </ul>
+    </header>
+  );
+}
+
+/**
+ * Job details (`/job/:appId`, and the Tracker's `/tracker/:appId`): header, match, description and skills;
+ * a sticky bar of what can be done now (Apply · Skip · Company site; Answer questions; or invite actions),
+ * and for any other status the status chips and the timeline. Apply asks first, naming the resume.
+ */
+export default function JobDetails({ back, backLabel = "Back" }: {
+  /** Where Back goes when the page was opened directly (no in-app history). */
+  back: string;
+  backLabel?: string;
+}) {
+  const { appId } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const [answering, setAnswering] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const applying = useRef(false); // set at once, so a double tap on Confirm apply sends one request
+
+  const { data, isError, error } = useQuery({
+    queryKey: ["application", appId],
+    queryFn: () => apiGet<Detail>(`/api/applications/${appId}`),
+    refetchInterval: (q) => (["queued", "applying"].includes(q.state.data?.status ?? "") ? 5_000 : false),
+  });
+  const resume = useQuery({ queryKey: ["resume"], queryFn: () => apiGet<ResumeInfo>("/api/resume"), retry: false });
+
+  /** After an action: this job, and the lists and counts it appears in. */
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["application", appId] });
+    qc.invalidateQueries({ queryKey: ["applications"] });
+    qc.invalidateQueries({ queryKey: ["review"] });
+    qc.invalidateQueries({ queryKey: ["home"] });
+  };
+  const fail = (e: unknown) => show({ text: errorText(e) });
+  const queued = async (card: ApplicationCard) => {
+    refresh();
+    show({ text: queuedMessage(await freshHome(qc), card.job.portal) });
+  };
+
+  const apply = useMutation({
+    mutationFn: () => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/apply`),
+    onSuccess: (card) => {
+      setConfirm(false);
+      return queued(card);
+    },
+    onError: fail,
+    onSettled: () => {
+      applying.current = false;
+    },
+  });
+  const saveAnswers = useMutation({
+    mutationFn: (answers: QuestionAnswer[]) => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/answers`, { answers }),
+    onSuccess: (card) => {
+      setAnswering(false);
+      return queued(card);
+    },
+    onError: fail,
+  });
+  const unskip = async () => {
+    await apiSend<ApplicationCard>("POST", `/api/applications/${appId}/unskip`);
+    refresh();
+  };
+  const skip = useMutation({
+    mutationFn: () => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/skip`),
+    onSuccess: () => {
+      refresh();
+      show({ text: "Skipped", undo: unskip });
+    },
+    onError: fail,
+  });
+  const markApplied = useMutation({
+    mutationFn: () => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/mark-applied`),
+    onSuccess: () => {
+      refresh();
+      show({ text: "Marked applied" });
+    },
+    onError: fail,
+  });
+  const setStatus = useMutation({
+    mutationFn: (status: string) => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/status`, { status }),
+    onSuccess: refresh,
+    onError: fail,
+  });
+
+  // Back to wherever the job was opened from (Review, Home, a filtered Tracker); a page opened directly
+  // follows the link to its list.
+  const backLink = (
+    <Link
+      to={back}
+      className="back"
+      onClick={(e) => {
+        if (location.key === "default") return;
+        e.preventDefault();
+        navigate(-1);
+      }}
+    >
+      ‹ {backLabel}
+    </Link>
+  );
+
+  if (isError) {
+    return (
+      <div className="screen">
+        {backLink}
+        {error instanceof ApiError && error.status === 404 ? (
+          <p>Application not found</p>
+        ) : (
+          <p className="muted">{errorText(error)}</p>
+        )}
+      </div>
+    );
+  }
+  if (!data) return <div className="screen"><p className="muted">Loading…</p></div>;
+
+  const { job } = data;
+  const kind = applyKind(data);
+  const inReview = REVIEW.includes(data.status);
+  const posting = postingUrl(data);
+  const busy = apply.isPending || skip.isPending || markApplied.isPending || saveAnswers.isPending;
+  const description = data.description ?? "";
+  const events = [...data.events].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+  const resumeName = resume.data?.name ?? "your resume";
+
+  let bar: ReactNode = null;
+  if (inReview && kind !== "invite") {
+    if (data.status === "needs_answer") {
+      bar = <button type="button" className="btn pri" onClick={() => setAnswering(true)}>Answer questions</button>;
+    } else if (appliesHere(data)) {
+      bar = (
+        <>
+          <button type="button" className="btn pri" disabled={busy} onClick={() => setConfirm(true)}>Apply</button>
+          <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
+          {posting && <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Company site</a>}
+        </>
+      );
+    } else {
+      bar = (
+        <>
+          {posting && <a className="btn pri" href={posting} target="_blank" rel="noopener noreferrer">Company site</a>}
+          <button type="button" className="btn sec" disabled={busy} onClick={() => markApplied.mutate()}>Mark applied</button>
+          <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
+        </>
+      );
+    }
+  }
+
+  return (
+    <div className="screen jd">
+      {backLink}
+      <Header card={data} />
+
+      <section className="card jd-sec jd-match" aria-label="Match">
+        <div className="jd-score">
+          <b>{data.score}</b>
+          <span className="t-meta">match{data.profile_name ? ` · ${data.profile_name}` : ""}</span>
+        </div>
+        {data.matched_keywords.length > 0 ? (
+          <Tags label="Matched keywords" items={data.matched_keywords} />
+        ) : (
+          <div className="t-meta">No keyword matches</div>
+        )}
+      </section>
+
+      {inReview && kind === "invite" && (
+        <section className="card jd-sec" aria-label="Recruiter invite">
+          <InviteActions card={data} onSkip={() => skip.mutate()} onMark={() => markApplied.mutate()} />
+        </section>
+      )}
+
+      {!inReview && (
+        <section className="card jd-sec" aria-label="Status">
+          <div className="chips">{data.chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}</div>
+          <div className="btns">
+            {posting && (
+              <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Open job</a>
+            )}
+            {SETTABLE.includes(data.status) && (
+              <button type="button" className="btn sec" onClick={() => setMenu((m) => !m)} disabled={setStatus.isPending}>
+                Set status
+              </button>
+            )}
+          </div>
+          {data.status === "failed" && (
+            <>
+              <div className="fail">{data.last_error || "Apply failed"}</div>
+              {data.has_screenshot && (
+                <a className="shot" href={`/api/applications/${data.id}/screenshot`} target="_blank" rel="noopener noreferrer">
+                  <img src={`/api/applications/${data.id}/screenshot`} alt="Screenshot of the failed apply" />
+                </a>
+              )}
+              <div className="btns">
+                {!job.external_kind && (
+                  <button type="button" className="btn pri" onClick={() => apply.mutate()} disabled={busy}>Retry</button>
+                )}
+                <button type="button" className="btn sec" onClick={() => markApplied.mutate()} disabled={busy}>Mark applied</button>
+              </div>
+            </>
+          )}
+          {menu && (
+            <div className="sheet" role="menu">
+              {OUTCOMES.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="menuitem"
+                  className="btn sec"
+                  onClick={() => {
+                    setMenu(false);
+                    setStatus.mutate(o.value);
+                  }}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* An invite's description is its message, already shown with the invite actions. */}
+      {description && !(data.invite && description === data.invite.message) && <Description text={description} />}
+
+      {job.skills.length > 0 && (
+        <Section title="Skills">
+          <Tags label="Skills" items={job.skills} />
+        </Section>
+      )}
+
+      {!inReview && (
+        <>
+          <h3>Timeline</h3>
+          <div className={`card tl${events.length ? "" : " none"}`}>
+            {events.length === 0 && <div className="muted sm">No events yet.</div>}
+            {events.map((e, i) => (
+              <div key={`${e.at}-${i}`}>
+                {eventLabel(e)} <span className="muted">· {relativeTime(e.at)}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {bar && <StickyBar>{bar}</StickyBar>}
+
+      <Sheet open={confirm} onClose={() => setConfirm(false)} title={`Apply with ${resumeName}?`}>
+        <p className="t-meta">{job.title} · {job.company}</p>
+        <div className="sheet">
+          <button
+            type="button"
+            className="btn pri"
+            disabled={apply.isPending}
+            onClick={() => {
+              if (applying.current) return;
+              applying.current = true;
+              apply.mutate();
+            }}
+          >
+            Confirm apply
+          </button>
+          <button type="button" className="btn sec" onClick={() => setConfirm(false)}>Cancel</button>
+        </div>
+      </Sheet>
+      <Sheet open={answering} onClose={() => setAnswering(false)} title="Answer questions">
+        <p className="t-meta">{job.title} · {job.company}</p>
+        <AnswerStepper questions={data.pending_questions} onSubmit={(answers) => saveAnswers.mutateAsync(answers)} />
+      </Sheet>
+    </div>
+  );
+}

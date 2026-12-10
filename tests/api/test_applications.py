@@ -87,7 +87,14 @@ def test_detail_events_newest_first_and_404(owner_client, make_application):
     a = make_application(status="applied", events=[("applied", t), ("viewed", t + timedelta(hours=1))])
     d = owner_client.get(f"/api/applications/{a.id}").json()
     assert [e["kind"] for e in d["events"]] == ["viewed", "applied"] and d["chips"] == ["applied", "viewed"]
+    assert d["description"] == "desc"  # the job's description, for the details page
     assert owner_client.get("/api/applications/9999").status_code == 404
+
+
+def test_description_on_detail_only(owner_client, make_application):
+    a = make_application(status="matched")
+    assert owner_client.get(f"/api/applications/{a.id}").json()["description"] == "desc"
+    assert "description" not in owner_client.get("/api/review").json()["ready"][0]
 
 
 def test_owner_only(client):

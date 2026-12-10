@@ -1,78 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { apiGet, apiSend } from "../api/client";
+import { applyKind } from "../api/apply";
 import { chipLabel, nextScanLabel, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { postingUrl, ReviewCard } from "../components/JobCard";
-import { QuestionInput, isAnswered, type AnswerValue } from "../components/QuestionInput";
+import { AnswerStepper, type QuestionAnswer } from "../components/AnswerStepper";
+import { InviteActions } from "../components/InviteActions";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
 import { useToast } from "../components/ToastHost";
 
 type Action = "skip" | "mark-applied" | "apply";
-type Answers = Record<string, AnswerValue>;
 
-function NeedsAnswer({ card, busy, onSubmit, onAction }: {
-  card: ApplicationCard;
-  busy: boolean;
-  onSubmit: (a: Answers) => void;
-  onAction: (action: Action) => void;
-}) {
-  const [answers, setAnswers] = useState<Answers>({});
-  const complete = card.pending_questions.every((q) => isAnswered(q, answers[q.text]));
+/** A needs-answer card's buttons: the answers go in a sheet, one question per step. */
+function NeedsAnswer({ busy, onAnswer, onAction }: { busy: boolean; onAnswer: () => void; onAction: (action: Action) => void }) {
   return (
-    <>
-      <div className="q">
-        {card.pending_questions.map((q) => (
-          <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers((a) => ({ ...a, [q.text]: v }))} />
-        ))}
-        <div className="muted xs saved">Saved to your answer bank</div>
-      </div>
-      <div className="btns">
-        <button type="button" className="btn" disabled={busy} onClick={() => onAction("skip")}>Skip</button>
-        <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Applied on Naukri</button>
-        <button type="button" className="btn pri" disabled={!complete || busy} onClick={() => onSubmit(answers)}>Save &amp; Apply</button>
-      </div>
-    </>
-  );
-}
-
-const isEmail = (v: string | null | undefined): v is string =>
-  !!v && /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v);
-
-function InviteMessage({ message }: { message: string }) {
-  const [open, setOpen] = useState(false);
-  const lines = message.split("\n");
-  const long = lines.length > 4;
-  return (
-    <div className="sm invite-msg">
-      <div style={{ whiteSpace: "pre-wrap" }}>{open || !long ? message : lines.slice(0, 4).join("\n")}</div>
-      {long && (
-        <button type="button" className="btn" onClick={() => setOpen((o) => !o)}>{open ? "Show less" : "Show more"}</button>
-      )}
+    <div className="btns">
+      <button type="button" className="btn" disabled={busy} onClick={() => onAction("skip")}>Skip</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Applied on Naukri</button>
+      <button type="button" className="btn pri" disabled={busy} onClick={onAnswer}>Answer questions</button>
     </div>
-  );
-}
-
-function InviteActions({ card, onSkip, onMark }: { card: ApplicationCard; onSkip: () => void; onMark: () => void }) {
-  const inv = card.invite!;
-  return (
-    <>
-      <div className="muted xs">{inv.kind === "form" ? "Recruiter invite: fill their form" : "Recruiter invite: reply by email"}</div>
-      {inv.kind === "mail" && inv.reply_to && !isEmail(inv.reply_to) && <div className="sm">{inv.reply_to}</div>}
-      {inv.kind === "mail" && inv.message && <InviteMessage message={inv.message} />}
-      <div className="btns">
-        <button type="button" className="btn" onClick={onSkip}>Skip</button>
-        {inv.kind === "form" && inv.form_url?.startsWith("https://") && (
-          <a className="btn" href={inv.form_url} target="_blank" rel="noopener noreferrer">Open form</a>
-        )}
-        {inv.kind === "mail" && isEmail(inv.reply_to) && (
-          <a className="btn" href={`mailto:${inv.reply_to}`}>{inv.reply_to}</a>
-        )}
-        <button type="button" className="btn pri" onClick={onMark}>Mark applied</button>
-      </div>
-    </>
   );
 }
 
@@ -88,16 +37,6 @@ const NO_FILTERS: Filters = { source: null, mode: null, place: null, posted: nul
 const POSTED_DAYS = [1, 3, 7];
 const MODE_ORDER = ["remote", "hybrid", "office"];
 const DAY_MS = 86_400_000;
-
-/** How a job is applied to: an invite answered off-app (form or mail), Workday (the app applies),
- * another company site (the owner applies there, then marks it), or here on the portal. */
-type ApplyKind = "invite" | "workday" | "external" | "native";
-function applyKind(c: ApplicationCard): ApplyKind {
-  if (c.invite && c.invite.kind !== "direct") return "invite";
-  if (c.job.external_kind === "workday") return "workday";
-  if (c.job.external_kind) return "external";
-  return "native";
-}
 
 /** The places in a location ("Pune / Bengaluru, India" → Pune, Bengaluru, India), first spelling kept,
  * deduped ignoring case. */
@@ -155,6 +94,7 @@ export default function Review() {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [menuFor, setMenuFor] = useState<number | null>(null);
+  const [answerFor, setAnswerFor] = useState<number | null>(null);
   const review = useQuery({ queryKey: ["review"], queryFn: () => apiGet<ReviewData>("/api/review") });
   const home = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
   const fail = (e: unknown) => show({ text: e instanceof Error ? e.message : "Request failed" });
@@ -208,11 +148,10 @@ export default function Review() {
     },
   });
   const saveAnswers = useMutation({
-    mutationFn: ({ id, answers }: { id: number; answers: Answers }) =>
-      apiSend<ApplicationCard>("POST", `/api/applications/${id}/answers`, {
-        answers: Object.entries(answers).map(([question, answer]) => ({ question, answer })),
-      }),
+    mutationFn: ({ id, answers }: { id: number; answers: QuestionAnswer[] }) =>
+      apiSend<ApplicationCard>("POST", `/api/applications/${id}/answers`, { answers }),
     onSuccess: async (card) => {
+      setAnswerFor(null);
       qc.invalidateQueries({ queryKey: ["review"] });
       show({ text: queuedMessage(await freshHome(qc), card.job.portal) });
     },
@@ -240,6 +179,7 @@ export default function Review() {
   const toggle = <K extends keyof Filters>(key: K, value: Filters[K]) =>
     setFilters((f) => ({ ...f, [key]: f[key] === value ? null : value }));
   const menuCard = menuFor === null ? undefined : all.find((c) => c.id === menuFor);
+  const answerCard = answerFor === null ? undefined : lists.needs_answer.find((c) => c.id === answerFor);
   const run = (id: number, action: Action) => {
     setMenuFor(null);
     act.mutate({ id, action });
@@ -349,9 +289,8 @@ export default function Review() {
               <InviteActions card={c} onSkip={() => run(c.id, "skip")} onMark={() => run(c.id, "mark-applied")} />
             ) : seg === "needs_answer" ? (
               <NeedsAnswer
-                card={c}
                 busy={saveAnswers.isPending && saveAnswers.variables?.id === c.id}
-                onSubmit={(answers) => saveAnswers.mutate({ id: c.id, answers })}
+                onAnswer={() => setAnswerFor(c.id)}
                 onAction={(action) => run(c.id, action)}
               />
             ) : null}
@@ -373,6 +312,18 @@ export default function Review() {
               <button type="button" className="btn sec" onClick={() => run(menuCard.id, "mark-applied")}>Mark applied</button>
             )}
           </div>
+        )}
+      </Sheet>
+      <Sheet open={!!answerCard} onClose={() => setAnswerFor(null)} title="Answer questions">
+        {answerCard && (
+          <>
+            <p className="t-meta">{answerCard.job.title} · {answerCard.job.company}</p>
+            <AnswerStepper
+              key={answerCard.id}
+              questions={answerCard.pending_questions}
+              onSubmit={(answers) => saveAnswers.mutateAsync({ id: answerCard.id, answers })}
+            />
+          </>
         )}
       </Sheet>
     </div>

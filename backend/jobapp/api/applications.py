@@ -59,7 +59,7 @@ def card(app: Application) -> ApplicationCard:
 
 def detail(app: Application) -> ApplicationDetail:
     events = sorted(app.events, key=lambda e: (e.at, e.id), reverse=True)
-    return ApplicationDetail(**card(app).model_dump(), events=events)
+    return ApplicationDetail(**card(app).model_dump(), events=events, description=app.job.description or "")
 
 
 def _get(session: Session, app_id: int) -> Application:

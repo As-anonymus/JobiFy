@@ -199,6 +199,7 @@ class EventOut(BaseModel):
 
 class ApplicationDetail(ApplicationCard):
     events: list[EventOut]
+    description: str = ""  # the job's full description; detail only, to keep list cards small
 
 
 class QuestionAnswerIn(BaseModel):

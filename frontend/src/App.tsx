@@ -5,7 +5,7 @@ import { ToastHost } from "./components/ToastHost";
 import Home from "./screens/Home";
 import Review from "./screens/Review";
 import Tracker from "./screens/Tracker";
-import ApplicationDetail from "./screens/ApplicationDetail";
+import JobDetails from "./screens/JobDetails";
 import ProfileEdit from "./screens/ProfileEdit";
 import ProfileHub from "./screens/ProfileHub";
 import Pacing from "./screens/Pacing";
@@ -49,7 +49,8 @@ export function AppRoutes() {
         <Route path="/" element={<Home />} />
         <Route path="/review" element={<Review />} />
         <Route path="/tracker" element={<Tracker />} />
-        <Route path="/tracker/:id" element={<ApplicationDetail />} />
+        <Route path="/tracker/:appId" element={<JobDetails back="/tracker" backLabel="Back to Tracker" />} />
+        <Route path="/job/:appId" element={<JobDetails back="/review" />} />
         <Route path="/profile" element={<ProfileHub />} />
         <Route path="/profile/search/new" element={<ProfileEdit />} />
         <Route path="/profile/search/:id" element={<ProfileEdit />} />

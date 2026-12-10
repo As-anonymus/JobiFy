@@ -388,6 +388,28 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 .icon-btn.pri:active { background: var(--accent-press); }
 .icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--ring); }
 
+/* Job details and the answer stepper */
+.jd-head { margin: var(--space-1) 0 var(--space-3); }
+.jd-co { display: flex; align-items: flex-start; gap: 12px; }
+.jd-co .who { flex: 1; min-width: 0; }
+.jd-head h2 { margin: 0 0 2px; letter-spacing: 0; }
+.jd-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+.jd-tags .chip { min-height: 28px; padding: 0 10px; border-radius: var(--radius-chip); margin: 0; }
+.jd-sec h3 { margin: 0 0 var(--space-2); color: var(--text); text-transform: none; letter-spacing: 0; }
+.jd-sec .jd-tags:first-child, .jd-sec h3 + .jd-tags { margin-top: 0; }
+.jd-score { display: flex; align-items: baseline; gap: var(--space-1); }
+.jd-score b { font-size: 20px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.jd-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
+.jd-desc.clamp { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.jd-more { margin-top: var(--space-1); padding: 0; }
+.sticky-bar .btn { min-width: 0; padding: 0 var(--space-2); white-space: normal; line-height: 1.2; }
+.stepper .step-count { margin-bottom: var(--space-2); }
+.stepper .step-q { min-height: 96px; margin-bottom: var(--space-2); }
+.stepper .step-q .search { margin: var(--space-2) 0 0; }
+.stepper .step-q .pills { margin-top: var(--space-2); }
+.stepper .btns { margin-top: var(--space-3); }
+.bsheet > .t-meta { margin: calc(-1 * var(--space-2)) 0 var(--space-3); }
+
 /* Motion: 150-200ms ease-out, and none for people who ask for less. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
