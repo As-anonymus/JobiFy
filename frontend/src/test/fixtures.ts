@@ -42,6 +42,7 @@ export const CARD_92: ApplicationCard = {
     emails: [],
     external_url: null,
     external_kind: null,
+    skills: ["Python", "FastAPI", "PostgreSQL"],
   },
 };
 
@@ -57,6 +58,7 @@ export const CARD_60: ApplicationCard = {
     url: "https://www.naukri.com/job-listings-2",
     external_url: "https://kite.example/careers/2",
     external_kind: "other",
+    skills: ["Python", "Spark"],
   },
 };
 

@@ -81,8 +81,10 @@ export function postingUrl(card: ApplicationCard): string | null {
  * and a ⋯ button. Tapping the card (or its title link) opens job details at `/job/:id`; links and buttons
  * inside keep their own action. `children` (invite or answer blocks) sit below and do not navigate.
  */
-export function ReviewCard({ card, action, onMore, children }: {
+export function ReviewCard({ card, note, action, onMore, children }: {
   card: ApplicationCard;
+  /** A meta line under "company · location", e.g. "Skipped · 2h ago". */
+  note?: string;
   action?: ReactNode;
   onMore?: () => void;
   children?: ReactNode;
@@ -111,6 +113,7 @@ export function ReviewCard({ card, action, onMore, children }: {
           <div className="who">
             <Link id={titleId} className="jc-title" to={to}>{job.title}</Link>
             <div className="t-meta">{meta}</div>
+            {note && <div className="t-meta">{note}</div>}
             {tags.length > 0 && (
               <ul className="jc-tags" aria-label="Tags">
                 {tags.map((t, i) => <li key={i} className="chip">{t}</li>)}

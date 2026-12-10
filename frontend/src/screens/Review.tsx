@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { apiGet, apiSend } from "../api/client";
-import { chipLabel, nextScanLabel } from "../api/format";
+import { chipLabel, nextScanLabel, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { postingUrl, ReviewCard } from "../components/JobCard";
@@ -81,9 +81,10 @@ type Lists = Record<Segment, ApplicationCard[]>;
 interface Filters {
   source: string | null;
   mode: string | null;
+  place: string | null;
   posted: number | null;
 }
-const NO_FILTERS: Filters = { source: null, mode: null, posted: null };
+const NO_FILTERS: Filters = { source: null, mode: null, place: null, posted: null };
 const POSTED_DAYS = [1, 3, 7];
 const MODE_ORDER = ["remote", "hybrid", "office"];
 const DAY_MS = 86_400_000;
@@ -98,17 +99,33 @@ function applyKind(c: ApplicationCard): ApplyKind {
   return "native";
 }
 
-/** Case-insensitive search over title, company and skills, AND every chosen filter chip. */
+/** The places in a location ("Pune / Bengaluru, India" → Pune, Bengaluru, India), first spelling kept,
+ * deduped ignoring case. */
+function placesIn(cards: ApplicationCard[]): string[] {
+  const seen = new Map<string, string>();
+  for (const c of cards) {
+    for (const part of c.job.location_text.split(/[,/]/)) {
+      const p = part.trim();
+      if (p && !seen.has(p.toLowerCase())) seen.set(p.toLowerCase(), p);
+    }
+  }
+  return [...seen.values()];
+}
+
+/** Case-insensitive search over title, company and skills (the job's and the matched ones), AND every
+ * chosen filter chip. */
 function matches(c: ApplicationCard, query: string, f: Filters): boolean {
   const q = query.trim().toLowerCase();
-  if (q && ![c.job.title, c.job.company, ...c.matched_keywords].some((s) => s.toLowerCase().includes(q))) return false;
+  const hay = [c.job.title, c.job.company, ...(c.job.skills ?? []), ...c.matched_keywords];
+  if (q && !hay.some((s) => s.toLowerCase().includes(q))) return false;
   if (f.source !== null && c.found_label !== f.source) return false;
   if (f.mode !== null && c.job.work_mode !== f.mode) return false;
+  if (f.place !== null && !c.job.location_text.toLowerCase().includes(f.place.toLowerCase())) return false;
   if (f.posted !== null && !(c.job.posted_at && Date.now() - new Date(c.job.posted_at).getTime() <= f.posted * DAY_MS)) return false;
   return true;
 }
 
-/** Puts `card` back in the ready list in score order (the server's primary sort). */
+/** Puts `card` back in a list in score order (the server's primary sort). */
 function insertByScore(list: ApplicationCard[], card: ApplicationCard): ApplicationCard[] {
   const rest = list.filter((c) => c.id !== card.id);
   const i = rest.findIndex((c) => c.score < card.score);
@@ -144,8 +161,10 @@ export default function Review() {
 
   const unskip = async (id: number) => {
     const card = await apiSend<ApplicationCard>("POST", `/api/applications/${id}/unskip`);
+    // The server restores needs_answer when questions are still pending, else matched (New).
+    const into: "ready" | "needs_answer" = card.status === "needs_answer" ? "needs_answer" : "ready";
     qc.setQueryData<ReviewData>(["review"], (prev) =>
-      prev && { ...prev, ready: insertByScore(prev.ready, card), skipped: (prev.skipped ?? []).filter((c) => c.id !== id) },
+      prev && { ...prev, [into]: insertByScore(prev[into], card), skipped: (prev.skipped ?? []).filter((c) => c.id !== id) },
     );
     qc.invalidateQueries({ queryKey: ["review"] });
     qc.invalidateQueries({ queryKey: ["home"] });
@@ -208,6 +227,10 @@ export default function Review() {
   // Chip choices come from every list, so a chosen chip stays visible (and clearable) in any segment.
   const sources = [...new Set(all.map((c) => c.found_label).filter(Boolean))];
   const modes = MODE_ORDER.filter((m) => all.some((c) => c.job.work_mode === m));
+  // Places come from the segment on screen; a chosen place stays so it can be cleared.
+  const chosen = filters.place;
+  const places = placesIn(lists[seg]).map((p) => (chosen !== null && p.toLowerCase() === chosen.toLowerCase() ? chosen : p));
+  if (chosen !== null && !places.includes(chosen)) places.push(chosen);
   const shown: Lists = {
     ready: lists.ready.filter((c) => matches(c, query, filters)),
     needs_answer: lists.needs_answer.filter((c) => matches(c, query, filters)),
@@ -274,15 +297,32 @@ export default function Review() {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div className="fchips" role="group" aria-label="Filters">
-        {sources.map((s) => (
-          <FilterChip key={`s:${s}`} on={filters.source === s} onClick={() => toggle("source", s)}>{s}</FilterChip>
-        ))}
-        {modes.map((m) => (
-          <FilterChip key={`m:${m}`} on={filters.mode === m} onClick={() => toggle("mode", m)}>{chipLabel(m)}</FilterChip>
-        ))}
-        {POSTED_DAYS.map((d) => (
-          <FilterChip key={`p:${d}`} on={filters.posted === d} onClick={() => toggle("posted", d)}>{`Posted ≤ ${d}d`}</FilterChip>
-        ))}
+        {sources.length > 0 && (
+          <div className="fgroup" role="group" aria-label="Source">
+            {sources.map((s) => (
+              <FilterChip key={s} on={filters.source === s} onClick={() => toggle("source", s)}>{s}</FilterChip>
+            ))}
+          </div>
+        )}
+        {modes.length > 0 && (
+          <div className="fgroup" role="group" aria-label="Work mode">
+            {modes.map((m) => (
+              <FilterChip key={m} on={filters.mode === m} onClick={() => toggle("mode", m)}>{chipLabel(m)}</FilterChip>
+            ))}
+          </div>
+        )}
+        {places.length > 0 && (
+          <div className="fgroup" role="group" aria-label="Location">
+            {places.map((p) => (
+              <FilterChip key={p} on={filters.place === p} onClick={() => toggle("place", p)}>{p}</FilterChip>
+            ))}
+          </div>
+        )}
+        <div className="fgroup" role="group" aria-label="Posted">
+          {POSTED_DAYS.map((d) => (
+            <FilterChip key={d} on={filters.posted === d} onClick={() => toggle("posted", d)}>{`Posted ≤ ${d}d`}</FilterChip>
+          ))}
+        </div>
       </div>
       <Segmented<Segment>
         label="Review lists"
@@ -301,6 +341,7 @@ export default function Review() {
           <ReviewCard
             key={c.id}
             card={c}
+            note={seg === "skipped" ? `Skipped · ${relativeTime(c.updated_at)} ago` : undefined}
             action={seg === "ready" ? quickAction(c) : null}
             onMore={c.status !== "skipped" || postingUrl(c) ? () => setMenuFor(c.id) : undefined}
           >

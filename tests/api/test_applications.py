@@ -405,6 +405,35 @@ def test_unskip_only_recent_owner_skip(owner_client, session, make_application, 
     assert owner_client.post("/api/applications/9999/unskip").status_code == 404
 
 
+def test_unskip_restores_needs_answer_when_questions_pending(owner_client, session, make_application, time_machine):
+    now = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
+    time_machine.move_to(now)
+    asked = make_application(status="skipped")
+    asked.pending_questions = [{"text": "Notice period?", "kind": "text", "options": []}]
+    session.commit()
+    _add_event(session, asked, "skipped", "owner", now - timedelta(minutes=1))
+    c = owner_client.post(f"/api/applications/{asked.id}/unskip").json()
+    assert c["status"] == "needs_answer" and c["pending_questions"][0]["text"] == "Notice period?"
+
+    plain = make_application(status="skipped")
+    plain.pending_questions = []
+    session.commit()
+    _add_event(session, plain, "skipped", "owner", now - timedelta(minutes=1))
+    assert owner_client.post(f"/api/applications/{plain.id}/unskip").json()["status"] == "matched"
+
+
+def test_card_job_carries_skills(owner_client, session, make_application):
+    a = make_application(status="matched")
+    a.job.skills = ["Kubernetes", "Go"]
+    session.commit()
+    job = owner_client.get("/api/review").json()["ready"][0]["job"]
+    assert job["skills"] == ["Kubernetes", "Go"]
+    no_skills = make_application(status="needs_answer")
+    no_skills.job.skills = None
+    session.commit()
+    assert owner_client.get("/api/review").json()["needs_answer"][0]["job"]["skills"] == []
+
+
 def test_status_back_to_applied_only_from_outcomes(owner_client, make_application):
     for s in ("interview", "rejected", "offer"):
         a = make_application(status=s)

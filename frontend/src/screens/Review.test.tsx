@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useParams } from "react-router-dom";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { ApplicationCard } from "../api/types";
 import { ToastHost } from "../components/ToastHost";
 import { CARD_60, CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
@@ -84,6 +84,74 @@ describe("Review", () => {
     expect(screen.getByText("No jobs match.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getAllByRole("article")).toHaveLength(2);
+  });
+
+  test("location chip filters by place", async () => {
+    const blr = { ...CARD_92, job: { ...CARD_92.job, location_text: "Bengaluru" } };
+    const multi = { ...CARD_60, job: { ...CARD_60.job, location_text: "Pune / bengaluru, Remote" } };
+    const other = { ...CARD_92, id: 9, job: { ...CARD_92.job, title: "Chennai Role", location_text: "Chennai" } };
+    mockFetch({ ...base, "/api/review": rv([blr, multi], [other]) });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    const loc = within(screen.getByRole("group", { name: "Filters" })).getByRole("group", { name: "Location" });
+    // Split on "," and "/", trimmed, deduped ignoring case, from the current list only.
+    expect(within(loc).getAllByRole("button").map((b) => b.textContent)).toEqual(["Bengaluru", "Pune", "Remote"]);
+    await userEvent.click(within(loc).getByRole("button", { name: "Pune" }));
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
+    await userEvent.click(within(loc).getByRole("button", { name: "Bengaluru" }));
+    expect(within(loc).getByRole("button", { name: "Pune" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getAllByRole("article")).toHaveLength(2); // inclusion: "bengaluru" in the multi-city job too
+    await userEvent.click(within(screen.getByRole("group", { name: "Filters" })).getByRole("button", { name: "Search" }));
+    expect(screen.getAllByRole("article")).toHaveLength(2); // ANDed with source
+    await userEvent.click(segment("Needs answer 0"));
+    // The chosen chip stays so it can be cleared; the new list's places appear.
+    const loc2 = within(screen.getByRole("group", { name: "Filters" })).getByRole("group", { name: "Location" });
+    expect(within(loc2).getByRole("button", { name: "Chennai" })).toBeInTheDocument();
+    await userEvent.click(within(loc2).getByRole("button", { name: "Bengaluru" }));
+    expect(await card("Chennai Role")).toBeInTheDocument();
+  });
+
+  test("search covers the job's skills, not only matched keywords", async () => {
+    const k8s = { ...CARD_60, job: { ...CARD_60.job, skills: ["Kubernetes", "Terraform"] } };
+    mockFetch({ ...base, "/api/review": rv([CARD_92, k8s]) });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search jobs" }), "kubern");
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
+  });
+
+  test("skipped cards say when they were skipped, not their last error", async () => {
+    const sk = { ...CARD_92, status: "skipped", updated_at: ago(2), last_error: "Old apply error" };
+    mockFetch({ ...base, "/api/review": rv([], [], [sk]) });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: "Skipped 1" }));
+    const c = await card(CARD_92.job.title);
+    expect(within(c).getByText("Skipped · 2h ago")).toBeInTheDocument();
+    expect(screen.queryByText(/Old apply error/)).toBeNull();
+  });
+
+  test("undoing a needs-answer skip puts it back in Needs answer", async () => {
+    const calls = mockFetch({
+      ...base,
+      "/api/review": rv([], [CARD_NEEDS_ANSWER]),
+      "POST /api/applications/3/skip": { ...CARD_NEEDS_ANSWER, status: "skipped" },
+      "POST /api/applications/3/unskip": { ...CARD_NEEDS_ANSWER, status: "needs_answer" },
+    });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
+    await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(segment("Skipped 1")).toBeInTheDocument());
+    // Hold the review refetch, so what shows is where Undo put the card, not the server's list.
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === "/api/review" ? new Promise<Response>(() => {}) : real(input, init));
+    await userEvent.click(await within(await screen.findByRole("status")).findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/3/unskip"]));
+    await waitFor(() => expect(segment("Needs answer 1")).toBeInTheDocument());
+    expect(segment("New 0")).toBeInTheDocument();
+    expect(segment("Skipped 0")).toBeInTheDocument();
   });
 
   test("segments show counts and lists", async () => {

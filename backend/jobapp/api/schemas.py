@@ -148,6 +148,12 @@ class JobCard(BaseModel):
     emails: list[str]
     external_url: str | None
     external_kind: str | None
+    skills: list[str] = Field(default_factory=list)
+
+    @field_validator("skills", mode="before")
+    @classmethod
+    def _skills_default(cls, v):
+        return v or []
 
 
 class PendingQuestionOut(BaseModel):

@@ -133,7 +133,8 @@ def unskip(app_id: int, session: Session = Depends(get_session)):
     if (app.status != "skipped" or latest is None or latest.kind != "skipped" or latest.source != "owner"
             or now_utc() - latest.at > UNSKIP_WINDOW):
         raise HTTPException(status_code=409, detail="Can't undo")
-    return _change(session, app, ("skipped",), "matched", "unskipped", "owner")
+    restored = "needs_answer" if app.pending_questions else "matched"
+    return _change(session, app, ("skipped",), restored, "unskipped", "owner")
 
 
 @router.post("/applications/{app_id}/mark-applied", response_model=ApplicationCard)

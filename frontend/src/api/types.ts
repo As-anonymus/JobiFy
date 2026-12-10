@@ -68,6 +68,7 @@ export interface Job {
   emails: string[];
   external_url: string | null;
   external_kind: string | null;
+  skills: string[];
 }
 
 export interface PendingQuestion {
