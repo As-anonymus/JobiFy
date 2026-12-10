@@ -110,3 +110,18 @@ At these sizes, one profile costs about $0.10 (jobs) + $1.20 (careers) + $0.90â€
 - **Choosing the post-search actor.** Use the cheapest no-login actor that returns full post text, post URL and date. Candidates are HarvestAPI `harvestapi/linkedin-post-search` (about $1.50/1k) and `aolmo/linkedin-post-search` (empty searches free, 30 per search). Decide with one 10-post live test once the token exists. Until then, build against a recorded fixture.
 - **Exact enum values** (`timeRange` and the others): verify against each actor's OpenAPI spec or a recorded run.
 - **Scheduling:** whether the three sources hang off the existing `ScanScheduler` per portal or share one Apify runner. Follow the existing pattern.
+
+## Builder-check answers (2026-12-10, controller's calls)
+1. **Number of calls and budget.**
+   - One Apify call per (source, profile) per run, rotating round-robin through the profile's keywords and locations. The rotation position is stored in the portal state. Each run uses one keyword and one location; for careers, all locations go into `city`.
+   - Each source has its own monthly sub-budget, inside the overall cap: LinkedIn jobs $0.50, company careers $2.00, LinkedIn posts $2.00. A run is skipped when it would exceed its source's sub-budget, or when Apify's monthly usage plus the run's worst-case cost would exceed the overall cap.
+   - The app keeps its own monthly spend per source, as items Ã— per-item price.
+   - Per-item prices are config values (the published "from" prices). The live check confirms or corrects them.
+2. **No browser-era throttles for these sources.** Their adapters set `details_inline = True`. `run_scan` then skips `MAX_DETAILS_PER_SCAN` and the detail and profile sleeps, so every match in a paid result is stored.
+3. **Fixtures.** Hand-write them from each actor's published output schema, with a header line saying they are unverified, and build against them. A final plan task, the live check with the owner's token, records one real response per actor, scrubs it, replaces the hand-written fixture, and fixes any field names that differ. No task waits on the token.
+4. **Posts use normal scoring, not the invite hard-rules path.** They carry an `InviteInfo` with `source="linkedin_post"`, only so the existing Review and InviteActions buttons work. `select_new_matches` sends `linkedin_post` through the normal path: keyword score on title plus post text, `min_score`, block words, skip companies, location, and the post's age against `posted_within_days`.
+5. **Workday companies.** Yes: upsert `WorkdayCompany` for Workday links from these portals too, with `source` set to the portal name, so the Workday adapter can find the tenant.
+6. **Cadence.**
+   - Intervals are fixed in code: LinkedIn jobs every 6 h, careers every 24 h, posts every 24 h. They are not on the Pacing screen.
+   - These portals go in a separate `SOURCE_PORTALS` list, not `models.PORTALS`, so they get no apply caps or pacing fields.
+   - Pause applies to them, as do the active hours. A run that falls due outside active hours runs at the start of the next window.
