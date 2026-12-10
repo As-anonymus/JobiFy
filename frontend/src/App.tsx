@@ -11,6 +11,7 @@ import ProfileEdit from "./screens/ProfileEdit";
 import ProfileHub from "./screens/ProfileHub";
 import Pacing from "./screens/Pacing";
 import AnswerBank from "./screens/AnswerBank";
+import Takeover from "./screens/Takeover";
 import WorkdayCompanies from "./screens/WorkdayCompanies";
 import { TabBar } from "./components/TabBar";
 import { Sidebar } from "./components/Sidebar";
@@ -39,6 +40,12 @@ function JobDetailsRoute(props: { back: string; backLabel?: string }) {
   return <JobDetails key={appId} {...props} />;
 }
 
+/** The live view, remounted per application so one session's socket and state never carry to the next. */
+function TakeoverRoute() {
+  const { appId } = useParams();
+  return <Takeover key={appId} />;
+}
+
 export function AppRoutes() {
   const wide = useMedia("(min-width: 900px)");
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me"), retry: false });
@@ -60,6 +67,7 @@ export function AppRoutes() {
         <Route path="/tracker" element={<Tracker />} />
         <Route path="/tracker/:appId" element={<JobDetailsRoute back="/tracker" backLabel="Back to Tracker" />} />
         <Route path="/job/:appId" element={<JobDetailsRoute back="/review" />} />
+        <Route path="/takeover/:appId" element={<TakeoverRoute />} />
         <Route path="/analytics" element={<Analytics />} />
         <Route path="/profile" element={<ProfileHub />} />
         <Route path="/profile/search/new" element={<ProfileEdit />} />

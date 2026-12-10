@@ -15,6 +15,7 @@ import { InviteActions } from "../components/InviteActions";
 import { logoColor, postedAgo, postingUrl } from "../components/JobCard";
 import { Sheet } from "../components/Sheet";
 import { StickyBar } from "../components/StickyBar";
+import { TakeoverButton } from "../components/TakeoverButton";
 import { useToast } from "../components/ToastHost";
 
 /** `GET /api/resume`: the resume file the app applies with. */
@@ -278,6 +279,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       bar = (
         <>
           <button type="button" className="btn pri" onClick={() => setAnswering(true)}>Answer questions</button>
+          <TakeoverButton card={data} />
           <button type="button" className="btn sec" disabled={busy} onClick={() => markApplied.mutate()}>Mark applied</button>
           <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
         </>
@@ -356,6 +358,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
                   : appliesHere(data) && (
                       <button type="button" className="btn pri" onClick={applyOnce} disabled={busy}>Retry</button>
                     )}
+                <TakeoverButton card={data} />
                 <button type="button" className="btn sec" onClick={() => markApplied.mutate()} disabled={busy}>Mark applied</button>
               </div>
             </>

@@ -1,0 +1,340 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Hourglass, Keyboard, MonitorCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { Link, useParams } from "react-router-dom";
+import { apiSend } from "../api/client";
+import {
+  clampView,
+  isSpecialKey,
+  streamUrl,
+  toPage,
+  zoomView,
+  type ClientMessage,
+  type ServerMessage,
+  type View,
+} from "../api/takeover";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { Skeleton } from "../components/Skeleton";
+import { useToast } from "../components/ToastHost";
+
+type Phase = "connecting" | "waiting" | "live" | "offhost" | "ended" | "dropped";
+
+const ENDED_TEXT: Record<string, string> = {
+  done: "Finished. The Mac checked the page.",
+  cancel: "Take over cancelled.",
+  timeout: "Take over ended after 15 minutes without input.",
+  restart: "Take over ended because the app restarted.",
+};
+
+const TAP_SLOP = 10; // px a finger may drift and still be a tap
+const TAP_MS = 400;
+const WHEEL_STEP = 4; // px of two-finger travel before a scroll is sent
+const ONE: View = { scale: 1, tx: 0, ty: 0 };
+
+/** The phone's live view of the app's browser tab, so the owner can finish a stuck application. */
+export default function Takeover() {
+  const { appId = "" } = useParams();
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const [phase, setPhase] = useState<Phase>("connecting");
+  const [warning, setWarning] = useState(false);
+  const [host, setHost] = useState("");
+  const [ended, setEnded] = useState<{ reason: string; status?: string } | null>(null);
+  const [frameSrc, setFrameSrc] = useState("");
+  const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
+  const [view, setView] = useState<View>(ONE);
+  const [finishing, setFinishing] = useState<"done" | "cancel" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const ws = useRef<WebSocket | null>(null);
+  const phaseRef = useRef<Phase>("connecting");
+  const finishingRef = useRef<"done" | "cancel" | null>(null);
+  const frameRef = useRef<{ w: number; h: number } | null>(null);
+  const viewRef = useRef<View>(ONE);
+  const stage = useRef<HTMLDivElement>(null);
+  const img = useRef<HTMLImageElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+
+  const changePhase = (p: Phase) => {
+    phaseRef.current = p;
+    setPhase(p);
+  };
+  const changeView = (v: View) => {
+    viewRef.current = v;
+    setView(v);
+  };
+
+  const finish = useCallback(
+    (reason: string, status?: string) => {
+      changePhase("ended");
+      setWarning(false);
+      setEnded({ reason, status });
+      void qc.invalidateQueries();
+    },
+    [qc],
+  );
+
+  // One socket per attempt. A drop while the session is live (not ended, not finishing) is a reconnect state.
+  useEffect(() => {
+    changePhase("connecting");
+    const sock = new WebSocket(streamUrl(appId));
+    ws.current = sock;
+    sock.onmessage = (ev) => {
+      let m: ServerMessage;
+      try {
+        m = JSON.parse(String(ev.data));
+      } catch {
+        return;
+      }
+      if (m.type === "frame") {
+        frameRef.current = { w: m.w, h: m.h };
+        setFrame({ w: m.w, h: m.h });
+        setFrameSrc(`data:image/jpeg;base64,${m.data}`);
+        return;
+      }
+      if (m.type !== "state") return;
+      if (m.state === "ended") return finish(m.reason ?? "done", m.status);
+      if (m.state === "warning") {
+        setWarning(true);
+        if (phaseRef.current === "connecting") changePhase("live");
+        return;
+      }
+      setWarning(false);
+      if (m.state === "offhost") setHost(m.host ?? "");
+      changePhase(m.state);
+    };
+    sock.onclose = () => {
+      if (ws.current !== sock) return;
+      if (phaseRef.current === "ended") return;
+      // We ended it ourselves (Done or Cancel) and the server hung up before its "ended" message.
+      if (finishingRef.current) return finish(finishingRef.current);
+      changePhase("dropped");
+    };
+    return () => {
+      sock.onclose = null;
+      sock.onmessage = null;
+      sock.close();
+      if (ws.current === sock) ws.current = null;
+    };
+  }, [appId, attempt, finish]);
+
+  const live = phase === "live" || phase === "offhost";
+
+  /** Owner input: sent only while the page is the portal's; any input also dismisses the idle warning. */
+  const send = (m: ClientMessage) => {
+    if (phaseRef.current !== "live" || ws.current?.readyState !== WebSocket.OPEN) return;
+    ws.current.send(JSON.stringify(m));
+    setWarning(false);
+  };
+
+  const point = (clientX: number, clientY: number) => {
+    const el = img.current;
+    return el ? toPage(clientX, clientY, el.getBoundingClientRect(), frameRef.current) : null;
+  };
+
+  // Touch: one finger taps; two fingers pinch-zoom, pan while zoomed, or scroll the page when not.
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const tap = useRef<{ x: number; y: number; t: number; ok: boolean } | null>(null);
+  const pinch = useRef<{ d: number; mx: number; my: number } | null>(null);
+  const scrollAcc = useRef(0);
+
+  const pair = () => {
+    const [a, b] = [...pts.current.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  };
+
+  const onDown = (e: PointerEvent) => {
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size === 1) tap.current = { x: e.clientX, y: e.clientY, t: Date.now(), ok: true };
+    else {
+      if (tap.current) tap.current.ok = false;
+      pinch.current = pair();
+      scrollAcc.current = 0;
+    }
+  };
+
+  const onMove = (e: PointerEvent) => {
+    if (!pts.current.has(e.pointerId)) return;
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size === 1 && tap.current?.ok) {
+      if (Math.hypot(e.clientX - tap.current.x, e.clientY - tap.current.y) > TAP_SLOP) tap.current.ok = false;
+      return;
+    }
+    if (pts.current.size < 2 || !pinch.current) return;
+    const now = pair();
+    const prev = pinch.current;
+    pinch.current = now;
+    const box = stage.current?.getBoundingClientRect();
+    const ratio = prev.d > 0 ? now.d / prev.d : 1;
+    if (box && Math.abs(ratio - 1) > 0.01) {
+      changeView(zoomView(viewRef.current, ratio, now.mx - box.left, now.my - box.top, box.width, box.height));
+    } else if (box && viewRef.current.scale > 1) {
+      const v = viewRef.current;
+      changeView(clampView({ ...v, tx: v.tx + now.mx - prev.mx, ty: v.ty + now.my - prev.my }, box.width, box.height));
+    } else {
+      scrollAcc.current += prev.my - now.my; // fingers up scrolls the page down
+      if (Math.abs(scrollAcc.current) >= WHEEL_STEP) {
+        const p = point(now.mx, now.my);
+        if (p) send({ type: "wheel", x: p.x, y: p.y, dy: scrollAcc.current });
+        scrollAcc.current = 0;
+      }
+    }
+  };
+
+  const onUp = (e: PointerEvent) => {
+    const t = tap.current;
+    const had = pts.current.delete(e.pointerId);
+    if (pts.current.size < 2) pinch.current = null;
+    if (!had || !t || !t.ok || pts.current.size > 0) return;
+    tap.current = null;
+    if (Date.now() - t.t > TAP_MS) return;
+    const p = point(e.clientX, e.clientY);
+    if (p) send({ type: "tap", x: p.x, y: p.y });
+  };
+
+  const onCancel = (e: PointerEvent) => {
+    pts.current.delete(e.pointerId);
+    pinch.current = null;
+    tap.current = null;
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    const p = point(e.clientX, e.clientY);
+    if (p) send({ type: "wheel", x: p.x, y: p.y, dy: e.deltaY });
+  };
+
+  // The hidden input keeps the iOS keyboard available. Typed text and keys go straight to the socket.
+  const onText = (e: ChangeEvent<HTMLInputElement>) => {
+    if (composing.current) return;
+    const text = e.target.value;
+    e.target.value = "";
+    if (text) send({ type: "text", text });
+  };
+  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || !isSpecialKey(e.key)) return;
+    e.preventDefault();
+    send({ type: "key", key: e.key });
+  };
+
+  const end = async (kind: "done" | "cancel") => {
+    finishingRef.current = kind;
+    setFinishing(kind);
+    try {
+      await apiSend("POST", `/api/takeover/${appId}/${kind}`);
+      // The socket's "ended" message normally follows; if the socket is already gone, say so ourselves.
+      if (phaseRef.current !== "ended" && ws.current?.readyState !== WebSocket.OPEN) finish(kind);
+    } catch (e) {
+      finishingRef.current = null;
+      setFinishing(null);
+      show({ text: e instanceof Error && e.message ? e.message : "Couldn't reach the Mac" });
+    }
+  };
+
+  const retry = () => {
+    finishingRef.current = null;
+    setAttempt((n) => n + 1);
+  };
+
+  const buttons = (
+    <div className="to-bar">
+      {live && (
+        <button type="button" className="btn sec" aria-label="Keyboard" onClick={() => input.current?.focus()}>
+          <Keyboard size={20} aria-hidden="true" />
+        </button>
+      )}
+      {live && (
+        <button type="button" className="btn pri" disabled={finishing !== null || phase !== "live"} onClick={() => end("done")}>
+          I'm done
+        </button>
+      )}
+      <button type="button" className="btn sec" disabled={finishing !== null} onClick={() => end("cancel")}>Cancel</button>
+    </div>
+  );
+
+  if (phase === "ended" && ended) {
+    return (
+      <div className="screen to">
+        <EmptyState
+          icon={MonitorCheck}
+          title={ENDED_TEXT[ended.reason] ?? "Take over ended."}
+          hint={ended.status ? `Status: ${ended.status}` : undefined}
+          action={{ label: "Back to the job", to: `/tracker/${appId}` }}
+        />
+      </div>
+    );
+  }
+  if (phase === "dropped") {
+    return (
+      <div className="screen to">
+        <ErrorState title="Connection lost" message="The live view dropped. The session may still be running on the Mac." onRetry={retry} />
+        <Link to={`/tracker/${appId}`} className="back">‹ Back to the job</Link>
+      </div>
+    );
+  }
+  if (phase === "connecting") return <div className="screen to"><Skeleton block lines={4} /></div>;
+  if (phase === "waiting") {
+    return (
+      <div className="screen to">
+        <EmptyState icon={Hourglass} title="Waiting for the current application to finish" hint="Take over starts as soon as the Mac is free." />
+        {buttons}
+      </div>
+    );
+  }
+
+  return (
+    <div className="screen to">
+      {warning && (
+        <div className="to-warn" role="alert">
+          This session ends in 2 minutes without input. Tap the screen to keep it.
+        </div>
+      )}
+      <div className="to-stage" ref={stage} onWheel={onWheel}>
+        {frameSrc && (
+          <img
+            ref={img}
+            className="to-frame"
+            src={frameSrc}
+            alt="Live view of the browser tab"
+            draggable={false}
+            style={{
+              transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})`,
+              aspectRatio: frame ? `${frame.w} / ${frame.h}` : undefined,
+              visibility: phase === "offhost" ? "hidden" : "visible",
+            }}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onPointerCancel={onCancel}
+          />
+        )}
+        {phase === "offhost" && (
+          <div className="to-off" role="status">
+            This step is on {host}. Finish on the laptop or Cancel.
+          </div>
+        )}
+      </div>
+      <input
+        ref={input}
+        className="to-input"
+        aria-label="Type into the page"
+        autoCapitalize="off"
+        autoCorrect="off"
+        autoComplete="off"
+        spellCheck={false}
+        enterKeyHint="enter"
+        onChange={onText}
+        onKeyDown={onKey}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={(e) => {
+          composing.current = false;
+          const text = e.currentTarget.value;
+          e.currentTarget.value = "";
+          if (text) send({ type: "text", text });
+        }}
+      />
+      {buttons}
+    </div>
+  );
+}

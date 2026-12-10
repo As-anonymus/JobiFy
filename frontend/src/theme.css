@@ -689,3 +689,12 @@ a.fr:hover { background: var(--surface2); }
 .tbl th:first-child { text-align: left; }
 .tbl thead th { color: var(--muted); font-weight: 600; font-size: 12px; }
 .tbl tbody th { font-weight: 600; }
+
+/* Take over: the phone's live view of the Mac's browser tab */
+.screen.to { display: flex; flex-direction: column; gap: var(--space-2); padding-left: 8px; padding-right: 8px; }
+.to-stage { position: relative; overflow: hidden; width: 100%; border-radius: 12px; background: var(--surface2); touch-action: none; user-select: none; -webkit-user-select: none; }
+.to-frame { display: block; width: 100%; height: auto; transform-origin: 0 0; touch-action: none; -webkit-touch-callout: none; }
+.to-off { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-4); text-align: center; font-weight: 600; background: var(--surface2); }
+.to-warn { padding: var(--space-2) var(--space-3); border-radius: 12px; background: var(--warn-soft, var(--surface2)); color: var(--text); font-weight: 600; font-size: 14px; }
+.to-input { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; /* 16px stops iOS zooming on focus */ }
+.to-bar { display: flex; gap: var(--space-2); position: sticky; bottom: 0; padding-bottom: env(safe-area-inset-bottom); }

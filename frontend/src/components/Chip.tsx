@@ -13,6 +13,7 @@ const CHIPS: Record<ChipKind, { label: string; cls: string }> = {
   rejected: { label: "Rejected", cls: "c-bad" },
   offer: { label: "Offer", cls: "c-ok" },
   failed: { label: "Failed", cls: "c-bad" },
+  takeover: { label: "Taking over", cls: "c-acc" },
 };
 
 export function Chip({ kind }: { kind: ChipKind }) {

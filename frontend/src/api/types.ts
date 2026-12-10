@@ -13,7 +13,8 @@ export type ChipKind =
   | "interview"
   | "rejected"
   | "offer"
-  | "failed";
+  | "failed"
+  | "takeover";
 
 export interface ProfileInput {
   name: string;
@@ -105,6 +106,8 @@ export interface ApplicationCard {
   // When the job was applied to, and the newest event. Optional so an older backend still renders.
   applied_at?: string | null;
   last_event?: ApplicationEvent | null;
+  // Eligible for Take over (the backend decides); a missing value means no.
+  can_takeover?: boolean;
 }
 
 export interface ApplicationEvent {

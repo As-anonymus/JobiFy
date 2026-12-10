@@ -11,17 +11,19 @@ import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/
 import { InviteActions } from "../components/InviteActions";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
+import { TakeoverButton } from "../components/TakeoverButton";
 import { useToast } from "../components/ToastHost";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
 
 type Action = "skip" | "mark-applied" | "apply";
 
 /** A needs-answer card's buttons: the answers go in a sheet, one question per step. */
-function NeedsAnswer({ busy, onAnswer, onAction }: { busy: boolean; onAnswer: () => void; onAction: (action: Action) => void }) {
+function NeedsAnswer({ card, busy, onAnswer, onAction }: { card: ApplicationCard; busy: boolean; onAnswer: () => void; onAction: (action: Action) => void }) {
   return (
     <div className="btns">
       <button type="button" className="btn" disabled={busy} onClick={() => onAction("skip")}>Skip</button>
       <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Mark applied</button>
+      <TakeoverButton card={card} className="btn" />
       <button type="button" className="btn pri" disabled={busy} onClick={onAnswer}>Answer questions</button>
     </div>
   );
@@ -364,6 +366,7 @@ export default function Review() {
               <InviteActions card={c} onSkip={() => run(c.id, "skip")} onMark={() => run(c.id, "mark-applied")} />
             ) : seg === "needs_answer" ? (
               <NeedsAnswer
+                card={c}
                 busy={saveAnswers.isPending && saveAnswers.variables?.id === c.id}
                 onAnswer={() => setAnswerFor(c.id)}
                 onAction={(action) => run(c.id, action)}
