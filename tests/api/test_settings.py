@@ -8,8 +8,8 @@ def test_put_portal_settings_validates(owner_client):
     r = owner_client.put("/api/settings/portals/naukri", json={**PS_OK, "scan_min_minutes": 30, "scan_max_minutes": 20})
     assert r.status_code == 422 and "scan_min_minutes must be ≤ scan_max_minutes" in r.text
     assert owner_client.put("/api/settings/portals/workday", json=PS_OK).status_code == 200
-    assert owner_client.put("/api/settings/portals/linkedin", json=PS_OK).status_code == 404
-    assert owner_client.get("/api/settings/portals/linkedin").status_code == 404
+    assert owner_client.put("/api/settings/portals/linkedin", json=PS_OK).status_code == 200
+    assert owner_client.get("/api/settings/portals/careers").status_code == 404
 
 
 def test_put_portal_settings_rejects_bad_values(owner_client):
@@ -94,9 +94,9 @@ def test_resume_and_login_ok_kick_apply_queue(owner_client):
     owner_client.post("/api/pause")
     assert queue.kicks == []
     assert owner_client.post("/api/resume").status_code == 204
-    assert queue.kicks == ["naukri", "workday"]
+    assert queue.kicks == ["naukri", "workday", "linkedin"]  # (other sources have no apply queue)
     assert owner_client.post("/api/portals/naukri/login-ok").status_code == 204
-    assert queue.kicks == ["naukri", "workday", "naukri"]
+    assert queue.kicks == ["naukri", "workday", "linkedin", "naukri"]
 
 
 def test_settings_require_owner(client):
@@ -113,7 +113,7 @@ def test_resume_and_login_ok_clear_a_stopped_portal_and_kick(owner_client, sessi
         assert owner_client.post(path).status_code == 204
         session.refresh(st)
         assert st.health == "ok" and st.last_error == ""
-    assert queue.kicks == ["naukri", "workday", "naukri"]
+    assert queue.kicks == ["naukri", "workday", "linkedin", "naukri"]
 
 
 def test_resume_leaves_needs_login(owner_client, session):
@@ -123,3 +123,14 @@ def test_resume_leaves_needs_login(owner_client, session):
     owner_client.post("/api/resume")
     session.refresh(st)
     assert st.health == "needs_login"
+
+
+def test_linkedin_pacing_defaults_and_login_ok(owner_client, session):
+    got = owner_client.get("/api/settings/portals/linkedin").json()
+    assert (got["daily_apply_cap"], got["gap_min_seconds"], got["gap_max_seconds"]) == (10, 300, 900)
+    st = session.get(PortalState, "linkedin")
+    st.health, st.last_error = "needs_login", "x"
+    session.commit()
+    assert owner_client.post("/api/portals/linkedin/login-ok").status_code == 204
+    session.refresh(st)
+    assert st.health == "ok"

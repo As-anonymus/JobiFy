@@ -14,7 +14,9 @@ APPLICATION_STATUSES = (
     "matched", "needs_answer", "queued", "applying", "applied",
     "failed", "skipped", "interview", "rejected", "offer",
 )
-PORTALS = ("naukri", "workday")
+# Portals with PortalSettings (pacing). linkedin is also a discovery source (SOURCE_PORTALS), on its own
+# Apify schedule: its apply settings never move it onto the browser scan loop.
+PORTALS = ("naukri", "workday", "linkedin")
 # Apify-backed discovery sources: own PortalState only, no apply caps or pacing fields.
 SOURCE_PORTALS = ("linkedin", "careers", "linkedin_posts")
 
@@ -275,13 +277,17 @@ def _legacy_section_aliases(session: Session) -> None:
             entry.aliases = [*(entry.aliases or []), alias]
 
 
+# LinkedIn applies slowly: an account restriction is the risk, so a low cap and long gaps.
+PORTAL_SETTINGS_SEED = {"linkedin": {"daily_apply_cap": 10, "gap_min_seconds": 300, "gap_max_seconds": 900}}
+
+
 def ensure_defaults(session: Session) -> None:
     for portal in PORTALS:
         if session.get(PortalSettings, portal) is None:
-            session.add(PortalSettings(portal=portal))
+            session.add(PortalSettings(portal=portal, **PORTAL_SETTINGS_SEED.get(portal, {})))
         if session.get(PortalState, portal) is None:
             session.add(PortalState(portal=portal))
-    for portal in SOURCE_PORTALS:
+    for portal in SOURCE_PORTALS:  # (linkedin is in both lists; the first loop already added its state)
         if session.get(PortalState, portal) is None:
             session.add(PortalState(portal=portal))
     if session.get(AppSettings, 1) is None:

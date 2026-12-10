@@ -1,6 +1,15 @@
 import { isSource } from "./format";
 import type { ApplicationCard } from "./types";
 
+const onLinkedIn = (url: string | null | undefined): boolean => {
+  try {
+    const host = new URL(url ?? "").hostname.toLowerCase();
+    return host === "linkedin.com" || host.endsWith(".linkedin.com");
+  } catch {
+    return false;
+  }
+};
+
 /** How a job is applied to: an invite answered off-app (form or mail), Workday (the app applies),
  * another company site (the owner applies there, then marks it), or here on the portal.
  * The backend enforces the same rules (`_block_invite` and the apply endpoint's company-site check). */
@@ -8,6 +17,8 @@ export type ApplyKind = "invite" | "workday" | "external" | "native";
 export function applyKind(c: ApplicationCard): ApplyKind {
   if (c.invite && c.invite.kind !== "direct") return "invite";
   if (c.job.external_kind === "workday") return "workday";
+  // A LinkedIn job still on linkedin.com is an Easy Apply candidate: the app applies there.
+  if (c.job.portal === "linkedin" && onLinkedIn(c.job.external_url)) return "native";
   if (c.job.external_kind) return "external";
   // An Apify source job always links elsewhere; one without a link is still never applied by the app.
   if (isSource(c.job.portal)) return "external";

@@ -81,6 +81,9 @@ class ApplyResult:
     used_entry_ids: tuple[int, ...] = ()
     # Page HTML on failed / needs_answer (scripts stripped, password values blanked): local debugging only.
     page_html: str | None = None
+    # A failed result that found the job has no Easy Apply: where its Apply button leads. The queue
+    # moves the job to that site (Workday: the Workday queue; anything else: a company-site job).
+    external_url: str | None = None
 
 
 class ApplyingAdapter(PortalAdapter, Protocol):
@@ -132,11 +135,20 @@ SOURCE_LABELS = {"linkedin": "LinkedIn", "careers": "Company careers", "linkedin
 APPLY_PORTALS = ("naukri", "workday")
 
 
+def is_linkedin_url(url: str | None) -> bool:
+    host = (urlparse(url or "").hostname or "").lower()
+    return host == "linkedin.com" or host.endswith(".linkedin.com")
+
+
 def can_queue(job: Job) -> bool:
-    """True when an apply adapter handles this job: a native Naukri job, a Workday job, or a job
-    handed off to Workday. A source job (LinkedIn, careers, post) with any other link never is."""
-    return apply_portal(job) in APPLY_PORTALS and (
-        job.portal in APPLY_PORTALS or job.external_kind == "workday")
+    """True when an apply adapter handles this job: a native Naukri job, a Workday job, a job
+    handed off to Workday, or a LinkedIn job on linkedin.com (an Easy Apply candidate). A source job
+    (LinkedIn, careers, post) with any other link never is."""
+    if job.external_kind == "workday":
+        return True
+    if job.portal == "linkedin":
+        return is_linkedin_url(job.external_url)
+    return job.portal in APPLY_PORTALS
 
 
 def portal_label(job: Job) -> str:

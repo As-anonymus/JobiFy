@@ -19,6 +19,20 @@ describe("Pacing", () => {
     expect(await screen.findByLabelText("Daily apply cap")).toHaveValue(25);
   });
 
+  test("pacing lists LinkedIn, loads its settings and hides the scan fields", async () => {
+    const calls = mockFetch({
+      ...base,
+      "/api/settings/portals/naukri": PS_DEFAULT,
+      "/api/settings/portals/linkedin": { ...PS_DEFAULT, portal: "linkedin", daily_apply_cap: 10, gap_min_seconds: 300, gap_max_seconds: 900 },
+    });
+    renderAt("/profile/pacing");
+    await userEvent.click(await screen.findByText("LinkedIn"));
+    await waitFor(() => expect(calls).toContainEqual(["GET", "/api/settings/portals/linkedin"]));
+    expect(await screen.findByLabelText("Daily apply cap")).toHaveValue(10);
+    expect(screen.getByLabelText("Gap between applications min (s)")).toHaveValue(300);
+    expect(screen.queryByLabelText("Scan every min (min)")).toBeNull();
+  });
+
   test("pacing shows server validation error", async () => {
     mockFetch({
       ...base,

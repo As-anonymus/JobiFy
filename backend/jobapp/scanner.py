@@ -107,7 +107,8 @@ async def run_scan(
         return {"seen": 0, "duplicate": 0, "filtered": 0, "new": 0}
     specs = [p.to_spec() for p in profiles]
     by_id = {p.id: p for p in profiles}
-    can_apply = supports_apply(adapter)
+    # LinkedIn jobs are applied by the apply queue's LinkedIn adapter (the scan adapter is the Apify source).
+    can_apply = supports_apply(adapter) or adapter.name == "linkedin"
 
     inline = getattr(adapter, "details_inline", False)
     budget_skip = None
@@ -365,7 +366,7 @@ class ScanScheduler:
                 finally:
                     self._scanning.discard(portal)
             if scanned and self._after_scan is not None:
-                if portal not in SOURCE_PORTALS:  # sources have no apply queue of their own
+                if portal not in SOURCE_PORTALS or portal == "linkedin":  # other sources have no apply queue
                     try:
                         self._after_scan(portal)
                     except Exception:

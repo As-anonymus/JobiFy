@@ -39,6 +39,12 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     # TLS at the system trust store (jobapp.tls), so the default context is the right one.
     apify_http = httpx.AsyncClient(verify=True)
     apify_client = ApifyClient(apify_http, lambda: get_secret("apify_token"))
+    # The apply queue's adapters. LinkedIn is also a discovery source (below, on the Apify schedule), so its
+    # apply adapter lives only here and never joins the browser scan loop.
+    apply_adapters = dict(adapters)
+    # TODO(Task 2): register the LinkedIn Easy Apply adapter here, e.g. a lazy import of
+    # jobapp.portals.linkedin.adapter. Until it exists a queued LinkedIn job simply waits: the queue
+    # skips a portal that has no apply adapter.
     sources = {s.name: s for s in (LinkedInJobsSource(apify_client, lambda: Session(engine)),
                                    CareersSource(apify_client, lambda: Session(engine)),
                                    LinkedInPostsSource(apify_client, lambda: Session(engine)))}
@@ -48,7 +54,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
         try:
             if settings.scheduler_enabled:
                 locks = PortalLocks()
-                app.state.apply_queue = ApplyQueue(lambda: Session(engine), adapters, locks, browser=browser,
+                app.state.apply_queue = ApplyQueue(lambda: Session(engine), apply_adapters, locks, browser=browser,
                                                    screenshots_dir=settings.data_dir / "screenshots")
                 app.state.scheduler = ScanScheduler(lambda: Session(engine), {**adapters, **sources}, browser=browser,
                                                     locks=locks, after_scan=app.state.apply_queue.kick)

@@ -29,7 +29,7 @@ def test_init_db_seeds_and_is_idempotent(engine):
     db.init_db(engine)
     db.init_db(engine)
     with Session(engine) as s:
-        assert s.query(PortalSettings).count() == 2
+        assert s.query(PortalSettings).count() == 3
         assert s.query(PortalState).count() == 5
         assert s.query(AppSettings).count() == 1
 
@@ -93,3 +93,14 @@ def test_application_job_unique(session, make_job):
     session.add(Application(job_id=job.id, score=2))
     with pytest.raises(sqlalchemy.exc.IntegrityError):
         session.flush()
+
+
+def test_linkedin_settings_seeded(session):
+    from jobapp.models import PortalSettings, PortalState, ensure_defaults
+
+    ensure_defaults(session)
+    ps = session.get(PortalSettings, "linkedin")
+    assert (ps.daily_apply_cap, ps.gap_min_seconds, ps.gap_max_seconds) == (10, 300, 900)
+    assert (ps.active_start, ps.active_end) == ("09:00", "21:00")
+    assert session.get(PortalState, "linkedin") is not None
+    assert session.get(PortalSettings, "naukri").daily_apply_cap == 25  # others keep their defaults

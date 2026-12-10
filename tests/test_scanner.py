@@ -1070,7 +1070,7 @@ async def test_source_scan_kicks_only_workday(engine, monkeypatch):
         await sched._run("linkedin")
     finally:
         sched.shutdown()
-    assert kicked == ["workday"]
+    assert kicked == ["linkedin", "workday"]  # linkedin: its scan can queue Easy Apply jobs
 
 
 async def test_scan_now_for_source_uses_naukri_hours(engine, monkeypatch):

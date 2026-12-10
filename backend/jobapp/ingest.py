@@ -274,6 +274,8 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
     # A Workday redirect queues for the Workday adapter (its own auto-apply decision); any other
     # external kind is Review.
     wanted = {None: auto_apply, "workday": handoff_auto_apply}.get(job.external_kind, False)
+    if p.portal == "linkedin" and job.external_kind == "other":
+        wanted = auto_apply  # can_queue then admits only a linkedin.com link (an Easy Apply candidate)
     # Form and mail invites need the owner (a form to fill, a mail to send): always Review.
     queued = wanted and can_queue(job) and detail.complete and (p.invite is None or p.invite.kind == "direct")
     if p.portal in ("naukri", *SOURCE_PORTALS) and job.external_kind == "workday":

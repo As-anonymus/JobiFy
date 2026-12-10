@@ -636,3 +636,76 @@ async def test_start_prunes_old_page_html(make_queue, tmp_path):
         assert not old.exists() and new.exists()
     finally:
         await q.stop()
+
+
+WD_URL = "https://acme.wd3.myworkdayjobs.com/en-US/Careers/job/Pune/DS_JR1"
+
+
+def _li_queue(session, tmp_path, linkedin, workday=None):
+    adapters = {"linkedin": linkedin, **({"workday": workday} if workday else {})}
+    q = ApplyQueue(lambda: Session(session.get_bind()), adapters, PortalLocks(), random.Random(1),
+                   screenshots_dir=tmp_path / "shots")
+    q.scheduled = []
+    q._schedule = lambda portal, run_at: q.scheduled.append((portal, run_at))
+    return q
+
+
+def _li_app(make_application, **kw):
+    app = make_application(status="queued", **kw)
+    app.job.portal = "linkedin"
+    app.job.external_kind = "other"
+    app.job.external_url = "https://www.linkedin.com/jobs/view/4000000003"
+    return app
+
+
+async def test_external_result_hands_workday_to_workday_queue(session, make_application, tmp_path, at):
+    app = _li_app(make_application)
+    session.commit()
+    li = FakeApplyAdapter([ApplyResult("failed", reason="Not Easy Apply", external_url=WD_URL)], name="linkedin")
+    q = _li_queue(session, tmp_path, li, FakeApplyAdapter(name="workday"))
+    await q._run("linkedin")
+    session.expire_all()
+    app = session.get(Application, app.id)
+    assert app.status == "queued" and app.job.external_kind == "workday" and app.job.external_url == WD_URL
+    assert app.last_error == ""
+    assert q.queued_count(session, "workday") == 1 and q.queued_count(session, "linkedin") == 0
+    assert any(p == "workday" for p, _ in q.scheduled)  # the Workday queue is kicked
+    assert session.get(PortalState, "linkedin").health == "ok"
+
+
+async def test_external_result_other_becomes_company_site(session, make_application, tmp_path, at):
+    app = _li_app(make_application)
+    session.commit()
+    url = "https://boards.greenhouse.io/globex/jobs/1234567"
+    li = FakeApplyAdapter([ApplyResult("failed", reason="Not Easy Apply", external_url=url)], name="linkedin")
+    q = _li_queue(session, tmp_path, li)
+    await q._run("linkedin")
+    session.expire_all()
+    app = session.get(Application, app.id)
+    assert app.status == "matched" and app.job.external_url == url and app.job.external_kind == "other"
+    assert app.last_error == "Not Easy Apply \u2014 apply on the company site"
+    assert q.queued_count(session, "linkedin") == 0
+
+
+async def test_linkedin_daily_cap_respected(session, make_application, tmp_path, at):
+    apps = [_li_app(make_application, score=90 - i) for i in range(12)]
+    session.commit()
+    li = FakeApplyAdapter(name="linkedin")
+    q = _li_queue(session, tmp_path, li)
+    for _ in range(12):
+        session.get(PortalState, "linkedin").next_apply_at = None
+        session.commit()
+        await q._run("linkedin")
+    assert len(li.applied) == 10
+    assert ApplyQueue.wait_reason(session, "linkedin") == apply_queue.CAP_REACHED
+    assert q.queued_count(session, "linkedin") == 2
+
+
+async def test_queued_linkedin_job_without_adapter_waits(session, make_application, make_queue):
+    app = _li_app(make_application)
+    session.commit()
+    q = make_queue()  # naukri only: no LinkedIn adapter yet
+    q.kick("linkedin")
+    await q._run("linkedin")
+    assert q.scheduled == [] and _status(session, app) == "queued"
+    assert _events(session, app.id, "failed") == []

@@ -42,7 +42,7 @@ def home(request: Request, session: Session = Depends(get_session)):
     registered = set(request.app.state.portals)
     scheduler, queue = request.app.state.scheduler, request.app.state.apply_queue
     portals = []
-    for name in (p for p in (*PORTALS, *SOURCE_PORTALS) if p in registered):
+    for name in (p for p in dict.fromkeys((*PORTALS, *SOURCE_PORTALS)) if p in registered):
         state = session.get(PortalState, name)
         cfg = session.get(PortalSettings, name)
         queued = ApplyQueue.queued_count(session, name)

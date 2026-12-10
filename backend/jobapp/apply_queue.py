@@ -18,7 +18,8 @@ from .locks import PortalLocks
 from .models import (AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
                      PortalState)
 from .pacing import is_active, seconds_until_active
-from .portals.base import ApplyResult, PortalAdapter, PortalNeedsLogin, routed_to, supports_apply
+from .portals.base import (ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
+                           supports_apply)
 from .scanner import DROP_TIMEOUT_SECONDS, NEEDS_LOGIN_MESSAGE, STOPPED_PREFIX
 from .timeutil import local_day_bounds, now_utc
 
@@ -36,6 +37,7 @@ BREAKER_LIMIT = 3
 PORTAL_FAILURE_PREFIXES = ("Unexpected error", "Unexpected apply response", "No apply response",
                            "Could not open the job page", "Apply took longer than")
 
+NOT_EASY_APPLY = "Not Easy Apply \u2014 apply on the company site"
 PAUSED = "Paused"
 OUTSIDE_HOURS = "Outside active hours"
 CAP_REACHED = "Daily cap reached"
@@ -220,8 +222,8 @@ class ApplyQueue:
     async def _run(self, portal: str) -> None:
         # `_running` drops a second run while one is in flight; the lock keeps the scanner
         # and the queue off the portal's browser at the same time.
-        if self._stopping or portal in self._running:
-            return
+        if self._stopping or portal in self._running or portal not in self._adapters:
+            return  # (a portal without an adapter, e.g. LinkedIn before its adapter exists, just waits)
         self._running.add(portal)
         task = asyncio.current_task()
         self._tasks.add(task)
@@ -280,6 +282,8 @@ class ApplyQueue:
             session.commit()
             # Only once committed: if the commit fails, _record_failure counts this job instead.
             self._failure_streak[portal] = streak
+            if result is not None and external_kind(result.external_url) == "workday":
+                self.kick("workday")  # a job handed off to Workday is waiting there
         except Exception as e:
             log.exception("recording the result for application %s failed", app_id)
             session.rollback()
@@ -370,12 +374,29 @@ class ApplyQueue:
                                      for q in result.questions]
             kind, detail = "needs_answer", result.questions[0].text if result.questions else ""
             self._save_html(app.id, result.page_html, now)
+        elif result.external_url:
+            kind, detail = self._hand_off(session, app, result.external_url)
         else:
             app.status, app.last_error = "failed", result.reason
             app.screenshot_path = self._save_screenshot(app.id, result.screenshot, now)
             self._save_html(app.id, result.page_html, now)
             kind, detail = "failed", result.reason
         session.add(ApplicationEvent(application_id=app.id, kind=kind, source=portal, detail=detail, at=now))
+
+    @staticmethod
+    def _hand_off(session: Session, app: Application, url: str) -> tuple[str, str]:
+        """The job has no Easy Apply: its Apply link is where it is applied. Workday goes to the Workday
+        queue; any other site becomes a company-site job for the owner. Never counted as applied."""
+        from .ingest import _upsert_workday_company
+
+        job = app.job
+        job.external_url, job.external_kind = url, external_kind(url)
+        if job.external_kind == "workday":
+            app.status, app.last_error = "queued", ""
+            _upsert_workday_company(session, url, job.company, job.portal)
+            return "queued", "handed off to Workday"
+        app.status, app.last_error = "matched", NOT_EASY_APPLY
+        return "failed", NOT_EASY_APPLY
 
     def _save_screenshot(self, app_id: int, png: bytes | None, now: datetime) -> str | None:
         if not png:

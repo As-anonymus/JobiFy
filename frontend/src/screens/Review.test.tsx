@@ -793,23 +793,24 @@ describe("Review state and refreshes", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Marked applied");
   });
 
-  test("a linkedin.com posting says Open on LinkedIn, another site says Company site", async () => {
+  test("a linkedin.com job gets Apply and Open on LinkedIn in the menu, another site says Company site", async () => {
     const li = { ...CARD_60, job: { ...CARD_60.job, portal: "linkedin", external_kind: "other", external_url: "https://www.linkedin.com/jobs/view/1" } };
     const gh = { ...CARD_92, job: { ...CARD_92.job, portal: "careers", external_kind: "other", external_url: "https://boards.greenhouse.io/x/1" } };
     mockFetch({ ...base, "/api/review": rv([li, gh]) });
     renderAt("/review");
-    expect(within(await card(li.job.title)).getByRole("link", { name: "Open on LinkedIn" })).toHaveAttribute("href", li.job.external_url);
+    expect(within(await card(li.job.title)).getByRole("button", { name: "Apply" })).toBeInTheDocument();
     expect(within(await card(gh.job.title)).getByRole("link", { name: "Company site" })).toHaveAttribute("href", gh.job.external_url);
     const menu = await openMenu(li.job.title);
     expect(within(menu).getByRole("link", { name: "Open on LinkedIn" })).toBeInTheDocument();
   });
 
-  test("a look-alike host is not LinkedIn, and a LinkedIn job is never offered Apply", async () => {
+  test("a look-alike host is not LinkedIn, and a LinkedIn job without a link is never offered Apply", async () => {
     const fake = { ...CARD_60, job: { ...CARD_60.job, portal: "linkedin", external_kind: "other", external_url: "https://notlinkedin.com/x" } };
     const nokind = { ...CARD_92, job: { ...CARD_92.job, portal: "linkedin", external_kind: null, external_url: null } };
     mockFetch({ ...base, "/api/review": rv([fake, nokind]) });
     renderAt("/review");
     expect(within(await card(fake.job.title)).getByRole("link", { name: "Company site" })).toBeInTheDocument();
+    expect(within(await card(fake.job.title)).queryByRole("button", { name: "Apply" })).toBeNull();
     expect(within(await card(nokind.job.title)).queryByRole("button", { name: "Apply" })).toBeNull();
   });
 

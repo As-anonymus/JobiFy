@@ -6,7 +6,7 @@ import type { AppSettings, PortalSettings } from "../api/types";
 import { useToast } from "../components/Toast";
 
 type Form = Omit<PortalSettings, "portal">;
-const PORTALS: [string, string][] = [["naukri", "Naukri"], ["workday", "Workday"]];
+const PORTALS: [string, string][] = [["naukri", "Naukri"], ["workday", "Workday"], ["linkedin", "LinkedIn"]];
 
 const NUM_FIELDS: [keyof Form, string][] = [
   ["scan_min_minutes", "Scan every min (min)"],
@@ -80,7 +80,7 @@ export default function Pacing() {
       {!ready && !loadError && <p className="muted">Loading…</p>}
       {ready && (
         <div className="card">
-          {NUM_FIELDS.map(([key, label]) => (
+          {NUM_FIELDS.filter(([key]) => portal !== "linkedin" || !key.startsWith("scan_")).map(([key, label]) => (
             <label className="field" key={key}>
               <span className="k">{label}</span>
               <input type="number" min={1} value={form[key]} onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) })} />

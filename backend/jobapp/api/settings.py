@@ -67,7 +67,7 @@ def resume(request: Request, session: Session = Depends(get_session)):
     queue = request.app.state.apply_queue
     if queue is not None:
         for portal in request.app.state.portals:
-            if portal not in SOURCE_PORTALS:  # sources have no apply queue
+            if portal not in SOURCE_PORTALS or portal == "linkedin":  # other sources have no apply queue
                 queue.kick(portal)
     return Response(status_code=204)
 

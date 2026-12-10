@@ -422,18 +422,18 @@ def src_store(session):
 
 def test_store_match_never_queues_source_job_without_workday(src_store):
     # auto_apply is True: even so, none of these may queue (no apply adapter for them)
-    assert src_store("linkedin", "L1", LI_URL).status == "matched"  # Easy Apply: kind "other"
-    assert src_store("linkedin", "L1b", LI_URL, handoff_auto_apply=True).status == "matched"
+    assert src_store("linkedin", "L1x", GH_URL).status == "matched"  # company site, not Easy Apply
     assert src_store("careers", "C1", GH_URL, handoff_auto_apply=True).status == "matched"
     assert src_store("linkedin", "L2", None).status == "matched"  # external_kind None, still no adapter
     assert src_store("careers", "C2", SRC_WD, handoff_auto_apply=True).status == "queued"
     assert src_store("careers", "C3", SRC_WD, handoff_auto_apply=False).status == "matched"
 
 
-def test_easy_apply_row_is_other_kind_and_never_queued(src_store):
-    app = src_store("linkedin", "EA", LI_URL, handoff_auto_apply=True)
-    assert app.job.external_kind == "other" and app.status == "matched"
-    assert [e.kind for e in app.events] == ["matched"]
+def test_store_match_queues_linkedin_easy_apply_candidate(src_store):
+    app = src_store("linkedin", "EA", LI_URL)
+    assert app.job.external_kind == "other" and app.status == "queued"
+    assert [e.kind for e in app.events] == ["matched", "queued"]
+    assert src_store("linkedin", "EA2", LI_URL, auto_apply=False).status == "matched"  # profile auto-apply off
 
 
 def test_source_workday_url_upserts_company(src_store, session):
