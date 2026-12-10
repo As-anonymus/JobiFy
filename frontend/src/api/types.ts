@@ -144,14 +144,41 @@ export interface PortalHealth {
   queued: number;
   queue_wait: string | null;
   last_new: number;
+  paused?: boolean; // this source alone is paused (the global pause is worker.paused)
 }
 
 export type PipelineStatus = "applied" | "interview" | "offer" | "rejected";
 
+export interface HomeMetrics {
+  total_applied: number | null;
+  matches_7d: number | null;
+  replies_7d: number | null;
+  interviews: number | null;
+  applied_7d: number | null;
+  interviews_7d: number | null;
+  prev: { matches_7d: number; replies_7d: number; applied_7d: number; interviews_7d: number };
+}
+
+export interface ActivityItem {
+  id: string;
+  at: string;
+  kind: string;
+  text: string;
+  app_id?: number | null;
+  portal?: string | null;
+}
+
 export interface Home {
   owner_name?: string;
   // new_matches, pipeline and replies_7d have server defaults; optional so an older backend still renders.
-  today: { applied: number; mails_sent: number; needs_review: number; replies: number; new_matches?: number };
+  today: {
+    applied: number; mails_sent: number; needs_review: number; replies: number; new_matches?: number;
+    // Counts from the scan log; null before the first scan was logged.
+    scanned?: number | null; matched?: number | null;
+  };
+  metrics?: HomeMetrics;
+  series?: Record<"applied" | "matches" | "replies" | "interviews", number[]>; // 14 daily counts, oldest first
+  last_synced_at?: string | null;
   worker: { paused: boolean; portals: PortalHealth[] };
   needs_you: ApplicationCard[];
   pipeline?: Record<PipelineStatus, number>;

@@ -17,7 +17,7 @@ test("TabBar renders exactly Home, Review, Tracker, Analytics, Profile", async (
   expect(links.map((a) => a.querySelector(".lbl")?.textContent)).toEqual(["Home", "Review", "Tracker", "Analytics", "Profile"]);
   expect(within(nav).queryByText("More")).toBeNull();
   expect(within(nav).queryByText("Profiles")).toBeNull();
-  await waitFor(() => expect(document.querySelector(".badge")).toHaveTextContent("3")); // review badge
+  await waitFor(() => expect(nav.querySelector(".badge")).toHaveTextContent("3")); // review badge
 });
 
 function Where() {

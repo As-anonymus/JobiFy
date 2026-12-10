@@ -1,12 +1,19 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { Bell, BriefcaseBusiness, CalendarCheck, MessageSquareReply, Sparkles } from "lucide-react";
 import { Skeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, isChallengeFailure } from "../api/apply";
-import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, isApplyPortal, isSource, lastScanLabel, nextScanLabel } from "../api/format";
+import { LINKEDIN_LOGIN_MESSAGE, isApplyPortal, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home as HomeData, PipelineStatus, PortalHealth } from "../api/types";
+import { ActivityFeed } from "../components/ActivityFeed";
+import { AutomationOverview, nextScanShort } from "../components/AutomationOverview";
+import { MetricCard, pctChange } from "../components/MetricCard";
+import { PipelineBar } from "../components/PipelineBar";
+import { RecommendedJobs } from "../components/RecommendedJobs";
+import { SourceCard, loginText, portalName, statusOf } from "../components/SourceCard";
 import { postingUrl } from "../components/JobCard";
 import { useToast } from "../components/ToastHost";
 
@@ -16,15 +23,6 @@ const greeting = () => {
 };
 
 
-const loginText = (portal: string) => (portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : `Log in to ${cap(portal)} on the Mac`);
-
-function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string } {
-  if (p.health === "needs_login") return { cls: "bad", text: loginText(p.portal) };
-  if (p.health === "error") return { cls: "bad", text: p.last_error || "Error" };
-  if (paused || p.health === "paused") return { cls: "warn", text: "Paused" };
-  return { cls: "ok", text: "Online" };
-}
-
 /** 3 s while a scan or apply is running (or watched); 15 s while jobs wait only for the gap between
  * applies; otherwise 60 s. */
 export function pollInterval(portals: PortalHealth[], watching: boolean): number {
@@ -32,8 +30,6 @@ export function pollInterval(portals: PortalHealth[], watching: boolean): number
   if (portals.some((p) => p.queued > 0 && !p.queue_wait)) return 15_000;
   return 60_000;
 }
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const SCAN_REASONS: Record<string, string> = {
   running: "Already scanning",
@@ -47,43 +43,11 @@ const WATCH_GIVE_UP_MS = 60_000;
 // A scan started from this phone: shown as Scanning… until the worker has been seen scanning and then idle.
 type Watch = { since: number; seen: boolean; lastScan: string | null };
 
-function PortalRow({ p, paused, onScan, scanning }: { p: PortalHealth; paused: boolean; onScan: () => void; scanning: boolean }) {
-  const st = statusOf(p, paused);
-  const pct = p.daily_apply_cap > 0 ? Math.min(100, Math.round((p.applied_today / p.daily_apply_cap) * 100)) : 0;
-  return (
-    <div className="portal">
-      <div className="mac">
-        <span className={`dot ${st.cls}`} aria-hidden="true" />
-        <div className="main">
-          <b>{st.text}</b> <span className="muted sm">· {nextScanLabel([p])}</span>
-        </div>
-        {!isSource(p.portal) && (
-          <button className="pill" type="button" onClick={onScan} disabled={scanning}>
-            {scanning ? "Scanning…" : "Scan now"}
-          </button>
-        )}
-      </div>
-      <div className="sm muted cap">
-        {SOURCE_LABELS[p.portal] ?? cap(p.portal)} daily cap · {p.applied_today} / {p.daily_apply_cap}
-      </div>
-      <div className="bar">
-        <i style={{ width: `${pct}%` }} />
-      </div>
-      {(p.queued > 0 || p.applying) && (
-        <div className="sm queue">
-          {p.applying ? "Applying now · " : ""}{p.queued} queued{p.queue_wait ? ` · ${p.queue_wait}` : ""}
-        </div>
-      )}
-      <div className="xs muted last">{lastScanLabel(p.last_scan_at)}</div>
-    </div>
-  );
-}
-
 /** A titled region of the dashboard; the heading names it for screen readers (and tests). */
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, className, ref, children }: { title: string; className?: string; ref?: Ref<HTMLElement>; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id}>
+    <section aria-labelledby={id} className={className} ref={ref}>
       <h3 id={id}>{title}</h3>
       {children}
     </section>
@@ -119,20 +83,13 @@ function NeedCard({ chip, title, sub, why, action }: { chip: string; title: stri
   );
 }
 
-const PIPELINE: { key: PipelineStatus; label: string }[] = [
-  { key: "applied", label: "Applied" },
-  { key: "interview", label: "Interviewing" },
-  { key: "offer", label: "Offer" },
-  { key: "rejected", label: "Rejected" },
-];
 const ZERO_PIPELINE: Record<PipelineStatus, number> = { applied: 0, interview: 0, offer: 0, rejected: 0 };
 
 export default function Home() {
   const qc = useQueryClient();
   const { show } = useToast();
   const toast = (text: string) => show({ text });
-  const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string; name: string }>("/api/me") });
-  const name = me.data?.name || null;
+  const needsRef = useRef<HTMLElement>(null);
   const [watch, setWatch] = useState<Record<string, Watch>>({});
   const { data, isError, error, dataUpdatedAt } = useQuery({
     queryKey: ["home"],
@@ -164,6 +121,21 @@ export default function Home() {
     mutationFn: (paused: boolean) => apiSend<void>("POST", paused ? "/api/resume" : "/api/pause"),
     onSettled: invalidate,
     onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+  });
+  const sourcePause = useMutation({
+    mutationFn: ({ portal, paused }: { portal: string; paused: boolean }) =>
+      apiSend<void>("POST", `/api/portals/${portal}/${paused ? "resume" : "pause"}`),
+    onMutate: async ({ portal, paused }) => {
+      await qc.cancelQueries({ queryKey: ["home"] });
+      const previous = qc.getQueryData<HomeData>(["home"]);
+      qc.setQueryData<HomeData>(["home"], (h) => h && { ...h, worker: { ...h.worker, portals: h.worker.portals.map((p) => (p.portal === portal ? { ...p, paused: !paused } : p)) } });
+      return { previous };
+    },
+    onError: (e, _v, ctx) => {
+      if (ctx?.previous) qc.setQueryData(["home"], ctx.previous);
+      toast(e instanceof Error ? e.message : "Request failed");
+    },
+    onSettled: invalidate,
   });
   const loginOk = useMutation({
     mutationFn: (portal: string) => apiSend<void>("POST", `/api/portals/${portal}/login-ok`),
@@ -203,24 +175,40 @@ export default function Home() {
   if (!data) return <div className="screen"><Skeleton block lines={4} /></div>;
   const { today, worker, needs_you } = data;
   const pipeline = { ...ZERO_PIPELINE, ...data.pipeline };
-  const pipelineTotal = PIPELINE.reduce((n, s) => n + pipeline[s.key], 0);
-  // The other Apify sources have no login, applies or daily cap: they show up here only when they need a token.
-  // LinkedIn is both: scanned by Apify, applied by Easy Apply in the app's own LinkedIn window.
+  // Every source gets a card. The cap counts the apply portals only; LinkedIn is both scanned by Apify and applied by Easy Apply.
   const applyPortals = worker.portals.filter((p) => isApplyPortal(p.portal));
   const appliedToday = applyPortals.reduce((n, p) => n + p.applied_today, 0);
   const dailyCap = applyPortals.reduce((n, p) => n + p.daily_apply_cap, 0);
   const loggedOut = worker.portals.filter((p) => p.health === "needs_login");
   const needsToken = worker.portals.filter((p) => p.health === "needs_token");
+  const needCount = needs_you.length + loggedOut.length + needsToken.length;
+  const name = data.owner_name?.trim() || "";
+  const status = worker.paused ? "Paused" : worker.portals.some((p) => p.scanning || p.portal in watch) ? "Scanning" : "Running";
+  const m = data.metrics;
+  const series = data.series;
   return (
     <div className="screen home">
       <header className="home-head">
         <div className="main">
           <h2 className="t-title">{greeting()}{name ? `, ${name}` : ""}</h2>
+          <p className="t-meta sub">Your next career opportunity is closer than you think.</p>
           <div className="t-meta conn">
-            <span className={`dot ${worker.paused ? "warn" : "ok"}`} aria-hidden="true" />
-            {worker.paused ? "Paused" : "Connected"}
+            <span className={`status-pill ${status.toLowerCase()}`}>
+              {status === "Scanning" ? <span className="spin-ring" aria-hidden="true" /> : <span className={`dot ${worker.paused ? "warn" : "ok pulse"}`} aria-hidden="true" />}
+              {status}
+            </span>
+            <span>{data.last_synced_at ? `Last synced ${relativeTime(data.last_synced_at)} ago` : "Not synced yet"}</span>
           </div>
         </div>
+        <button
+          type="button"
+          className="icon-btn bell"
+          aria-label={needCount > 0 ? `${needCount} need you` : "Nothing needs you"}
+          onClick={() => needsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
+        >
+          <Bell size={20} aria-hidden="true" />
+          {needCount > 0 && <span className="badge" aria-hidden="true">{needCount}</span>}
+        </button>
         <button
           className={`pill ${worker.paused ? "pri" : "acc"}`}
           type="button"
@@ -231,7 +219,7 @@ export default function Home() {
         </button>
       </header>
 
-      <Section title="Needs you">
+      <Section title="Needs you" className="span2" ref={needsRef}>
         {needs_you.length === 0 && loggedOut.length === 0 && needsToken.length === 0 ? (
           <div className="card empty">
             <span className="tick" aria-hidden="true">✓</span>
@@ -246,7 +234,7 @@ export default function Home() {
               <NeedCard
                 key={`login-${p.portal}`}
                 chip="Logged out"
-                title={SOURCE_LABELS[p.portal] ?? cap(p.portal)}
+                title={portalName(p.portal)}
                 sub={p.portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : "Log in on the Mac"}
                 why={p.portal === "linkedin" ? "Easy Apply waits until you do; job discovery keeps running." : "Scans and applies wait until you do."}
                 action={
@@ -260,7 +248,7 @@ export default function Home() {
               <NeedCard
                 key={`token-${p.portal}`}
                 chip="Apify token"
-                title={`${SOURCE_LABELS[p.portal] ?? cap(p.portal)} — ${p.last_error || "Apify token missing or invalid"}`}
+                title={`${portalName(p.portal)} — ${p.last_error || "Apify token missing or invalid"}`}
                 sub="Jobs from this source are paused"
                 why="Add or replace the token under Profile → Connections."
                 action={<Link className="btn sec" to="/profile">Add token</Link>}
@@ -291,47 +279,51 @@ export default function Home() {
         )}
       </Section>
 
-      <Section title="Today">
-        <div className="tiles">
-          <div className="card tile"><b>{appliedToday} / {dailyCap}</b><span>Applied today</span></div>
-          <div className="card tile"><b>{today.new_matches ?? 0}</b><span>New matches</span></div>
-          <div className="card tile"><b>{data.replies_7d ?? 0}</b><span>Replies (7d)</span></div>
-          <div className="card tile"><b>{today.mails_sent}</b><span>Mails sent</span></div>
+      <Section title="Overview" className="span2">
+        <div className="metrics">
+          <MetricCard icon={BriefcaseBusiness} label="Total applications" value={m?.total_applied} changeText={m?.applied_7d != null ? `+${m.applied_7d} this week` : undefined} series={series?.applied} />
+          <MetricCard icon={Sparkles} label="New matches (7d)" value={m?.matches_7d} pct={pctChange(m?.matches_7d, m?.prev.matches_7d)} series={series?.matches} />
+          <MetricCard icon={MessageSquareReply} label="Recruiter replies (7d)" value={m?.replies_7d} pct={pctChange(m?.replies_7d, m?.prev.replies_7d)} series={series?.replies} />
+          <MetricCard icon={CalendarCheck} label="Interviews" value={m?.interviews} pct={pctChange(m?.interviews_7d, m?.prev.interviews_7d)} series={series?.interviews} />
         </div>
       </Section>
 
-      <Section title="Pipeline">
-        <div className="card pipe">
-          <div className="pipe-bar" aria-hidden="true">
-            {pipelineTotal > 0 &&
-              PIPELINE.filter((s) => pipeline[s.key] > 0).map((s) => (
-                <Link key={s.key} to={`/tracker?status=${s.key}`} tabIndex={-1} className={`bg-st-${s.key}`} style={{ flexGrow: pipeline[s.key] }} />
-              ))}
-          </div>
-          <div className="pipe-keys">
-            {PIPELINE.map((s) => (
-              <Link key={s.key} to={`/tracker?status=${s.key}`} className="pipe-key">
-                <b className={`st-${s.key}`}>{pipeline[s.key]}</b>
-                <span><i className={`bg-st-${s.key}`} aria-hidden="true" />{s.label}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
+      <Section title="Pipeline" className="span2">
+        <PipelineBar counts={pipeline} />
       </Section>
 
-      <Section title="Portals">
-        <div className="card worker">
-          {applyPortals.map((p) => (
-            <PortalRow
+      <Section title="Automation" className="span2">
+        <AutomationOverview
+          status={status}
+          scanned={today.scanned}
+          matched={today.matched}
+          applied={appliedToday}
+          cap={dailyCap}
+          nextScan={nextScanShort(worker.portals)}
+          lastSynced={data.last_synced_at}
+        />
+        <div className="sources">
+          {worker.portals.map((p) => (
+            <SourceCard
               key={p.portal}
               p={p}
-              paused={worker.paused}
+              globalPaused={worker.paused}
               scanning={p.scanning || p.portal in watch || (scan.isPending && scan.variables === p.portal)}
               onScan={() => scan.mutate(p.portal)}
+              onTogglePause={() => sourcePause.mutate({ portal: p.portal, paused: !!p.paused })}
+              toggling={sourcePause.isPending && sourcePause.variables?.portal === p.portal}
             />
           ))}
-          {applyPortals.length === 0 && <div className="muted sm">No portals yet</div>}
+          {worker.portals.length === 0 && <div className="muted sm">No portals yet</div>}
         </div>
+      </Section>
+
+      <Section title="Live activity">
+        <ActivityFeed />
+      </Section>
+
+      <Section title="Recommended jobs">
+        <RecommendedJobs />
       </Section>
     </div>
   );
