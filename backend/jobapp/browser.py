@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from playwright.async_api import BrowserContext, Playwright, async_playwright
+from playwright.async_api import Browser, BrowserContext, Playwright, async_playwright
 
 CLOSE_TIMEOUT_SECONDS = 10
 
@@ -18,6 +18,7 @@ class BrowserManager:
         self._pw: Playwright | None = None
         self._contexts: dict[str, BrowserContext] = {}
         self._lock = asyncio.Lock()
+        self._render: Browser | None = None
 
     async def context(self, portal: str) -> BrowserContext:
         async with self._lock:
@@ -54,6 +55,16 @@ class BrowserManager:
             self._contexts[portal] = ctx
             return ctx
 
+    async def render_browser(self) -> Browser:
+        """A headless Chrome with no profile, for rendering resume PDFs (separate from every portal context)."""
+        async with self._lock:
+            if self._render is not None and self._render.is_connected():
+                return self._render
+            if self._pw is None:
+                self._pw = await async_playwright().start()
+            self._render = await self._pw.chromium.launch(channel="chrome", headless=True)
+            return self._render
+
     def _forget(self, portal: str, ctx: BrowserContext) -> None:
         if self._contexts.get(portal) is ctx:
             del self._contexts[portal]
@@ -71,10 +82,16 @@ class BrowserManager:
 
     async def close(self) -> None:
         async with self._lock:
-            contexts, pw = list(self._contexts.values()), self._pw
+            contexts, pw, render = list(self._contexts.values()), self._pw, self._render
+            self._render = None
             self._contexts.clear()
             self._pw = None
             try:
+                if render is not None:
+                    try:
+                        await render.close()
+                    except Exception:
+                        pass
                 for ctx in contexts:
                     try:
                         await ctx.close()

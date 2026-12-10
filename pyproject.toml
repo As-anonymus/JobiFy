@@ -15,6 +15,7 @@ dependencies = [
     "keyring",
     "truststore>=0.10.5",
     "rapidfuzz>=3.14.7",
+    "pypdf",
 ]
 
 [build-system]

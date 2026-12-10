@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
 from jobapp.takeover import TakeoverRegistry
-from jobapp.api import activity as activity_api, analytics as analytics_api, answers as answers_api, applications, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, workday as workday_api
+from jobapp.api import activity as activity_api, analytics as analytics_api, answers as answers_api, applications, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
@@ -92,6 +92,8 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.apply_queue = None
     app.state.takeovers = TakeoverRegistry()
     app.state.link_checker = None
+    app.state.browser = browser
+    app.state.tailor_drafts = {}
     app.state.ai_http = None  # tests inject an httpx client with a mock transport
 
     auth.configure_oauth(settings)
@@ -112,6 +114,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(analytics_api.router)
     app.include_router(resume_api.router)
     app.include_router(resume_versions_api.router)
+    app.include_router(tailor_api.router)
     app.include_router(answers_api.router)
     app.include_router(workday_api.router)
     app.include_router(connections_api.router)
