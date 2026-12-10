@@ -138,10 +138,15 @@ export interface PortalHealth {
   last_new: number;
 }
 
+export type PipelineStatus = "applied" | "interview" | "offer" | "rejected";
+
 export interface Home {
-  today: { applied: number; mails_sent: number; needs_review: number; replies: number };
+  // new_matches, pipeline and replies_7d have server defaults; optional so an older backend still renders.
+  today: { applied: number; mails_sent: number; needs_review: number; replies: number; new_matches?: number };
   worker: { paused: boolean; portals: PortalHealth[] };
   needs_you: ApplicationCard[];
+  pipeline?: Record<PipelineStatus, number>;
+  replies_7d?: number;
 }
 
 export type AnswerKind = "text" | "number" | "yes_no" | "choice" | "date" | "month" | "year";

@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { lastScanLabel, nextScanLabel } from "../api/format";
-import type { Home as HomeData, PortalHealth } from "../api/types";
-import { useToast } from "../components/Toast";
-import { logoColor } from "../components/JobCard";
+import { freshHome, queuedMessage } from "../api/queued";
+import type { ApplicationCard, Home as HomeData, PipelineStatus, PortalHealth } from "../api/types";
+import { useToast } from "../components/ToastHost";
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -42,17 +42,19 @@ const WATCH_GIVE_UP_MS = 60_000;
 // A scan started from this phone: shown as Scanning… until the worker has been seen scanning and then idle.
 type Watch = { since: number; seen: boolean; lastScan: string | null };
 
-function PortalSection({ p, paused, onScan, scanning, pill }: { p: PortalHealth; paused: boolean; onScan: () => void; scanning: boolean; pill?: ReactNode }) {
+function PortalRow({ p, paused, onScan, scanning }: { p: PortalHealth; paused: boolean; onScan: () => void; scanning: boolean }) {
   const st = statusOf(p, paused);
   const pct = p.daily_apply_cap > 0 ? Math.min(100, Math.round((p.applied_today / p.daily_apply_cap) * 100)) : 0;
   return (
     <div className="portal">
       <div className="mac">
-        <span className={`dot ${st.cls}`} />
+        <span className={`dot ${st.cls}`} aria-hidden="true" />
         <div className="main">
           <b>{st.text}</b> <span className="muted sm">· {nextScanLabel([p])}</span>
         </div>
-        {pill}
+        <button className="pill" type="button" onClick={onScan} disabled={scanning}>
+          {scanning ? "Scanning…" : "Scan now"}
+        </button>
       </div>
       <div className="sm muted cap">
         {cap(p.portal)} daily cap · {p.applied_today} / {p.daily_apply_cap}
@@ -65,19 +67,52 @@ function PortalSection({ p, paused, onScan, scanning, pill }: { p: PortalHealth;
           {p.applying ? "Applying now · " : ""}{p.queued} queued{p.queue_wait ? ` · ${p.queue_wait}` : ""}
         </div>
       )}
-      <div className="foot">
-        <span className="xs muted">{lastScanLabel(p.last_scan_at)}</span>
-        <button className="pill" type="button" onClick={onScan} disabled={scanning}>
-          {scanning ? "Scanning…" : "Scan now"}
-        </button>
-      </div>
+      <div className="xs muted last">{lastScanLabel(p.last_scan_at)}</div>
     </div>
   );
 }
 
+/** A titled region of the dashboard; the heading names it for screen readers (and tests). */
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id}>
+      <h3 id={id}>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** The apply endpoint refuses recruiter form/mail invites and company-site jobs: those open the job instead. */
+const canRetry = (c: ApplicationCard) =>
+  (!c.invite || c.invite.kind === "direct") && (c.job.external_kind == null || c.job.external_kind === "workday");
+
+const questionsText = (n: number) => (n === 0 ? "Questions to answer" : n === 1 ? "1 question" : `${n} questions`);
+
+function NeedCard({ chip, title, sub, why, action }: { chip: string; title: string; sub: string; why: string; action: ReactNode }) {
+  return (
+    <div className="card need">
+      <span className="chip st st-needs"><span aria-hidden="true">!</span>{chip}</span>
+      <div className="t">{title}</div>
+      <div className="t-meta">{sub}</div>
+      <div className="t-meta why">{why}</div>
+      {action}
+    </div>
+  );
+}
+
+const PIPELINE: { key: PipelineStatus; label: string }[] = [
+  { key: "applied", label: "Applied" },
+  { key: "interview", label: "Interviewing" },
+  { key: "offer", label: "Offer" },
+  { key: "rejected", label: "Rejected" },
+];
+const ZERO_PIPELINE: Record<PipelineStatus, number> = { applied: 0, interview: 0, offer: 0, rejected: 0 };
+
 export default function Home() {
   const qc = useQueryClient();
-  const toast = useToast();
+  const { show } = useToast();
+  const toast = (text: string) => show({ text });
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string; name: string }>("/api/me") });
   const name = me.data?.name || null;
   const [watch, setWatch] = useState<Record<string, Watch>>({});
@@ -112,6 +147,22 @@ export default function Home() {
     onSettled: invalidate,
     onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
   });
+  const loginOk = useMutation({
+    mutationFn: (portal: string) => apiSend<void>("POST", `/api/portals/${portal}/login-ok`),
+    onSettled: invalidate,
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+  });
+  const retry = useMutation({
+    mutationFn: (id: number) => apiSend<ApplicationCard>("POST", `/api/applications/${id}/apply`),
+    onSuccess: async (body) => {
+      qc.invalidateQueries({ queryKey: ["applications"] });
+      toast(queuedMessage(await freshHome(qc), body.job.portal));
+    },
+    onError: (e) => {
+      invalidate();
+      toast(e instanceof Error ? e.message : "Request failed");
+    },
+  });
   const scan = useMutation({
     mutationFn: (portal: string) =>
       apiSend<{ started: boolean; reason: string }>("POST", `/api/portals/${portal}/scan`),
@@ -131,70 +182,130 @@ export default function Home() {
   if (isError) return <div className="screen"><p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p></div>;
   if (!data) return <div className="screen"><p className="muted">Loading…</p></div>;
   const { today, worker, needs_you } = data;
-  const pausePill = (
-    <button
-      className={`pill ${worker.paused ? "pri" : "acc"}`}
-      type="button"
-      onClick={() => pauseToggle.mutate(worker.paused)}
-      disabled={pauseToggle.isPending}
-    >
-      {worker.paused ? "Resume" : "Pause"}
-    </button>
-  );
+  const pipeline = { ...ZERO_PIPELINE, ...data.pipeline };
+  const pipelineTotal = PIPELINE.reduce((n, s) => n + pipeline[s.key], 0);
+  const appliedToday = worker.portals.reduce((n, p) => n + p.applied_today, 0);
+  const dailyCap = worker.portals.reduce((n, p) => n + p.daily_apply_cap, 0);
+  const loggedOut = worker.portals.filter((p) => p.health === "needs_login");
   return (
-    <div className="screen">
-      <h2>{greeting()}{name ? `, ${name}` : ""}</h2>
-      <div className="hero">
-        <div className="sub">Today</div>
-        <div className="big">{today.applied} applied</div>
-        <div className="stats">
-          <div className="stat"><b>{today.mails_sent}</b><span>Mail sent</span></div>
-          <div className="stat"><b>{today.needs_review}</b><span>Need review</span></div>
-          <div className="stat"><b>{today.replies}</b><span>Replies</span></div>
+    <div className="screen home">
+      <header className="home-head">
+        <div className="main">
+          <h2 className="t-title">{greeting()}{name ? `, ${name}` : ""}</h2>
+          <div className="t-meta conn">
+            <span className={`dot ${worker.paused ? "warn" : "ok"}`} aria-hidden="true" />
+            {worker.paused ? "Paused" : "Connected"}
+          </div>
         </div>
-      </div>
-      <h3>Mac worker</h3>
-      <div className="card worker">
-        {worker.portals.map((p, i) => (
-          <PortalSection
-            key={p.portal}
-            p={p}
-            paused={worker.paused}
-            scanning={p.scanning || p.portal in watch || (scan.isPending && scan.variables === p.portal)}
-            onScan={() => scan.mutate(p.portal)}
-            pill={i === 0 ? pausePill : undefined}
-          />
-        ))}
-        {worker.portals.length === 0 && (
-          <div className="mac">
-            <div className="main muted sm">No portals yet</div>
-            {pausePill}
+        <button
+          className={`pill ${worker.paused ? "pri" : "acc"}`}
+          type="button"
+          onClick={() => pauseToggle.mutate(worker.paused)}
+          disabled={pauseToggle.isPending}
+        >
+          {worker.paused ? "Resume" : "Pause"}
+        </button>
+      </header>
+
+      <Section title="Needs you">
+        {needs_you.length === 0 && loggedOut.length === 0 ? (
+          <div className="card empty">
+            <span className="tick" aria-hidden="true">✓</span>
+            <div>
+              <div className="t">All caught up</div>
+              <div className="xs muted">Nothing needs you right now.</div>
+            </div>
+          </div>
+        ) : (
+          <div className="strip">
+            {loggedOut.map((p) => (
+              <NeedCard
+                key={`login-${p.portal}`}
+                chip="Logged out"
+                title={cap(p.portal)}
+                sub="Log in on the Mac"
+                why="Scans and applies wait until you do."
+                action={
+                  <button type="button" className="btn sec" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
+                    I've logged in again
+                  </button>
+                }
+              />
+            ))}
+            {needs_you.map((c) =>
+              c.status === "failed" ? (
+                <NeedCard
+                  key={c.id}
+                  chip="Failed"
+                  title={c.job.title}
+                  sub={c.job.company}
+                  why={c.last_error || "The apply did not finish"}
+                  action={
+                    canRetry(c) ? (
+                      <button type="button" className="btn sec" disabled={retry.isPending && retry.variables === c.id} onClick={() => retry.mutate(c.id)}>
+                        Retry
+                      </button>
+                    ) : (
+                      <Link className="btn sec" to={`/job/${c.id}`}>Open</Link>
+                    )
+                  }
+                />
+              ) : (
+                <NeedCard
+                  key={c.id}
+                  chip="Needs answer"
+                  title={c.job.title}
+                  sub={c.job.company}
+                  why={questionsText(c.pending_questions.length)}
+                  action={<Link className="btn sec" to={`/job/${c.id}`}>Answer</Link>}
+                />
+              ),
+            )}
           </div>
         )}
-      </div>
-      <h3>Needs you</h3>
-      {needs_you.length === 0 ? (
-        <div className="card empty">
-          <span className="tick" aria-hidden="true">✓</span>
-          <div>
-            <div className="t">All caught up</div>
-            <div className="xs muted">Nothing needs you right now.</div>
+      </Section>
+
+      <Section title="Today">
+        <div className="tiles">
+          <div className="card tile"><b>{appliedToday} / {dailyCap}</b><span>Applied today</span></div>
+          <div className="card tile"><b>{today.new_matches ?? 0}</b><span>New matches</span></div>
+          <div className="card tile"><b>{data.replies_7d ?? 0}</b><span>Replies (7d)</span></div>
+        </div>
+      </Section>
+
+      <Section title="Pipeline">
+        <div className="card pipe">
+          <div className="pipe-bar" aria-hidden="true">
+            {pipelineTotal > 0 &&
+              PIPELINE.filter((s) => pipeline[s.key] > 0).map((s) => (
+                <Link key={s.key} to={`/tracker?status=${s.key}`} tabIndex={-1} className={`bg-st-${s.key}`} style={{ flexGrow: pipeline[s.key] }} />
+              ))}
+          </div>
+          <div className="pipe-keys">
+            {PIPELINE.map((s) => (
+              <Link key={s.key} to={`/tracker?status=${s.key}`} className="pipe-key">
+                <b className={`st-${s.key}`}>{pipeline[s.key]}</b>
+                <span><i className={`bg-st-${s.key}`} aria-hidden="true" />{s.label}</span>
+              </Link>
+            ))}
           </div>
         </div>
-      ) : (
-        <div className="card list">
-          {needs_you.map((c) => (
-            <Link className="li row" key={c.id} to={c.status === "failed" ? `/tracker/${c.id}` : "/review"}>
-              <div className="logo" style={{ background: logoColor(c.job.company) }}>{c.job.company.charAt(0).toUpperCase()}</div>
-              <div className="main">
-                <div className="t">{c.job.title} · {c.job.company}</div>
-                {c.status === "failed" ? <span className="chip c-bad">Failed</span> : <span className="chip c-warn">Needs review</span>}
-              </div>
-              <span className="chev" aria-hidden="true">›</span>
-            </Link>
+      </Section>
+
+      <Section title="Portals">
+        <div className="card worker">
+          {worker.portals.map((p) => (
+            <PortalRow
+              key={p.portal}
+              p={p}
+              paused={worker.paused}
+              scanning={p.scanning || p.portal in watch || (scan.isPending && scan.variables === p.portal)}
+              onScan={() => scan.mutate(p.portal)}
+            />
           ))}
+          {worker.portals.length === 0 && <div className="muted sm">No portals yet</div>}
         </div>
-      )}
+      </Section>
     </div>
   );
 }

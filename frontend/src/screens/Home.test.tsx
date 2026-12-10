@@ -1,9 +1,12 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, test } from "vitest";
-import { HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
+import type { ApplicationCard } from "../api/types";
+import { ToastHost } from "../components/ToastHost";
+import { CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
-import { pollInterval } from "./Home";
+import Home, { pollInterval } from "./Home";
 
 const home = (over: object = {}, paused = false) => ({
   ...HOME_FIXTURE,
@@ -35,10 +38,10 @@ describe("Home", () => {
     expect(await screen.findByText("Log in to Naukri on the Mac")).toBeInTheDocument();
   });
 
-  test("shows hero, cap and pending scan", async () => {
+  test("shows applied/cap, cap and pending scan", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ next_scan_at: null }) });
     renderAt("/");
-    expect(await screen.findByText("12 applied")).toBeInTheDocument();
+    expect(await screen.findByText("12 / 25")).toBeInTheDocument();
     expect(screen.getByText(/next scan pending/)).toBeInTheDocument();
     expect(screen.getByText("Naukri daily cap · 12 / 25")).toBeInTheDocument();
     expect(screen.getByText("Online")).toBeInTheDocument();
@@ -162,5 +165,177 @@ describe("Home stopped portal and polling", () => {
     expect(pollInterval([{ ...p, queued: 2 }], false)).toBe(15_000);
     expect(pollInterval([{ ...p, queued: 2, queue_wait: "Outside active hours" }], false)).toBe(60_000);
     expect(pollInterval([p], false)).toBe(60_000);
+  });
+});
+
+const FAILED: ApplicationCard = {
+  ...CARD_92,
+  id: 9,
+  status: "failed",
+  last_error: "CAPTCHA on the apply page",
+  job: { ...CARD_92.job, title: "Platform Engineer", company: "Orbit" },
+};
+const FAILED_EXTERNAL: ApplicationCard = {
+  ...FAILED,
+  id: 10,
+  job: { ...FAILED.job, title: "SRE", company: "Kite Labs", external_kind: "other", external_url: "https://kite.example/sre" },
+};
+const LINKEDIN = { ...NAUKRI_PORTAL, portal: "linkedin", applied_today: 3, daily_apply_cap: 10 };
+
+/** Shows where a tap went, so navigation from Home can be checked. */
+function Where() {
+  const loc = useLocation();
+  return <p>at {loc.pathname}{loc.search}</p>;
+}
+const renderHome = () =>
+  renderAt(
+    "/",
+    <ToastHost>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="*" element={<Where />} />
+      </Routes>
+    </ToastHost>,
+  );
+
+describe("Home header", () => {
+  test("says Connected with a Pause toggle while running", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home() });
+    renderAt("/");
+    const head = await screen.findByRole("banner");
+    expect(within(head).getByText("Connected")).toBeInTheDocument();
+    expect(within(head).getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
+
+  test("says Paused, and Resume posts to resume", async () => {
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({}, true), "POST /api/resume": 204 });
+    renderAt("/");
+    const head = await screen.findByRole("banner");
+    expect(within(head).getByText("Paused")).toBeInTheDocument();
+    expect(within(head).queryByText("Connected")).toBeNull();
+    await userEvent.click(within(head).getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/resume"]));
+  });
+});
+
+describe("Home Needs you", () => {
+  test("a needs-answer card links to the job's details to answer", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [CARD_NEEDS_ANSWER] } });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(strip).getByText("Senior Python Engineer")).toBeInTheDocument();
+    expect(within(strip).getByText("Zeta")).toBeInTheDocument();
+    expect(within(strip).getByText("2 questions")).toBeInTheDocument();
+    await userEvent.click(within(strip).getByRole("link", { name: "Answer" }));
+    expect(await screen.findByText("at /job/3")).toBeInTheDocument();
+  });
+
+  test("a failed card retries the apply and says it is queued", async () => {
+    const calls = mockFetch({
+      "/api/me": { email: "a@b.c" },
+      "/api/home": { ...home(), needs_you: [FAILED] },
+      "POST /api/applications/9/apply": { ...FAILED, status: "queued" },
+    });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(strip).getByText("CAPTCHA on the apply page")).toBeInTheDocument();
+    await userEvent.click(within(strip).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/apply"]));
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+  });
+
+  test("a failed card that cannot be retried here opens the job instead", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [FAILED_EXTERNAL] } });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(strip).queryByRole("button", { name: "Retry" })).toBeNull();
+    await userEvent.click(within(strip).getByRole("link", { name: "Open" }));
+    expect(await screen.findByText("at /job/10")).toBeInTheDocument();
+  });
+
+  test("a portal that needs a login gets a card whose action tells the worker it is back", async () => {
+    const calls = mockFetch({
+      "/api/me": { email: "a@b.c" },
+      "/api/home": { ...home({ health: "needs_login" }), needs_you: [] },
+      "POST /api/portals/naukri/login-ok": 204,
+    });
+    renderAt("/");
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(strip).getByText("Log in on the Mac")).toBeInTheDocument();
+    expect(within(strip).getByText("Naukri")).toBeInTheDocument();
+    expect(screen.queryByText("All caught up")).toBeNull();
+    await userEvent.click(within(strip).getByRole("button", { name: "I've logged in again" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/login-ok"]));
+    await waitFor(() => expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(1));
+  });
+
+  test("healthy portals get no login card", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home() });
+    renderAt("/");
+    await screen.findByRole("region", { name: "Needs you" });
+    expect(screen.queryByText("Log in on the Mac")).toBeNull();
+    expect(screen.queryByRole("button", { name: "I've logged in again" })).toBeNull();
+  });
+});
+
+describe("Home today and pipeline", () => {
+  const full = {
+    ...HOME_FIXTURE,
+    today: { ...HOME_FIXTURE.today, new_matches: 7 },
+    worker: { paused: false, portals: [NAUKRI_PORTAL, LINKEDIN] },
+    pipeline: { applied: 5, interview: 2, offer: 1, rejected: 3 },
+    replies_7d: 4,
+  };
+
+  test("today tiles: applied/cap summed over portals, new matches, replies in 7 days", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": full });
+    renderAt("/");
+    const today = await screen.findByRole("region", { name: "Today" });
+    expect(within(today).getByText("Applied today").parentElement).toHaveTextContent("15 / 35");
+    expect(within(today).getByText("New matches").parentElement).toHaveTextContent("7");
+    expect(within(today).getByText("Replies (7d)").parentElement).toHaveTextContent("4");
+  });
+
+  test("pipeline shows four counts", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": full });
+    renderHome();
+    const pipe = await screen.findByRole("region", { name: "Pipeline" });
+    expect(within(pipe).getByRole("link", { name: /Applied/ })).toHaveTextContent("5");
+    expect(within(pipe).getByRole("link", { name: /Interviewing/ })).toHaveTextContent("2");
+    expect(within(pipe).getByRole("link", { name: /Offer/ })).toHaveTextContent("1");
+    expect(within(pipe).getByRole("link", { name: /Rejected/ })).toHaveTextContent("3");
+  });
+
+  test.each([
+    ["Applied", "applied"],
+    ["Interviewing", "interview"],
+    ["Offer", "offer"],
+    ["Rejected", "rejected"],
+  ])("tapping %s opens the Tracker filtered", async (label, status) => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": full });
+    renderHome();
+    const pipe = await screen.findByRole("region", { name: "Pipeline" });
+    await userEvent.click(within(pipe).getByRole("link", { name: new RegExp(label) }));
+    expect(await screen.findByText(`at /tracker?status=${status}`)).toBeInTheDocument();
+  });
+
+  test("a Home without the new fields shows zeros", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE });
+    renderAt("/");
+    const today = await screen.findByRole("region", { name: "Today" });
+    expect(within(today).getByText("New matches").parentElement).toHaveTextContent("0");
+    const pipe = screen.getByRole("region", { name: "Pipeline" });
+    expect(within(pipe).getByRole("link", { name: /Applied/ })).toHaveTextContent("0");
+  });
+});
+
+describe("Home portal rows", () => {
+  test("one status row per portal with its cap", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), worker: { paused: false, portals: [NAUKRI_PORTAL, LINKEDIN] } } });
+    renderAt("/");
+    const rows = await screen.findByRole("region", { name: "Portals" });
+    expect(within(rows).getByText("Naukri daily cap · 12 / 25")).toBeInTheDocument();
+    expect(within(rows).getByText("Linkedin daily cap · 3 / 10")).toBeInTheDocument();
+    expect(within(rows).getAllByRole("button", { name: "Scan now" })).toHaveLength(2);
   });
 });
