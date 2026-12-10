@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useLocation } from "react-router-dom";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { ApplicationCard } from "../api/types";
 import { ToastHost } from "../components/ToastHost";
 import { CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
@@ -244,6 +244,44 @@ describe("Home Needs you", () => {
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
   });
 
+  test("after Retry the home query is refetched and the card leaves Needs you", async () => {
+    let retried = false;
+    const calls = mockFetch({
+      "/api/me": { email: "a@b.c" },
+      get "/api/home"() { return { ...home(), needs_you: retried ? [] : [FAILED] }; },
+      get "POST /api/applications/9/apply"() { retried = true; return { ...FAILED, status: "queued" }; },
+    });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    const before = calls.filter((c) => c[1] === "/api/home").length;
+    await userEvent.click(within(strip).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByText("Platform Engineer")).toBeNull());
+    expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(before);
+    expect(screen.getByText("All caught up")).toBeInTheDocument();
+  });
+
+  test("Retry is disabled while its request is pending", async () => {
+    mockFetch({
+      "/api/me": { email: "a@b.c" },
+      "/api/home": { ...home(), needs_you: [FAILED] },
+      "POST /api/applications/9/apply": { ...FAILED, status: "queued" },
+    });
+    const inner = globalThis.fetch;
+    let release = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST") await gate;
+      return inner(input, init);
+    });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    const btn = within(strip).getByRole("button", { name: "Retry" });
+    await userEvent.click(btn);
+    await waitFor(() => expect(btn).toBeDisabled());
+    release();
+    expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
+  });
+
   test("a failed card that cannot be retried here opens the job instead", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [FAILED_EXTERNAL] } });
     renderHome();
@@ -294,6 +332,16 @@ describe("Home today and pipeline", () => {
     expect(within(today).getByText("Applied today").parentElement).toHaveTextContent("15 / 35");
     expect(within(today).getByText("New matches").parentElement).toHaveTextContent("7");
     expect(within(today).getByText("Replies (7d)").parentElement).toHaveTextContent("4");
+  });
+
+  test("a Mails sent tile shows today's mails, after Replies", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": full });
+    renderAt("/");
+    const today = await screen.findByRole("region", { name: "Today" });
+    expect(within(today).getByText("Mails sent").parentElement).toHaveTextContent("5");
+    const labels = Array.from(today.querySelectorAll(".tile span")).map((e) => e.textContent);
+    expect(labels).toEqual(["Applied today", "New matches", "Replies (7d)", "Mails sent"]);
+    expect(within(today).queryByText(/Need review/)).toBeNull();
   });
 
   test("pipeline shows four counts", async () => {

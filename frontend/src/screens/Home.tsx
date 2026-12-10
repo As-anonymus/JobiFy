@@ -155,6 +155,7 @@ export default function Home() {
   const retry = useMutation({
     mutationFn: (id: number) => apiSend<ApplicationCard>("POST", `/api/applications/${id}/apply`),
     onSuccess: async (body) => {
+      invalidate(); // the retried card leaves Needs you now, not at the next poll
       qc.invalidateQueries({ queryKey: ["applications"] });
       toast(queuedMessage(await freshHome(qc), body.job.portal));
     },
@@ -270,6 +271,7 @@ export default function Home() {
           <div className="card tile"><b>{appliedToday} / {dailyCap}</b><span>Applied today</span></div>
           <div className="card tile"><b>{today.new_matches ?? 0}</b><span>New matches</span></div>
           <div className="card tile"><b>{data.replies_7d ?? 0}</b><span>Replies (7d)</span></div>
+          <div className="card tile"><b>{today.mails_sent}</b><span>Mails sent</span></div>
         </div>
       </Section>
 
