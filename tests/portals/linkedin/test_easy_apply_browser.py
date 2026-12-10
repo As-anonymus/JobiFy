@@ -274,6 +274,15 @@ async def test_waits_for_the_apply_button_of_a_job_page_still_rendering(page, re
     assert result.outcome == "applied"
 
 
+async def test_easy_apply_click_before_the_page_is_wired_up_is_retried(page, resume, monkeypatch):
+    monkeypatch.setattr(easy_apply, "DIALOG_MS", 1_500)
+    await load(page, "job_easy_apply.html", "step_review.html")
+    await page.evaluate("""() => setTimeout(() => document.querySelector('button').addEventListener('click',
+      () => document.body.insertAdjacentHTML('beforeend', window.__steps[1])), 700)""")
+    result = await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
+    assert result.outcome == "applied"
+
+
 async def test_page_with_no_apply_button_at_all_gives_up_after_the_wait(page, resume, monkeypatch):
     monkeypatch.setattr(easy_apply, "PAGE_MS", 300)
     await page.set_content("<main><h1>Job</h1></main>")

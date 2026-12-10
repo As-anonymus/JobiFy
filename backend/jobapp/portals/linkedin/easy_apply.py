@@ -38,7 +38,8 @@ FOLLOW = re.compile(r"^follow\b", re.I)
 FILE_NAME = re.compile(r"\.(pdf|docx?)$", re.I)
 YES = {"yes", "y", "true", "ok", "agree", "i agree"}
 MAX_STEPS = 12
-DIALOG_MS = 10_000
+DIALOG_MS = 15_000
+OPEN_TRIES = 3
 ADVANCE_MS = 8_000
 LOAD_MS = 15_000
 PAGE_MS = 20_000  # the job page renders its Apply button after domcontentloaded
@@ -223,11 +224,17 @@ async def apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company
         if href:
             return ApplyResult("failed", reason="Not Easy Apply", external_url=unwrap_link(href))
         return ApplyResult("failed", reason="Apply button not found")
-    await button.click(timeout=CLICK_MS)
-    try:
-        await page.locator(DIALOG).first.wait_for(state="visible", timeout=DIALOG_MS)
-    except PlaywrightError:
-        await raise_if_challenge(page, check_text=True)
+    # The button is drawn before LinkedIn's scripts wire it up, so an early click can do nothing: retry.
+    for attempt in range(OPEN_TRIES):
+        if attempt and await page.locator(DIALOG).first.is_visible():
+            break  # the previous click opened it late
+        await button.click(timeout=CLICK_MS)
+        try:
+            await page.locator(DIALOG).first.wait_for(state="visible", timeout=DIALOG_MS // OPEN_TRIES)
+            break
+        except PlaywrightError:
+            await raise_if_challenge(page, check_text=True)
+    else:
         return ApplyResult("failed", reason="Easy Apply dialog did not open")
     return await run_dialog(page, bank, resume_path, company)
 
