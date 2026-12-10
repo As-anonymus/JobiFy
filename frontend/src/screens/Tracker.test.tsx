@@ -411,3 +411,70 @@ test("a drop on a column NEXT does not allow is refused and the card stays", asy
   expect(calls.filter(([m]) => m === "POST")).toHaveLength(0);
   expect(within(col("Applied")).getByText("Zeta")).toBeInTheDocument();
 });
+
+test("a board card has a status button that opens the same sheet, with Undo", async () => {
+  wide();
+  const calls = server();
+  renderAt("/tracker");
+  await screen.findByText("Zeta");
+  await userEvent.click(screen.getByRole("button", { name: "Change status: Zeta" }));
+  expect(sheetButtons()).toEqual(["Interview", "Rejected", "Offer"]);
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Offer" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/7/status", { status: "offer" }]));
+  expect(await within(col("Offer")).findByText("Zeta")).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/7/status", { status: "applied" }]));
+  expect(await within(col("Applied")).findByText("Zeta")).toBeInTheDocument();
+});
+
+test("a board card shows chips, the applied date and the last event like the list card", async () => {
+  wide();
+  mockFetch({ ...ME, [LIST]: TRACKER_LIST });
+  renderAt("/tracker");
+  const zeta = (await screen.findByText("Zeta")).closest(".kb-card") as HTMLElement;
+  expect(within(zeta).getByText("Mail sent")).toBeInTheDocument();
+  expect(within(zeta).getByText("Applied 4 Dec")).toBeInTheDocument();
+  expect(within(zeta).getByText(/^Mail sent · \d+[mhd]$/)).toBeInTheDocument();
+});
+
+test("an Offer card dropped on Interviewing or Rejected is refused with no request", async () => {
+  wide();
+  const offer = { ...item(7, "offer", "Zeta") };
+  const calls = mockFetch({ ...ME, [LIST]: list(offer) });
+  renderAt("/tracker");
+  const card = (await screen.findByText("Zeta")).closest(".kb-card") as HTMLElement;
+  fireEvent.dragStart(card, dt());
+  expect(col("Interviewing")).toHaveClass("dim");
+  expect(col("Applied")).not.toHaveClass("dim"); // Offer may go back to applied
+  for (const n of ["Interviewing", "Rejected"]) {
+    expect(fireEvent.dragOver(col(n), dt())).toBe(true); // not default-prevented
+    fireEvent.drop(col(n), dt());
+  }
+  expect(calls.filter(([m]) => m === "POST")).toHaveLength(0);
+  expect(within(col("Offer")).getByText("Zeta")).toBeInTheDocument();
+});
+
+test("a move the server refuses leaves the card put and shows the error", async () => {
+  wide();
+  mockFetch({ ...ME, [LIST]: list(item(7, "applied", "Zeta")), "POST /api/applications/7/status": [409, { detail: "Cannot change from applied" }] });
+  renderAt("/tracker");
+  const card = (await screen.findByText("Zeta")).closest(".kb-card") as HTMLElement;
+  fireEvent.dragStart(card, dt());
+  fireEvent.drop(col("Interviewing"), dt());
+  expect(await screen.findByText("Cannot change from applied")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  expect(within(col("Applied")).getByText("Zeta")).toBeInTheDocument();
+});
+
+test("the drop highlight clears when a drag is cancelled", async () => {
+  wide();
+  mockFetch({ ...ME, [LIST]: list(item(7, "applied", "Zeta")) });
+  renderAt("/tracker");
+  const card = (await screen.findByText("Zeta")).closest(".kb-card") as HTMLElement;
+  fireEvent.dragStart(card, dt());
+  fireEvent.dragOver(col("Interviewing"), dt());
+  expect(col("Interviewing")).toHaveClass("over");
+  fireEvent.dragEnd(card);
+  fireEvent.dragStart(card, dt());
+  expect(col("Interviewing")).not.toHaveClass("over");
+});

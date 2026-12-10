@@ -610,11 +610,12 @@ a.fr:hover { background: var(--surface2); }
 .kb-col { background: var(--fill); border-radius: var(--radius-card); padding: var(--space-2); min-height: 160px; transition: opacity var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
 .kb-col > h3 { display: flex; align-items: baseline; gap: var(--space-1); margin: 0 0 var(--space-2); font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
 .kb-col > h3 .n { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.kb-col.dim { opacity: .4; }
+.kb-col.dim { background: transparent; box-shadow: inset 0 0 0 1px var(--line); border-style: dashed; } /* text keeps full contrast */
+.kb-more { position: absolute; top: 4px; right: 4px; color: var(--muted); }
 .kb-col.ok { box-shadow: inset 0 0 0 1px var(--accent); }
 .kb-col.over { background: var(--accent-soft); }
 .kb-list { display: flex; flex-direction: column; gap: var(--space-1); }
-.kb-card { margin: 0; padding: var(--space-2); }
+.kb-card { position: relative; margin: 0; padding: var(--space-2); padding-right: 44px; }
 .kb-card[draggable="true"] { cursor: grab; }
 .kb-link { display: flex; align-items: flex-start; gap: var(--space-2); color: inherit; text-decoration: none; -webkit-user-drag: none; }
 .kb-link .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -636,6 +637,7 @@ a.fr:hover { background: var(--surface2); }
 
 /* Analytics: rate cards, hand-written SVG charts, per-source table */
 .rates { margin-bottom: var(--space-2); }
+.analytics.busy .rates, .analytics.busy .charts, .analytics.busy [aria-label="By source"] { opacity: .5; transition: opacity var(--dur) var(--ease); }
 .rates .big { font-size: 24px; line-height: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
 @media (min-width: 600px) { .rates { grid-template-columns: repeat(3, 1fr); } }
 .charts { display: grid; gap: var(--space-2); }
@@ -645,9 +647,10 @@ a.fr:hover { background: var(--surface2); }
 .chart svg { width: 100%; height: auto; display: block; }
 .chart .ax { font-size: 9px; fill: var(--muted); }
 .chart .bar { fill: var(--accent); cursor: pointer; transition: opacity var(--dur) var(--ease); }
-.chart .bar.on, .chart .bar:hover { opacity: .75; }
-.chart .dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; cursor: pointer; }
-.chart .bar:focus-visible, .chart .dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart .bar.on { opacity: .75; }
+.chart .dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
+.chart .hit { cursor: pointer; }
+.chart .hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chart-tip { position: absolute; top: 0; transform: translateX(-50%); padding: 4px 8px; border-radius: 8px; background: var(--surface); border: var(--card-border); box-shadow: var(--shadow-card); font-size: 12px; white-space: nowrap; pointer-events: none; }
 .tbl-wrap { overflow-x: auto; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }

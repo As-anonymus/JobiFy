@@ -12,6 +12,7 @@ export function LineChart({ points, label, unit }: { points: Point[]; label: str
   const pw = W - PAD.l - PAD.r;
   const ph = H - PAD.t - PAD.b;
   const xy = points.map((p, i) => [PAD.l + (points.length > 1 ? (i / (points.length - 1)) * pw : pw / 2), PAD.t + ph - (p.value / max) * ph] as const);
+  const slot = pw / Math.max(1, points.length - 1);
   const skip = Math.ceil(points.length / 6);
   return (
     <figure className="chart" aria-label={label}>
@@ -29,15 +30,26 @@ export function LineChart({ points, label, unit }: { points: Point[]; label: str
                 cx={x}
                 cy={y}
                 r={active === i ? 6 : 4}
-                tabIndex={0}
-                aria-label={`${points[i].label}: ${points[i].value} ${unit}`}
-                onMouseEnter={() => setActive(i)}
-                onMouseLeave={() => setActive(null)}
-                onFocus={() => setActive(i)}
-                onBlur={() => setActive(null)}
-                onClick={() => setActive(active === i ? null : i)}
+                pointerEvents="none"
               />
               {i % skip === 0 && <text x={x} y={H - 6} textAnchor="middle" className="ax">{points[i].label}</text>}
+            <rect
+              className="hit"
+              x={x - slot / 2}
+              y={PAD.t}
+              width={slot}
+              height={H - PAD.t - PAD.b}
+              fill="transparent"
+              role="button"
+              aria-pressed={active === i}
+              tabIndex={0}
+              aria-label={`${points[i].label}: ${points[i].value} ${unit}`}
+              onMouseEnter={() => setActive(i)}
+              onMouseLeave={() => setActive(null)}
+              onFocus={() => setActive(i)}
+              onBlur={() => setActive(null)}
+              onClick={() => setActive(active === i ? null : i)}
+            />
             </g>
           ))}
         </svg>

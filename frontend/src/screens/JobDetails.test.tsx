@@ -61,6 +61,14 @@ const tags = (label: string) =>
   within(screen.getByRole("list", { name: label })).getAllByRole("listitem").map((li) => li.textContent);
 
 describe("JobDetails", () => {
+  test("Why this matches sentence covers no keywords, no profile and many keywords", async () => {
+    await openDetails({ ...MATCHED, matched_keywords: [], profile_name: null });
+    expect(screen.getByText("Scores 92; no keywords matched directly.")).toBeInTheDocument();
+    expect(screen.getByText("No profile recorded")).toBeInTheDocument();
+    await openDetails({ ...MATCHED, matched_keywords: ["a", "b", "c", "d"], profile_name: "Backend" });
+    expect(screen.getByText("Scores 92 for your Backend profile because the posting asks for a, b and 2 more.")).toBeInTheDocument();
+  });
+
   test("details shows header, match, collapsible description", async () => {
     await openDetails(MATCHED);
     expect(screen.getByText("Z")).toBeInTheDocument(); // letter logo

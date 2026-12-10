@@ -3,16 +3,17 @@ import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
-import { chipLabel, relativeTime } from "../api/format";
+import { relativeTime } from "../api/format";
 import { MOVED, NEXT } from "../api/status";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
-import type { ApplicationCard, ApplicationEvent, ChipKind, Tracker as TrackerData } from "../api/types";
+import type { ApplicationCard, ChipKind, Tracker as TrackerData } from "../api/types";
 import { Chip } from "../components/Chip";
 import { KanbanBoard, type Column } from "../components/KanbanBoard";
 import { useMedia } from "../components/nav";
 import { Segmented } from "../components/Segmented";
 import { logoColor } from "../components/JobCard";
 import { Sheet } from "../components/Sheet";
+import { eventText, shortDate } from "../components/trackerText";
 import { useToast } from "../components/ToastHost";
 
 const FILTERS = [
@@ -49,35 +50,6 @@ const LONG_PRESS_MS = 500;
 const SLOP_PX = 10;
 /** How far a card follows the finger. */
 const MAX_DRAG_PX = 96;
-
-const EVENT_TEXT: Record<string, string> = {
-  applied: "Applied",
-  mail_sent: "Mail sent",
-  viewed: "Recruiter viewed",
-  replied: "Recruiter replied",
-  replied_probable: "Possible reply",
-  failed: "Apply failed",
-  queued: "Queued",
-  requeued: "Queued again",
-  answered: "Answers sent",
-  needs_answer: "Needs answers",
-  invited: "Recruiter invite",
-  unskipped: "Restored",
-};
-
-/** "Recruiter viewed", "Marked Interview": what the latest event says happened. */
-function eventText(e: ApplicationEvent): string {
-  if (e.kind === "status_set") return e.detail === "applied" ? "Moved back to Applied" : `Marked ${chipLabel(e.detail)}`;
-  return EVENT_TEXT[e.kind] ?? chipLabel(e.kind);
-}
-
-/** "4 Dec", or "4 Dec 2025" outside this year. */
-function shortDate(iso: string): string {
-  const d = new Date(iso);
-  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
-  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
-  return d.toLocaleDateString("en-GB", opts);
-}
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Request failed");
 
@@ -343,6 +315,7 @@ export default function Tracker() {
           columns={columns}
           cards={(k) => (k === "in_progress" ? inProgress : items.filter((c) => c.status === k))}
           onMove={change}
+          onStatus={setSheetFor}
         />
       )}
       {items.length > 0 && !board && (

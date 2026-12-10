@@ -44,7 +44,7 @@ const weekLabel = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateStrin
 /** ▲/▼ points against the previous period; nothing when either side has no data. */
 function Change({ now, prev }: { now: number | null; prev: number | null }) {
   if (now === null || prev === null) return <span className="t-meta">vs previous: —</span>;
-  const d = Math.round((now - prev) * 100);
+  const d = Math.round(now * 100) - Math.round(prev * 100); // from the displayed (rounded) rates
   if (d === 0) return <span className="t-meta">No change vs previous</span>;
   return <span className={`chg ${d > 0 ? "up" : "down"}`}>{d > 0 ? "▲" : "▼"} {Math.abs(d)} pts vs previous</span>;
 }
@@ -57,13 +57,15 @@ export default function Analytics() {
     placeholderData: (prev) => prev,
   });
   const d = q.data;
+  const busy = q.isPlaceholderData; // the other range is loading; its numbers are still on screen
   const weeks = (d?.per_week ?? []).map((w) => ({ label: weekLabel(w.week_start), ...w }));
   const none = !!d && d.per_week.every((w) => w.applied === 0 && w.replies === 0) && d.sources.length === 0;
   return (
-    <div className="screen analytics">
+    <div className={`screen analytics${busy ? " busy" : ""}`} aria-busy={busy}>
       <h2>Analytics</h2>
       <Segmented<Range> label="Range" value={range} onChange={setRange} options={[{ value: "4", label: "4 weeks" }, { value: "12", label: "12 weeks" }]} />
       {q.isError && !d && <ErrorState title="Couldn't load analytics" message={q.error instanceof Error ? q.error.message : undefined} onRetry={() => q.refetch()} />}
+      {busy && <p className="t-meta" role="status">Loading {range} weeks…</p>}
       {!d && !q.isError && <Skeleton block lines={4} />}
       {d && none && <EmptyState icon={ChartColumn} title="Nothing to chart yet" hint="Applications, replies and per-source results will show up here." />}
       {d && !none && (
@@ -77,10 +79,14 @@ export default function Analytics() {
               </div>
             ))}
           </div>
-          <div className="charts">
-            <div className="card"><BarChart label="Applications per week" unit="applications" points={weeks.map((w) => ({ label: w.label, value: w.applied }))} /></div>
-            <div className="card"><LineChart label="Recruiter replies per week" unit="replies" points={weeks.map((w) => ({ label: w.label, value: w.replies }))} /></div>
-          </div>
+          {weeks.length === 0 ? (
+            <EmptyState icon={ChartColumn} title="No weekly data" hint="Weekly charts appear once there is something to count." />
+          ) : (
+            <div className="charts">
+              <div className="card"><BarChart label="Applications per week" unit="applications" points={weeks.map((w) => ({ label: w.label, value: w.applied }))} /></div>
+              <div className="card"><LineChart label="Recruiter replies per week" unit="replies" points={weeks.map((w) => ({ label: w.label, value: w.replies }))} /></div>
+            </div>
+          )}
           <section className="card" aria-label="By source">
             <h3 className="t-section">By source</h3>
             <div className="tbl-wrap">

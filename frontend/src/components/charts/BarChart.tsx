@@ -37,15 +37,26 @@ export function BarChart({ points, label, unit }: { points: Point[]; label: stri
                   width={bw}
                   height={Math.max(h, 1)}
                   rx="4"
-                  tabIndex={0}
-                  aria-label={`${p.label}: ${p.value} ${unit}`}
-                  onMouseEnter={() => setActive(i)}
-                  onMouseLeave={() => setActive(null)}
-                  onFocus={() => setActive(i)}
-                  onBlur={() => setActive(null)}
-                  onClick={() => setActive(active === i ? null : i)}
+                pointerEvents="none"
                 />
                 {i % skip === 0 && <text x={x + bw / 2} y={H - 6} textAnchor="middle" className="ax">{p.label}</text>}
+              <rect
+                className="hit"
+                x={PAD.l + i * slot}
+                y={PAD.t}
+                width={slot}
+                height={H - PAD.t - PAD.b}
+                fill="transparent"
+                role="button"
+                aria-pressed={active === i}
+                tabIndex={0}
+                aria-label={`${p.label}: ${p.value} ${unit}`}
+                onMouseEnter={() => setActive(i)}
+                onMouseLeave={() => setActive(null)}
+                onFocus={() => setActive(i)}
+                onBlur={() => setActive(null)}
+                onClick={() => setActive(active === i ? null : i)}
+              />
               </g>
             );
           })}

@@ -1,9 +1,11 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { relativeTime } from "../api/format";
 import { NEXT } from "../api/status";
-import type { ApplicationCard } from "../api/types";
+import type { ApplicationCard, ChipKind } from "../api/types";
+import { Chip } from "./Chip";
 import { logoColor } from "./JobCard";
+import { eventText, shortDate } from "./trackerText";
 
 export interface Column {
   key: string;
@@ -15,16 +17,20 @@ export interface Column {
 /** Whether `card` may be dropped on the column `to`: only along the `NEXT` transitions. */
 export const canMove = (card: ApplicationCard, to: string) => (NEXT[card.status] ?? []).some((o) => o.status === to);
 
-function BoardColumn({ col, cards, dragging, onStart, onDragEnd, onMove }: {
+function BoardColumn({ col, cards, dragging, onStart, onDragEnd, onMove, onStatus }: {
   col: Column;
   cards: ApplicationCard[];
   dragging: ApplicationCard | null;
   onStart: (c: ApplicationCard) => void;
   onDragEnd: () => void;
   onMove: (card: ApplicationCard, to: string) => void;
+  onStatus: (card: ApplicationCard) => void;
 }) {
   const id = useId();
   const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!dragging) setOver(false); // a cancelled drag (Esc) fires no dragleave
+  }, [dragging]);
   const allowed = !!dragging && col.drop && canMove(dragging, col.key);
   const dim = !!dragging && !allowed;
   return (
@@ -36,7 +42,9 @@ function BoardColumn({ col, cards, dragging, onStart, onDragEnd, onMove }: {
         e.preventDefault(); // a drop is accepted here
         setOver(true);
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); // not a child crossing
+      }}
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
@@ -50,15 +58,23 @@ function BoardColumn({ col, cards, dragging, onStart, onDragEnd, onMove }: {
       </h3>
       <div className="kb-list">
         {cards.map((c) => (
-          <BoardCard key={c.id} card={c} onStart={onStart} onEnd={onDragEnd} />
+          <BoardCard key={c.id} card={c} group={col.key} onStart={onStart} onEnd={onDragEnd} onStatus={onStatus} />
         ))}
       </div>
     </section>
   );
 }
 
-function BoardCard({ card, onStart, onEnd }: { card: ApplicationCard; onStart: (c: ApplicationCard) => void; onEnd: () => void }) {
+function BoardCard({ card, group, onStart, onEnd, onStatus }: {
+  card: ApplicationCard;
+  group: string;
+  onStart: (c: ApplicationCard) => void;
+  onEnd: () => void;
+  onStatus: (c: ApplicationCard) => void;
+}) {
   const movable = !!NEXT[card.status];
+  const chips = card.chips.filter((k) => k !== group); // the column already says the status
+  const last = card.last_event;
   return (
     <article
       className="card kb-card"
@@ -78,24 +94,37 @@ function BoardCard({ card, onStart, onEnd }: { card: ApplicationCard; onStart: (
         <span className="main">
           <span className="tr-co">{card.job.company}</span>
           <span className="tr-title">{card.job.title}</span>
-          <span className="t-meta">Updated · {relativeTime(card.updated_at)}</span>
+          {chips.length > 0 && (
+            <span className="tr-chips">
+              {chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}
+            </span>
+          )}
+          {card.applied_at && <span className="t-meta">Applied {shortDate(card.applied_at)}</span>}
+          <span className="t-meta">{last ? `${eventText(last)} · ${relativeTime(last.at)}` : `Updated · ${relativeTime(card.updated_at)}`}</span>
         </span>
       </Link>
+      {movable && (
+        <button type="button" className="icon-btn kb-more" aria-label={`Change status: ${card.job.company}`} onClick={() => onStatus(card)}>
+          ⋯
+        </button>
+      )}
     </article>
   );
 }
 
 /** The Kanban board: one column per group; drag a card to a column the `NEXT` table allows. */
-export function KanbanBoard({ columns, cards, onMove }: {
+export function KanbanBoard({ columns, cards, onMove, onStatus }: {
   columns: Column[];
   cards: (key: string) => ApplicationCard[];
   onMove: (card: ApplicationCard, to: string) => void;
+  /** Opens the status sheet: the non-drag way to move a card. */
+  onStatus: (card: ApplicationCard) => void;
 }) {
   const [dragging, setDragging] = useState<ApplicationCard | null>(null);
   return (
     <div className="kb" aria-label="Board">
       {columns.map((col) => (
-        <BoardColumn key={col.key} col={col} cards={cards(col.key)} dragging={dragging} onStart={setDragging} onDragEnd={() => setDragging(null)} onMove={onMove} />
+        <BoardColumn key={col.key} col={col} cards={cards(col.key)} dragging={dragging} onStart={setDragging} onDragEnd={() => setDragging(null)} onMove={onMove} onStatus={onStatus} />
       ))}
     </div>
   );
