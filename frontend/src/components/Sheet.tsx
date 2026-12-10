@@ -1,18 +1,20 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 const FOCUSABLE =
   'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** An open sheet: its root under body, its nesting depth, and where focus goes when it closes. */
+/** An open sheet: its root under body, and where focus goes when it closes. */
 interface Entry {
   root: HTMLElement;
-  depth: number;
   before: HTMLElement | null;
 }
 
-/** Open sheets, bottom to top. A nested sheet sits above its parent whatever order their effects ran in. */
+/** Open sheets in the order they opened: the last one is on top. */
 const stack: Entry[] = [];
+
+/** Body children with this attribute (the toast host) stay live while a sheet is open. */
+export const MODAL_EXEMPT = "data-modal-exempt";
 
 type Attrs = { inert: boolean; aria: string | null };
 /** The modal lock, taken when the first sheet opens and given back when the last closes: body's overflow,
@@ -26,7 +28,8 @@ function restore(el: Element, orig: Attrs) {
   else el.setAttribute("aria-hidden", orig.aria);
 }
 
-/** Makes body match the stack: only the top sheet's root is live; with no sheets, all is as it was. */
+/** Makes body match the stack: sheet roots sit in stack order (so the top one paints last) and only the
+ * top sheet's root is live; with no sheets, all is as it was. */
 function applyLock() {
   if (!saved) return;
   if (stack.length === 0) {
@@ -35,8 +38,15 @@ function applyLock() {
     saved = null;
     return;
   }
+  let prev: Element | null = null;
+  for (const { root } of stack) {
+    // Move a root only when it is out of order: moving an element drops the focus inside it.
+    if (prev && !(prev.compareDocumentPosition(root) & Node.DOCUMENT_POSITION_FOLLOWING)) document.body.appendChild(root);
+    prev = root;
+  }
   const top = stack[stack.length - 1].root;
   for (const el of document.body.children) {
+    if (el.hasAttribute(MODAL_EXEMPT)) continue;
     if (!saved.attrs.has(el)) saved.attrs.set(el, { inert: el.hasAttribute("inert"), aria: el.getAttribute("aria-hidden") });
     if (el === top) restore(el, saved.attrs.get(el)!);
     else {
@@ -46,16 +56,13 @@ function applyLock() {
   }
 }
 
-function pushSheet(entry: Entry): number {
+function pushSheet(entry: Entry) {
   if (!saved) {
     saved = { overflow: document.body.style.overflow, attrs: new Map() };
     document.body.style.overflow = "hidden";
   }
-  let i = stack.length;
-  while (i > 0 && stack[i - 1].depth > entry.depth) i--;
-  stack.splice(i, 0, entry);
+  stack.push(entry);
   applyLock();
-  return i;
 }
 
 /** Takes `entry` out wherever it sits, so the order sheets are torn down in does not matter. */
@@ -63,8 +70,8 @@ function popSheet(entry: Entry) {
   const i = stack.indexOf(entry);
   if (i < 0) return;
   stack.splice(i, 1);
-  // The sheet above was opened from inside this one: its focus target is gone, so hand it this one's.
-  if (i < stack.length) stack[i].before = entry.before;
+  // If the sheet above was opened from inside this one, its focus target is going away: hand it this one's.
+  if (i < stack.length && stack[i].before && entry.root.contains(stack[i].before)) stack[i].before = entry.before;
   if (saved) {
     const orig = saved.attrs.get(entry.root);
     if (orig) restore(entry.root, orig);
@@ -74,17 +81,13 @@ function popSheet(entry: Entry) {
   applyLock();
 }
 
-/** How deep a sheet is nested in other sheets. */
-const Depth = createContext(0);
-
 /**
  * A modal bottom sheet (a centred dialog at 900px and wider), in its own root under body. While open:
  * Tab stays inside it, the page cannot scroll and is inert, and Escape or a tap on the backdrop closes it.
- * Stacked sheets close one at a time, top first; only the top one is live.
+ * Stacked sheets close one at a time, top first; only the top (most recently opened) one is live.
  */
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const titleId = useId();
-  const depth = useContext(Depth);
   const panel = useRef<HTMLDivElement>(null);
   const [root] = useState(() => document.createElement("div"));
   const close = useRef(onClose);
@@ -94,16 +97,10 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 
   useLayoutEffect(() => {
     if (!open) return;
-    const entry: Entry = { root, depth, before: document.activeElement as HTMLElement | null };
+    const entry: Entry = { root, before: document.activeElement as HTMLElement | null };
     document.body.appendChild(root);
-    const i = pushSheet(entry);
-    if (i === stack.length - 1) panel.current?.focus();
-    else {
-      // Opened in the same commit as a sheet nested in it, whose effect ran first: that one keeps focus
-      // and hands it back to this panel when it closes.
-      entry.before = stack[i + 1].before;
-      stack[i + 1].before = panel.current;
-    }
+    pushSheet(entry);
+    panel.current?.focus();
     // Fallback for when focus has left the panel (e.g. to body): only the top sheet acts.
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented && stack[stack.length - 1] === entry) close.current();
@@ -115,7 +112,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       popSheet(entry);
       if (wasTop) entry.before?.focus?.();
     };
-  }, [open, root, depth]);
+  }, [open, root]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
@@ -149,7 +146,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       <div ref={panel} className="bsheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
         <div className="grab" aria-hidden="true" />
         <h3 id={titleId} className="bsheet-title">{title}</h3>
-        <Depth.Provider value={depth + 1}>{children}</Depth.Provider>
+        {children}
       </div>
     </div>,
     root,

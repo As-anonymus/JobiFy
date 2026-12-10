@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { MODAL_EXEMPT } from "./Sheet";
 
 /** How long a toast stays: plain messages, and messages with Undo. */
 export const TOAST_MS = 4000;
@@ -16,8 +18,18 @@ type Current = ToastOptions & { id: number };
 
 const ToastContext = createContext<ToastApi | null>(null);
 
-/** The app's single toast host: one message at a time; a new one replaces the old. Mount once. */
+/** The app's single toast host: one message at a time; a new one replaces the old. Mount once. The toast
+ * renders in its own root under body, exempt from an open sheet's inert lock, so it stays seen and announced. */
 export function ToastHost({ children }: { children: ReactNode }) {
+  const [root] = useState(() => {
+    const el = document.createElement("div");
+    el.setAttribute(MODAL_EXEMPT, "");
+    return el;
+  });
+  useLayoutEffect(() => {
+    document.body.appendChild(root);
+    return () => root.remove();
+  }, [root]);
   const [current, setCurrent] = useState<Current | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const seq = useRef(0);
@@ -46,16 +58,18 @@ export function ToastHost({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      {current && (
-        <div className="toast" role="status" key={current.id}>
-          <span>{current.text}</span>
-          {current.undo && (
-            <button type="button" className="undo" onClick={undo}>
-              Undo
-            </button>
-          )}
-        </div>
-      )}
+      {current &&
+        createPortal(
+          <div className="toast" role="status" key={current.id}>
+            <span>{current.text}</span>
+            {current.undo && (
+              <button type="button" className="undo" onClick={undo}>
+                Undo
+              </button>
+            )}
+          </div>,
+          root,
+        )}
     </ToastContext.Provider>
   );
 }

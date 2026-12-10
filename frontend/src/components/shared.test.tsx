@@ -4,6 +4,7 @@ import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import { Segmented } from "./Segmented";
 import { Sheet } from "./Sheet";
+import { ToastHost, useToast } from "./ToastHost";
 import { StickyBar } from "./StickyBar";
 
 test("Sheet renders a titled dialog only when open and closes on Escape or the backdrop", async () => {
@@ -133,16 +134,59 @@ test("stacked sheets torn down outer-first give the page back its original state
   document.body.style.overflow = "";
 });
 
-test("sheets that open together put the nested one on top", () => {
-  const page = withPage({});
-  const { unmount, container } = render(<Nested />); // the inner sheet's effects run before the outer's
-  expect(rootOf("Inner")).not.toHaveAttribute("inert");
-  expect(rootOf("Outer")).toHaveAttribute("inert");
-  expect(page).toHaveAttribute("inert");
-  unmount();
-  expect(page).not.toHaveAttribute("inert");
-  expect(container).not.toHaveAttribute("inert");
-  page.remove();
+test("a later sibling sheet opened from a nested one is the top, live sheet", async () => {
+  // A and C are siblings on the page; B is nested in A; C is opened from a button inside B.
+  function Page() {
+    const [b, setB] = useState(false);
+    const [c, setC] = useState(false);
+    return (
+      <>
+        <Sheet open onClose={() => {}} title="A">
+          <button type="button" onClick={() => setB(true)}>Open B</button>
+          <Sheet open={b} onClose={() => setB(false)} title="B">
+            <button type="button" onClick={() => setC(true)}>Open C</button>
+          </Sheet>
+        </Sheet>
+        <Sheet open={c} onClose={() => setC(false)} title="C">
+          <button type="button">C action</button>
+        </Sheet>
+      </>
+    );
+  }
+  render(<Page />);
+  await userEvent.click(screen.getByRole("button", { name: "Open B" }));
+  await userEvent.click(screen.getByRole("button", { name: "Open C" }));
+  const roots = [rootOf("A"), rootOf("B"), rootOf("C")];
+  const sheetRoots = [...document.body.children].filter((el) => el.querySelector(".bsheet"));
+  expect(sheetRoots).toEqual(roots); // paint order matches open order; C is last
+  expect(roots[2]).not.toHaveAttribute("inert");
+  expect(roots[0]).toHaveAttribute("inert");
+  expect(roots[1]).toHaveAttribute("inert");
+  expect(screen.getByRole("dialog", { name: "C" })).toBeInTheDocument(); // reachable, not hidden
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "C", hidden: true })).toBeNull();
+  expect(rootOf("B")).not.toHaveAttribute("inert"); // the earlier sheet is live again
+  expect(rootOf("A")).toHaveAttribute("inert");
+  expect(screen.getByRole("button", { name: "Open C" })).toHaveFocus();
+});
+
+test("a toast shown while a sheet is open stays visible and announced", async () => {
+  function Toaster() {
+    const { show } = useToast();
+    return <button type="button" onClick={() => show({ text: "Saved" })}>Toast</button>;
+  }
+  render(
+    <ToastHost>
+      <Sheet open onClose={() => {}} title="Edit">
+        <Toaster />
+      </Sheet>
+    </ToastHost>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Toast" }));
+  const status = screen.getByRole("status"); // throws if the toast sits inside an aria-hidden subtree
+  expect(status).toHaveTextContent("Saved");
+  expect(status.closest("[inert]")).toBeNull();
+  expect(status.closest("[aria-hidden=true]")).toBeNull();
 });
 
 test("closing the top sheet makes the lower sheet live while the page stays inert", async () => {
