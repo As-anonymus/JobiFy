@@ -69,7 +69,7 @@ READ_JS = """
     }
     return '';
   };
-  const bare = t => t.replace(/[\s*]+/g, ' ').trim().toLowerCase();
+  const bare = t => t.replace(/[\\s*]+/g, ' ').trim().toLowerCase();
   const optionLabel = (e, group) => {
     const aria = clean(e.getAttribute('aria-label'));
     const ariaIsQuestion = aria && bare(group).startsWith(bare(aria));
@@ -372,69 +372,94 @@ async def _fill(page: Page, dlg, fields: list[dict], bank: AnswerBank, resume_pa
     """Fill what the bank can answer; queue each required unanswered field as a Question.
     Returns a failure reason, or None."""
     resumed = False
-    for f in fields:
-        label, star = _clean(f["label"])
-        required = f["required"] or star
-        if _is_resume_group(f):
-            reason = await _resume(page, dlg, f, resume_path)
-            resumed = True
-            if reason:
-                return reason
-            continue
-        if f["kind"] == "checkbox":
-            if FOLLOW.match(label):
-                continue  # the review page's "Follow <company>" box is handled on submit
-            q = Question(label, "choice", ("Yes", "No"))
-            hit = bank.resolve(q, exact_only=True)  # R17: consent-style boxes only from an exact answer
-            if hit is not None and str(hit.value).strip().lower() in YES:
-                plan.used.append(hit.entry_id)
-                if not f["checked"]:
-                    await _tick(dlg.locator(f'[data-ea="{f["idx"]}"]'))
-            elif required:  # a pre-ticked box is no answer either
-                plan.questions.append(q)
-            continue
-        if f["value"] and f["value"].strip():
-            continue  # keep what LinkedIn prefilled
-        if not required and not label:
-            continue
-        if f["kind"] in ("select", "radio"):
-            options = tuple(o["label"] for o in f["options"])
-            q = Question(label, "choice", options)
-        elif f["kind"] == "numeric" or (f["kind"] == "text" and re.match(r"how many|number of", label, re.I)):
-            q = Question(label, "number")
-        else:
-            q = Question(label, "text")
-        hit = bank.resolve(q)
-        if hit is None:
-            if required:
-                plan.questions.append(q)
-            continue
-        value = str(hit.value)
-        reason = await _apply_value(page, dlg, f, label, value)
-        if reason == NOT_AMONG_OPTIONS:  # the saved answer is not one of this question's options: ask the owner
-            plan.questions.append(q)
-        elif reason:
-            return reason
-        else:
-            plan.used.append(hit.entry_id)
+    done: set[tuple[str, str, int]] = set()
+    # LinkedIn re-renders a step after a selection, dropping our data-ea tags, so the step is re-read after
+    # every action and fields are tracked by (kind, label, n-th of that label), never by a stale tag.
+    while True:
+        f = _next_field(fields, done)
+        if f is None:
+            break
+        resumed = resumed or _is_resume_group(f)
+        acted = await _fill_one(page, dlg, f, bank, resume_path, plan)
+        if isinstance(acted, str):
+            return acted
+        if acted:
+            fields = await dlg.evaluate(READ_JS)
     if not resumed:
         return await _upload_if_offered(page, dlg, resume_path)
     return None
+
+
+def _key(fields: list[dict], i: int) -> tuple[str, str, int]:
+    f = fields[i]
+    nth = sum(1 for g in fields[:i] if g["kind"] == f["kind"] and g["label"] == f["label"])
+    return (f["kind"], f["label"], nth)
+
+
+def _next_field(fields: list[dict], done: set) -> dict | None:
+    for i in range(len(fields)):
+        k = _key(fields, i)
+        if k not in done:
+            done.add(k)
+            return fields[i]
+    return None
+
+
+async def _fill_one(page: Page, dlg, f: dict, bank: AnswerBank, resume_path: Path, plan: _Plan) -> bool | str:
+    """Handle one field. Returns a failure reason, True when the page was changed, False otherwise."""
+    label, star = _clean(f["label"])
+    required = f["required"] or star
+    if _is_resume_group(f):
+        reason = await _resume(page, dlg, f, resume_path)
+        return reason if reason else True
+    if f["kind"] == "checkbox":
+        if FOLLOW.match(label):
+            return False  # the review page's "Follow <company>" box is handled on submit
+        q = Question(label, "choice", ("Yes", "No"))
+        hit = bank.resolve(q, exact_only=True)  # R17: consent-style boxes only from an exact answer
+        if hit is not None and str(hit.value).strip().lower() in YES:
+            plan.used.append(hit.entry_id)
+            if not f["checked"]:
+                await _tick(dlg.locator(f'[data-ea="{f["idx"]}"]'))
+                return True
+        elif required:  # a pre-ticked box is no answer either
+            plan.questions.append(q)
+        return False
+    if f["value"] and f["value"].strip():
+        return False  # keep what LinkedIn prefilled
+    if not required and not label:
+        return False
+    if f["kind"] in ("select", "radio"):
+        options = tuple(o["label"] for o in f["options"])
+        q = Question(label, "choice", options)
+    elif f["kind"] == "numeric" or (f["kind"] == "text" and re.match(r"how many|number of", label, re.I)):
+        q = Question(label, "number")
+    else:
+        q = Question(label, "text")
+    hit = bank.resolve(q)
+    if hit is None:
+        if required:
+            plan.questions.append(q)
+        return False
+    value = str(hit.value)
+    reason = await _apply_value(page, dlg, f, label, value)
+    if reason == NOT_AMONG_OPTIONS:  # the saved answer is not one of this question's options: ask the owner
+        plan.questions.append(q)
+        return False
+    if reason:
+        return reason
+    plan.used.append(hit.entry_id)
+    return True
 
 
 NOT_AMONG_OPTIONS = "not among options"
 
 
 async def _tick(box) -> None:
-    """Check a radio/checkbox. LinkedIn hides the real input off-screen (Playwright: "outside of the viewport"),
-    so fall back to a DOM click, which fires the same change event, and verify it took."""
-    try:
-        await box.check(force=True, timeout=CLICK_MS)
-        return
-    except PlaywrightError:
-        pass
-    await box.evaluate("e => { if (!e.checked) e.click(); }")
-    if not await box.is_checked():
+    """Select a radio/checkbox. LinkedIn hides the real input off-screen (Playwright's check() refuses it) and
+    re-renders the step right after a change, so click the node itself and judge the result on that node."""
+    await box.scroll_into_view_if_needed(timeout=CLICK_MS)
+    if not await box.evaluate("e => { if (!e.checked) e.click(); return e.checked; }", timeout=CLICK_MS):
         raise PlaywrightError("Could not select the option")
 
 

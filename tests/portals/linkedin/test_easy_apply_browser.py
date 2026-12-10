@@ -306,6 +306,32 @@ async def test_offscreen_radio_is_still_selected(page, resume):
     assert await page.evaluate("document.getElementById('n1').checked") is True
 
 
+async def test_step_rerendered_after_each_selection_is_still_filled(page, resume):
+    """LinkedIn re-renders the step after a selection, which drops our data-ea tags (live: NielsenIQ)."""
+    two = YES_NO.replace("</fieldset></div>", """</fieldset></div><div><p>Are you legally authorized to work here?*</p>
+<fieldset role="radiogroup">
+ <div><div><input id="y2" aria-label="Are you legally authorized to work here?" type="radio" name="rg2">
+   <label for="y2"></label></div><div><p>Yes</p></div></div>
+ <div><div><input id="n2" aria-label="Are you legally authorized to work here?" type="radio" name="rg2">
+   <label for="n2"></label></div><div><p>No</p></div></div>
+</fieldset></div>""", 1)
+    await page.set_content(two)
+    # Every change re-creates the dialog's inputs (same ids and state, no data-ea).
+    await page.evaluate("""() => document.querySelector('dialog').addEventListener('change', () => {
+      for (const e of document.querySelectorAll('dialog input')) {
+        const n = e.cloneNode(true); n.removeAttribute('data-ea'); n.checked = e.checked; e.replaceWith(n);
+      }
+    })""")
+    b = bank(("Have you worked with Example Corp in the past ?", "No"),
+             ("Are you legally authorized to work here?", "Yes"), kind="choice")
+    plan = easy_apply._Plan(used=[])
+    dlg = page.locator("dialog").first
+    fields = await dlg.evaluate(easy_apply.READ_JS)
+    assert await easy_apply._fill(page, dlg, fields, b, resume, plan) is None
+    assert plan.questions == []
+    assert await page.evaluate("[document.getElementById('n1').checked, document.getElementById('y2').checked]") == [True, True]
+
+
 NEXT_BUTTON = "<button type='button'><span>Next</span></button>"
 
 
