@@ -17,23 +17,30 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
 from jobapp.answers import AnswerBank, Question
-from jobapp.portals.base import ApplyResult, PortalNeedsLogin
+from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, SUBMIT_UNCONFIRMED, ApplyResult, PortalNeedsLogin
 
-NEEDS_LOGIN_MESSAGE = "LinkedIn needs you to sign in or verify — open the app's LinkedIn window"
+NEEDS_LOGIN_MESSAGE = LINKEDIN_NEEDS_LOGIN_MESSAGE
 CHALLENGE_TEXT = re.compile(
-    r"security verification|quick security check|unusual activity|verify (that )?you.?re (a )?human|"
-    r"let.?s do a quick security check", re.I)
+    r"security verification|quick security check|unusual activity|captcha|checkpoint|"
+    r"verify (that )?you.?re (a )?human|verify your identity", re.I)
+CHALLENGE_FRAME = re.compile(r"captcha|checkpoint|challenge|arkose|recaptcha", re.I)
+# Only the dialog, overlays and iframes are searched for a challenge, never the job description behind them.
+OVERLAYS = 'dialog[open], [role="dialog"], [role="alertdialog"], [role="alert"]'
+SENT_REGIONS = f'{OVERLAYS}, [data-testid*="toast" i]'
 SENT_TEXT = re.compile(r"your application was sent|application (was )?submitted|application sent", re.I)
 EASY_APPLY = 'button[aria-label^="Easy Apply"], a[aria-label^="Easy Apply"]'
 EXTERNAL_APPLY = ('a[aria-label^="Apply"]:not([aria-label^="Easy Apply"]), '
                   'button[aria-label^="Apply"]:not([aria-label^="Easy Apply"])')
 SIGNED_OUT = 'input[name="session_key"], form[action*="login-submit"]'
 DIALOG = "dialog[open]"
+STEP_BUTTON = re.compile(r"^(Next|Review|Continue|Submit application)$")
+FOLLOW = re.compile(r"^follow\b", re.I)
 FILE_NAME = re.compile(r"\.(pdf|docx?)$", re.I)
 YES = {"yes", "y", "true", "ok", "agree", "i agree"}
 MAX_STEPS = 12
 DIALOG_MS = 10_000
 ADVANCE_MS = 8_000
+LOAD_MS = 15_000
 CONFIRM_MS = 15_000
 UPLOAD_MS = 10_000
 CLICK_MS = 5_000
@@ -144,18 +151,35 @@ def is_challenge_url(url: str) -> bool:
     return "/checkpoint/" in path or "/authwall" in path or path.startswith(("/login", "/uas/"))
 
 
+CHALLENGE_JS = """
+(args) => {
+  const [overlays, text, frame] = args;
+  const re = new RegExp(text, 'i'), fre = new RegExp(frame, 'i');
+  for (const f of document.querySelectorAll('iframe')) {
+    if (fre.test(f.getAttribute('src') || '') || fre.test(f.getAttribute('title') || '')) return true;
+  }
+  for (const o of document.querySelectorAll(overlays)) {
+    if (re.test(o.innerText || '')) return true;
+  }
+  return false;
+}
+"""
+
+
+async def has_challenge(page: Page) -> bool:
+    """A CAPTCHA, checkpoint or verification in the dialog, an overlay or an iframe (never the page body)."""
+    try:
+        return bool(await page.evaluate(CHALLENGE_JS, [OVERLAYS, CHALLENGE_TEXT.pattern, CHALLENGE_FRAME.pattern]))
+    except PlaywrightError:
+        return False
+
+
 async def raise_if_challenge(page: Page, check_text: bool = False) -> None:
     """A checkpoint, authwall, login page or CAPTCHA means the owner has to act: never fill or solve it."""
     if is_challenge_url(page.url):
         raise PortalNeedsLogin(NEEDS_LOGIN_MESSAGE)
     if check_text:
-        if await page.locator(SIGNED_OUT).count():
-            raise PortalNeedsLogin(NEEDS_LOGIN_MESSAGE)
-        try:
-            body = await page.locator("body").inner_text(timeout=CLICK_MS)
-        except PlaywrightError:
-            return
-        if CHALLENGE_TEXT.search(body) or await page.locator('iframe[src*="captcha" i]').count():
+        if await page.locator(SIGNED_OUT).count() or await has_challenge(page):
             raise PortalNeedsLogin(NEEDS_LOGIN_MESSAGE)
 
 
@@ -189,22 +213,36 @@ async def apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company
     return await run_dialog(page, bank, resume_path, company)
 
 
+async def _wait_for_step(page: Page, confirm_ms: int = LOAD_MS) -> bool:
+    """The dialog opens with a spinner and no buttons: wait until a step button shows before reading it."""
+    button = page.locator(DIALOG).first.get_by_role("button", name=STEP_BUTTON)
+    try:
+        await button.first.wait_for(state="visible", timeout=LOAD_MS)
+        return True
+    except PlaywrightError:
+        return False
+
+
 async def run_dialog(page: Page, bank: AnswerBank, resume_path: Path, company: str,
                      confirm_ms: int = CONFIRM_MS) -> ApplyResult:
     used: list[int] = []  # answer-bank entries used on any step
     for _ in range(MAX_STEPS):
         await raise_if_challenge(page)
         dlg = page.locator(DIALOG).first
-        if await dlg.get_by_role("button", name="Submit application", exact=True).count():
-            return await _review_and_submit(page, dlg, confirm_ms, used)
+        if not await _wait_for_step(page):
+            await raise_if_challenge(page, check_text=True)
+            return await _stop(page, dlg, ApplyResult("failed", reason="Easy Apply dialog did not load",
+                                                      used_entry_ids=tuple(used)))
         fields = await dlg.evaluate(READ_JS)
         plan = _Plan(used=used)
         failure = await _fill(page, dlg, fields, bank, resume_path, plan)
         if failure:
             return await _stop(page, dlg, ApplyResult("failed", reason=failure, used_entry_ids=tuple(plan.used)))
-        if plan.questions:
+        if plan.questions:  # also on the Submit step: never submit with a required field unanswered
             return await _stop(page, dlg, ApplyResult("needs_answer", questions=tuple(plan.questions),
                                                       used_entry_ids=tuple(plan.used)))
+        if await dlg.get_by_role("button", name="Submit application", exact=True).count():
+            return await _review_and_submit(page, dlg, confirm_ms, used)
         advance = dlg.get_by_role("button", name=re.compile(r"^(Next|Review|Continue)$"))
         if not await advance.count():
             return await _stop(page, dlg, ApplyResult("failed", reason="No Next button in the Easy Apply dialog",
@@ -212,6 +250,7 @@ async def run_dialog(page: Page, bank: AnswerBank, resume_path: Path, company: s
         before = await dlg.evaluate(SIGNATURE_JS)
         await advance.first.click(timeout=CLICK_MS)
         if not await _changed(page, before):
+            await raise_if_challenge(page, check_text=True)  # a CAPTCHA overlay is the owner's, not a failed job
             problem = await _error_text(page)
             return await _stop(page, dlg, ApplyResult(
                 "failed", reason="Easy Apply step did not advance" + (f": {problem}" if problem else ""),
@@ -273,13 +312,18 @@ async def _review_and_submit(page: Page, dlg, confirm_ms: int, used: list[int]) 
         box = follow.nth(i)
         if await box.is_checked():
             await box.uncheck(timeout=CLICK_MS)
-    await dlg.get_by_role("button", name="Submit application", exact=True).click(timeout=CLICK_MS)
-    sent = page.get_by_text(SENT_TEXT).first
+    unconfirmed = ApplyResult("failed", reason=SUBMIT_UNCONFIRMED, used_entry_ids=tuple(used))
+    try:
+        await dlg.get_by_role("button", name="Submit application", exact=True).click(timeout=CLICK_MS)
+    except PlaywrightError:
+        # The click may or may not have landed: never guess "not sent", and never retry it.
+        return unconfirmed
+    # LinkedIn's "sent" message counts only inside the dialog, an alert region or a toast, never the page body.
+    sent = page.locator(SENT_REGIONS).get_by_text(SENT_TEXT).first
     try:
         await sent.wait_for(state="visible", timeout=confirm_ms)
     except PlaywrightError:
-        await raise_if_challenge(page, check_text=True)
-        return ApplyResult("failed", reason="No confirmation after submit", used_entry_ids=tuple(used))
+        return unconfirmed
     await _close_confirmation(page)
     return ApplyResult("applied", used_entry_ids=tuple(used))
 
@@ -308,23 +352,26 @@ def _is_resume_group(f: dict) -> bool:
 async def _fill(page: Page, dlg, fields: list[dict], bank: AnswerBank, resume_path: Path, plan: _Plan) -> str | None:
     """Fill what the bank can answer; queue each required unanswered field as a Question.
     Returns a failure reason, or None."""
+    resumed = False
     for f in fields:
         label, star = _clean(f["label"])
         required = f["required"] or star
         if _is_resume_group(f):
             reason = await _resume(page, dlg, f, resume_path)
+            resumed = True
             if reason:
                 return reason
             continue
         if f["kind"] == "checkbox":
-            if f["checked"]:
-                continue
+            if FOLLOW.match(label):
+                continue  # the review page's "Follow <company>" box is handled on submit
             q = Question(label, "choice", ("Yes", "No"))
             hit = bank.resolve(q, exact_only=True)  # R17: consent-style boxes only from an exact answer
             if hit is not None and str(hit.value).strip().lower() in YES:
-                await dlg.locator(f'[data-ea="{f["idx"]}"]').check(timeout=CLICK_MS)
                 plan.used.append(hit.entry_id)
-            elif required:
+                if not f["checked"]:
+                    await dlg.locator(f'[data-ea="{f["idx"]}"]').check(timeout=CLICK_MS)
+            elif required:  # a pre-ticked box is no answer either
                 plan.questions.append(q)
             continue
         if f["value"] and f["value"].strip():
@@ -344,24 +391,38 @@ async def _fill(page: Page, dlg, fields: list[dict], bank: AnswerBank, resume_pa
                 plan.questions.append(q)
             continue
         value = str(hit.value)
-        plan.used.append(hit.entry_id)
         reason = await _apply_value(page, dlg, f, label, value)
-        if reason:
+        if reason == NOT_AMONG_OPTIONS:  # the saved answer is not one of this question's options: ask the owner
+            plan.questions.append(q)
+        elif reason:
             return reason
+        else:
+            plan.used.append(hit.entry_id)
+    if not resumed:
+        return await _upload_if_offered(page, dlg, resume_path)
     return None
+
+
+NOT_AMONG_OPTIONS = "not among options"
 
 
 async def _apply_value(page: Page, dlg, f: dict, label: str, value: str) -> str | None:
     target = dlg.locator(f'[data-ea="{f["idx"]}"]') if f["kind"] != "radio" else None
     if f["kind"] == "select":
-        await target.select_option(label=value, timeout=CLICK_MS)
+        match = next((o for o in f["options"] if o["label"] == value), None)
+        if match is None:
+            return NOT_AMONG_OPTIONS
+        try:
+            await target.select_option(value=match["value"], timeout=CLICK_MS)
+        except PlaywrightError:
+            return NOT_AMONG_OPTIONS
     elif f["kind"] == "radio":
         for o in f["options"]:
             if o["label"] == value:
                 radio = dlg.locator(f'[data-ea="{o["idx"]}"]')
                 await radio.check(force=True, timeout=CLICK_MS)
                 return None
-        return f"Option '{value}' not found for '{label}'"
+        return NOT_AMONG_OPTIONS
     elif f["kind"] == "typeahead":
         await target.click(timeout=CLICK_MS)
         await target.press_sequentially(value, delay=40)
@@ -373,6 +434,14 @@ async def _apply_value(page: Page, dlg, f: dict, label: str, value: str) -> str 
         await option.click(timeout=CLICK_MS)
     else:
         await target.fill(value, timeout=CLICK_MS)
+    return None
+
+
+async def _upload_if_offered(page: Page, dlg, resume_path: Path) -> str | None:
+    """A step with no saved-resume radios (a fresh account) but an upload control: upload ours."""
+    has_button = await dlg.get_by_role("button", name=re.compile(r"upload resume", re.I)).count()
+    if has_button or await dlg.locator('input[type="file"]').count() == 1:
+        return await _resume(page, dlg, {"options": []}, resume_path)
     return None
 
 
@@ -399,7 +468,8 @@ async def _resume(page: Page, dlg, group: dict, resume_path: Path) -> str | None
     while loop.time() < deadline:
         labels = await dlg.locator('input[type="radio"]').evaluate_all(
             "els => els.filter(e => e.checked).map(e => e.getAttribute('aria-label') || '')")
-        if any(label.casefold() == name for label in labels):
+        shown = (await dlg.inner_text()).casefold()
+        if any(label.casefold() == name for label in labels) or name in shown:
             return None
         await asyncio.sleep(0.2)
     return "Resume upload was not confirmed"

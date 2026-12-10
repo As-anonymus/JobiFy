@@ -1100,3 +1100,14 @@ async def test_apify_source_still_skips_when_paused(session, profile_row):
     adapter = _InlineAdapter([posting("L1", portal="linkedin")])
     assert await run_scan(session, adapter, NOW, no_sleep, no_sleep) == {"skipped": "paused"}
     assert adapter.calls == 0
+
+
+@pytest.mark.parametrize("error", [ApifyAuthError("bad token"), ApifyCreditError("no credit")])
+async def test_apify_errors_do_not_overwrite_an_apply_side_needs_login(session, profile_row, error):
+    from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE
+    state = session.get(PortalState, "linkedin")
+    state.health, state.last_error = "needs_login", LINKEDIN_NEEDS_LOGIN_MESSAGE
+    session.commit()
+    await run_scan(session, _InlineAdapter(raises=error), NOW, no_sleep, no_sleep)
+    state = session.get(PortalState, "linkedin")
+    assert (state.health, state.last_error) == ("needs_login", LINKEDIN_NEEDS_LOGIN_MESSAGE)

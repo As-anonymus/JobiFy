@@ -14,7 +14,7 @@ from playwright.async_api import async_playwright
 from helpers import FIXTURES
 from jobapp.answers import AnswerBank
 from jobapp.models import AnswerEntry
-from jobapp.portals.base import PortalNeedsLogin
+from jobapp.portals.base import SUBMIT_UNCONFIRMED, PortalNeedsLogin
 from jobapp.portals.linkedin import easy_apply
 
 pytestmark = pytest.mark.browser
@@ -196,7 +196,7 @@ async def test_review_without_sent_confirmation_is_failed(page, resume):
     await load(page, "step_review.html", confirm=False)
     result = await run(page, resume_path=resume, confirm_ms=600)
     assert result.outcome == "failed"
-    assert result.reason == "No confirmation after submit"
+    assert result.reason == SUBMIT_UNCONFIRMED == "Submitted \u2014 no confirmation seen; check LinkedIn's Applied jobs"
     assert (await clicks(page)).count("Submit application") == 1
 
 
@@ -222,9 +222,17 @@ async def test_checkpoint_url_raises_needs_login(url):
 
 
 async def test_job_page_with_security_challenge_raises_needs_login(page, resume):
-    await page.set_content("<main><h1>Let's do a quick security check</h1></main>")
+    await page.set_content("<main><h1>Data Scientist</h1></main>"
+                           "<div role='dialog'><h2>Let's do a quick security check</h2></div>")
     with pytest.raises(PortalNeedsLogin):
         await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
+
+
+async def test_challenge_words_in_the_job_description_are_not_a_challenge(page, resume):
+    await page.set_content("<main><p>We detect unusual activity and run a security verification checkpoint.</p></main>"
+                           + fx("job_external.html"))
+    result = await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
+    assert result.external_url == "https://careers.example.com/jobs/42?src=li"
 
 
 async def test_job_url_containing_login_word_is_not_a_challenge():
@@ -246,3 +254,106 @@ async def test_easy_apply_button_opens_the_dialog_and_applies(page, resume):
     }""")
     result = await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
     assert result.outcome == "applied"
+
+
+NEXT_BUTTON = "<button type='button'><span>Next</span></button>"
+
+
+async def test_waits_for_the_step_buttons_of_a_loading_dialog(page, resume):
+    await load(page, "step_contact.html", "step_review.html")
+    await page.evaluate("""() => {
+      const d = document.querySelector('dialog'); const b = d.querySelector('button:last-of-type');
+      b.remove(); d.insertAdjacentHTML('beforeend', '<div role="progressbar">Loading</div>');
+      setTimeout(() => { d.querySelector('[role=progressbar]').remove(); d.appendChild(b); }, 900);
+    }""")
+    result = await run(page, resume_path=resume)
+    assert result.outcome == "applied"
+    assert (await snaps(page))[0]["values"] == ["person@example.com", "in", "9000000000"]
+
+
+async def test_dialog_that_never_loads_is_failed(page, resume, monkeypatch):
+    monkeypatch.setattr(easy_apply, "LOAD_MS", 300)
+    await page.set_content("<dialog open><div role='progressbar'>Loading</div></dialog>")
+    result = await run(page, resume_path=resume)
+    assert result.outcome == "failed" and result.reason == "Easy Apply dialog did not load"
+
+
+async def test_submit_step_with_unanswered_required_field_is_needs_answer_and_not_submitted(page, resume):
+    await load(page, "step_review.html")
+    await page.evaluate("""() => document.querySelector('dialog hr').insertAdjacentHTML('beforebegin',
+      '<input aria-label="Notice period in days" type="text" required value="">')""")
+    result = await run(page, resume_path=resume)
+    assert result.outcome == "needs_answer"
+    assert [q.text for q in result.questions] == ["Notice period in days"]
+    assert "Submit application" not in await clicks(page)
+
+
+async def test_submit_step_with_resume_choice_uploads_ours_before_submitting(page, tmp_path):
+    path = tmp_path / "Fresh Resume.pdf"
+    path.write_bytes(b"%PDF-1.4 bytes")
+    await load(page, "step_review.html")
+    resume_html = fx("step_resume.html").split('<p>Resume*</p>')[1].split('<hr')[0]
+    await page.evaluate("(h) => document.querySelector('dialog hr').insertAdjacentHTML('beforebegin', h)", resume_html)
+    result = await run(page, resume_path=path)
+    assert result.outcome == "applied"
+    assert await page.evaluate("window.__uploaded") == "Fresh Resume.pdf"
+    assert "Fresh Resume.pdf" in (await snaps(page))[0]["checked"]
+
+
+async def test_no_saved_resumes_but_an_upload_button_uploads_ours(page, tmp_path):
+    path = tmp_path / "Fresh Resume.pdf"
+    path.write_bytes(b"%PDF-1.4 bytes")
+    await load(page, "step_resume.html", "step_review.html")
+    await page.evaluate("document.querySelectorAll('dialog input[type=radio]').forEach(r => r.remove())")
+    result = await run(page, resume_path=path)
+    assert result.outcome == "applied"
+    assert await page.evaluate("window.__uploaded") == "Fresh Resume.pdf"
+
+
+async def test_captcha_overlay_on_a_step_that_does_not_advance_raises_needs_login(page, resume, monkeypatch):
+    monkeypatch.setattr(easy_apply, "ADVANCE_MS", 400)
+    await load(page, "step_contact.html")
+    await page.evaluate("h => document.body.insertAdjacentHTML('beforeend', h)",
+                        "<div role='dialog'><p>Let's do a quick security check</p></div>")
+    with pytest.raises(PortalNeedsLogin):
+        await run(page, resume_path=resume)
+
+
+async def test_sent_text_in_the_page_behind_the_dialog_is_not_a_confirmation(page, resume):
+    await load(page, "step_review.html", confirm=False)
+    await page.evaluate("document.body.insertAdjacentHTML('afterbegin', "
+                        "'<main><p>Your application was sent to 40 candidates; application submitted early</p></main>')")
+    result = await run(page, resume_path=resume, confirm_ms=500)
+    assert result.outcome == "failed" and result.reason == SUBMIT_UNCONFIRMED
+
+
+async def test_sent_confirmation_in_a_toast_counts(page, resume):
+    await load(page, "step_review.html", confirm=False)
+    await page.evaluate("""() => document.addEventListener('click', e => {
+      if (e.target.closest('button') && e.target.closest('button').textContent.trim() === 'Submit application')
+        document.body.insertAdjacentHTML('beforeend', '<div role="alert">Your application was sent to Example Corp</div>');
+    })""")
+    result = await run(page, resume_path=resume)
+    assert result.outcome == "applied"
+
+
+async def test_saved_answer_that_the_select_cannot_take_is_needs_answer_with_options(page, resume, monkeypatch):
+    monkeypatch.setattr(easy_apply, "CLICK_MS", 300)
+    await load(page, "step_questions.html", "step_review.html")
+    await page.evaluate("document.querySelector('option[value=Professional]').disabled = true")
+    answers = bank(("How many years of work experience do you have with Data Engineering", "4"),
+                   ("What is your level of proficiency in English", "Professional"))
+    result = await run(page, answers, resume)
+    assert result.outcome == "needs_answer"
+    [q] = result.questions
+    assert q.text.startswith("What is your level of proficiency") and "Professional" in q.options
+    assert "Submit application" not in await clicks(page)
+
+
+async def test_preticked_consent_without_an_exact_answer_is_needs_answer(page, resume):
+    await load(page, "step_kinds.html", "step_review.html")
+    await page.evaluate("document.getElementById('cb1').checked = true")
+    answers = bank(("Are you authorized to work in India", "Yes"), ("Expected CTC in lakhs", "12.5"))
+    result = await run(page, answers, resume)
+    assert result.outcome == "needs_answer"
+    assert [q.text for q in result.questions] == ["I agree to the terms"]

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .answers import AnswerBank
@@ -18,9 +18,9 @@ from .locks import PortalLocks
 from .models import (AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
                      PortalState)
 from .pacing import is_active, seconds_until_active
-from .portals.base import (ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
+from .portals.base import (SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
                            supports_apply)
-from .scanner import DROP_TIMEOUT_SECONDS, NEEDS_LOGIN_MESSAGE, STOPPED_PREFIX
+from .scanner import DROP_TIMEOUT_SECONDS, STOPPED_PREFIX, needs_login_message
 from .timeutil import local_day_bounds, now_utc
 
 log = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ SCREENSHOT_KEEP_DAYS = 30
 # until the owner taps Resume or "logged in". Job-specific failures (the button text, a company-site
 # job, a rejected answer, an unsupported input) say nothing about the portal and are not counted.
 BREAKER_LIMIT = 3
-PORTAL_FAILURE_PREFIXES = ("Unexpected error", "Unexpected apply response", "No apply response",
+PORTAL_FAILURE_PREFIXES = (SUBMIT_UNCONFIRMED, "Unexpected error", "Unexpected apply response", "No apply response",
                            "Could not open the job page", "Apply took longer than")
 
 NOT_EASY_APPLY = "Not Easy Apply \u2014 apply on the company site"
@@ -50,15 +50,20 @@ def is_portal_failure(reason: str) -> bool:
 
 
 def _needs_login(portal: str) -> str:
+    if portal == "linkedin":
+        return needs_login_message(portal)
     return f"Log in to {portal.capitalize()} on the Mac"
 
 
 def applied_today(session: Session, portal: str, now: datetime) -> int:
-    """Automated applies today (local day). Manual "mark applied" has source "manual" and never counts."""
+    """Automated applies today (local day), including a Submit LinkedIn never confirmed (it may have gone
+    out). Manual "mark applied" has source "manual" and never counts."""
     start, end = local_day_bounds(now)
     return session.scalar(
         select(func.count()).select_from(ApplicationEvent).where(
-            ApplicationEvent.kind == "applied", ApplicationEvent.source == portal,
+            or_(ApplicationEvent.kind == "applied",
+                and_(ApplicationEvent.kind == "failed", ApplicationEvent.detail == SUBMIT_UNCONFIRMED)),
+            ApplicationEvent.source == portal,
             ApplicationEvent.at >= start, ApplicationEvent.at < end))
 
 
@@ -360,7 +365,7 @@ class ApplyQueue:
             app.status = "queued"
             kind, detail = "requeued", "login required"
             state = _portal_state(session, portal)
-            state.health, state.last_error = "needs_login", NEEDS_LOGIN_MESSAGE
+            state.health, state.last_error = "needs_login", needs_login_message(portal)
         elif result.outcome == "applied":
             app.status, app.last_error = "applied", ""
             kind, detail = "applied", ""

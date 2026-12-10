@@ -56,6 +56,12 @@ class JobDetail:
     complete: bool = True
 
 
+LINKEDIN_NEEDS_LOGIN_MESSAGE = "LinkedIn needs you to sign in or verify \u2014 open the app's LinkedIn window"
+# Submit was clicked but LinkedIn never showed its "sent" confirmation: the application may well have gone
+# out, so it counts toward the daily cap and is never retried automatically.
+SUBMIT_UNCONFIRMED = "Submitted \u2014 no confirmation seen; check LinkedIn's Applied jobs"
+
+
 class PortalNeedsLogin(Exception):
     pass
 

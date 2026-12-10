@@ -16,13 +16,17 @@ from .ingest import absorb_invite, is_invite, already_stored, remember_seen, sel
 from .locks import PortalLocks
 from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile
 from .pacing import is_active, next_scan_delay, seconds_until_active
-from .portals.base import JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin, supports_apply
+from .portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin, supports_apply
 from .portals.text import extract_emails
 from .timeutil import now_utc
 
 log = logging.getLogger(__name__)
 
 NEEDS_LOGIN_MESSAGE = "Naukri login expired — log in on the Mac"
+
+
+def needs_login_message(portal: str) -> str:
+    return LINKEDIN_NEEDS_LOGIN_MESSAGE if portal == "linkedin" else NEEDS_LOGIN_MESSAGE
 NEEDS_TOKEN_MESSAGE = "Apify token missing or invalid"
 CREDIT_MESSAGE = "Apify credit used up — sources paused until next month"
 # The Apify sources keep the scan hours of the Naukri portal (one set of owner-visible hours).
@@ -198,7 +202,7 @@ async def run_scan(
                         handoff_auto_apply=handoff_can_apply and profile.auto_apply_for("workday"))
     except PortalNeedsLogin:
         session.rollback()
-        state.health, state.last_error = "needs_login", NEEDS_LOGIN_MESSAGE
+        state.health, state.last_error = "needs_login", needs_login_message(adapter.name)
         session.commit()
         return {"error": "needs_login"}
     except BudgetSkip as skip:
@@ -208,12 +212,14 @@ async def run_scan(
         return {"skipped": str(skip)}
     except ApifyAuthError:
         session.rollback()
-        state.health, state.last_error = "needs_token", NEEDS_TOKEN_MESSAGE
+        if not apply_stopped(state):  # an apply-side needs_login keeps priority until the owner clears it
+            state.health, state.last_error = "needs_token", NEEDS_TOKEN_MESSAGE
         session.commit()
         return {"error": "needs_token"}
     except ApifyCreditError:
         session.rollback()
-        state.health, state.last_error = "error", CREDIT_MESSAGE
+        if not apply_stopped(state):
+            state.health, state.last_error = "error", CREDIT_MESSAGE
         state.next_scan_at = _next_month_start(now)
         session.commit()
         return {"error": CREDIT_MESSAGE}
@@ -416,7 +422,8 @@ class ScanScheduler:
         if portal in SOURCE_PORTALS:
             state = _state(session, portal)
             paused = state.next_scan_at
-            if state.health == "error" and state.last_error == CREDIT_MESSAGE and paused is not None:
+            credit = state.health == "error" and state.last_error == CREDIT_MESSAGE
+            if (credit or apply_stopped(state)) and paused is not None:
                 paused = paused if paused.tzinfo else paused.replace(tzinfo=timezone.utc)
                 if paused > now:  # out of credit: nothing to do before the month turns
                     self._schedule(portal, paused)

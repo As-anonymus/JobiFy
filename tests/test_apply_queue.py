@@ -720,8 +720,28 @@ async def test_linkedin_challenge_stops_linkedin_applying_and_the_queue_skips_it
     session.expire_all()
     assert session.get(PortalState, "linkedin").health == "needs_login"
     assert session.get(Application, app.id).status == "queued"
-    assert ApplyQueue.wait_reason(session, "linkedin") == "Log in to Linkedin on the Mac"
+    msg = "LinkedIn needs you to sign in or verify \u2014 open the app's LinkedIn window"
+    assert ApplyQueue.wait_reason(session, "linkedin") == msg
+    assert session.get(PortalState, "linkedin").last_error == msg
     session.get(PortalState, "linkedin").next_apply_at = None
     session.commit()
     await q._run("linkedin")
     assert li.applied == [app.job_id]  # the second run never reached the adapter
+
+
+async def test_unconfirmed_submit_counts_toward_cap_is_terminal_and_trips_the_breaker(session, make_application, tmp_path, at):
+    reason = "Submitted \u2014 no confirmation seen; check LinkedIn's Applied jobs"
+    apps = [_li_app(make_application, score=90 - i) for i in range(4)]
+    session.commit()
+    li = FakeApplyAdapter([ApplyResult("failed", reason=reason)] * 4, name="linkedin")
+    q = _li_queue(session, tmp_path, li)
+    for _ in range(3):
+        session.get(PortalState, "linkedin").next_apply_at = None
+        session.commit()
+        await q._run("linkedin")
+    session.expire_all()
+    assert apply_queue.applied_today(session, "linkedin", NOW) == 3  # counted although never "applied"
+    failed = [a for a in apps if session.get(Application, a.id).status == "failed"]
+    assert len(failed) == 3 and all(session.get(Application, a.id).last_error == reason for a in failed)
+    assert session.get(PortalState, "linkedin").health == "error"  # three in a row stop the queue
+    assert len(li.applied) == 3
