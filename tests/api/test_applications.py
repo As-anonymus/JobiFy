@@ -469,17 +469,40 @@ def test_card_has_applied_at_and_last_event(owner_client, make_application):
     assert items[b.id]["applied_at"] is None and items[b.id]["last_event"] is None
 
 
-def test_apply_refuses_portal_without_adapter(owner_client, make_application, session):
+def test_apply_refuses_linkedin_job_off_linkedin(owner_client, make_application, session):
     q = owner_client.app.state.apply_queue = FakeQueue()
     a = make_application(status="matched")
-    a.job.portal, a.job.external_kind = "linkedin", None  # forced: a source job with no apply adapter
-    easy = make_application(status="matched")
-    easy.job.portal, easy.job.external_kind = "linkedin", "other"  # LinkedIn Easy Apply
-    easy.job.external_url = "https://www.linkedin.com/jobs/view/1"
+    a.job.portal, a.job.external_kind = "linkedin", None  # a source job with no LinkedIn link
+    b = make_application(status="matched")
+    b.job.portal, b.job.external_kind, b.job.external_url = "linkedin", "other", "https://example.com/jobs/1"
     session.commit()
-    for app in (a, easy):
+    for app in (a, b):
         r = owner_client.post(f"/api/applications/{app.id}/apply")
         assert r.status_code == 409 and r.json()["detail"] == "Apply on company site"
         session.refresh(app)
         assert app.status == "matched" and app.priority is False
+    assert q.kicked == []
+
+
+def test_apply_queues_linkedin_easy_apply_candidate(owner_client, make_application, session):
+    q = owner_client.app.state.apply_queue = FakeQueue()
+    easy = make_application(status="matched")
+    easy.job.portal, easy.job.external_kind = "linkedin", "other"
+    easy.job.external_url = "https://www.linkedin.com/jobs/view/1"
+    session.commit()
+    r = owner_client.post(f"/api/applications/{easy.id}/apply")
+    assert r.status_code == 200 and r.json()["status"] == "queued"
+    assert q.kicked == ["linkedin"]
+
+
+def test_apply_refuses_retry_after_unconfirmed_submit(owner_client, make_application, session):
+    from jobapp.portals.base import SUBMIT_UNCONFIRMED
+    q = owner_client.app.state.apply_queue = FakeQueue()
+    a = make_application(status="failed")
+    a.job.portal, a.job.external_kind = "linkedin", "other"
+    a.job.external_url = "https://www.linkedin.com/jobs/view/2"
+    a.last_error = SUBMIT_UNCONFIRMED
+    session.commit()
+    r = owner_client.post(f"/api/applications/{a.id}/apply")
+    assert r.status_code == 409 and "Applied jobs" in r.json()["detail"]
     assert q.kicked == []

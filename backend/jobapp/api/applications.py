@@ -15,7 +15,7 @@ from jobapp.auth import require_owner
 from jobapp.chips import chips_for
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, Job
-from jobapp.portals.base import apply_portal, can_queue, found_via_label, portal_label
+from jobapp.portals.base import SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, portal_label
 from jobapp.timeutil import now_utc
 
 router = APIRouter(prefix="/api", tags=["applications"], dependencies=[Depends(require_owner)])
@@ -159,8 +159,11 @@ def set_status(app_id: int, body: StatusIn, session: Session = Depends(get_sessi
 def apply(app_id: int, request: Request, session: Session = Depends(get_session)):
     app = _get(session, app_id)
     _block_invite(app)
-    if app.job.external_kind not in (None, "workday") or not can_queue(app.job):
+    linkedin = app.job.portal == "linkedin"
+    if (not linkedin and app.job.external_kind not in (None, "workday")) or not can_queue(app.job):
         raise HTTPException(status_code=409, detail="Apply on company site")
+    if app.last_error == SUBMIT_UNCONFIRMED:  # may already be sent: never re-submit
+        raise HTTPException(status_code=409, detail="May already be applied — check LinkedIn's Applied jobs")
     result = _change(session, app, ("matched", "failed"), "queued", "queued", "owner",
                      mutate=lambda a: setattr(a, "priority", True))
     _kick(request, apply_portal(app.job))
