@@ -16,6 +16,7 @@ from jobapp.chips import chips_for
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, Job
 from jobapp.portals.base import SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, portal_label
+from jobapp.takeover import takeover_eligible
 from jobapp.timeutil import now_utc
 
 router = APIRouter(prefix="/api", tags=["applications"], dependencies=[Depends(require_owner)])
@@ -58,6 +59,7 @@ def card(app: Application) -> ApplicationCard:
         "found_label": found_via_label(app.job.found_via),
         "applied_at": applied,
         "last_event": events[-1] if events else None,
+        "can_takeover": takeover_eligible(app),
     }, from_attributes=True)
 
 

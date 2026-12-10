@@ -30,3 +30,12 @@ def test_transient_states_only_when_current():
     assert chips_for("interview", [*history, "applied", "replied", "interview"]) == ["applied", "replied", "interview"]
     assert chips_for("rejected", ["applied", "replied_probable", "rejected"]) == \
         ["applied", "replied_probable", "rejected"]
+
+
+def test_takeover_chips_only_while_current():
+    assert chips_for("takeover", ["takeover_queued"]) == ["takeover"]
+    assert chips_for("takeover_queued", []) == ["takeover_queued"]
+    assert chips_for("needs_answer", ["takeover_queued", "takeover_ended"]) == []
+    from jobapp.chips import CHIP_LABELS
+
+    assert CHIP_LABELS == {"takeover": "Taking over", "takeover_queued": "Take over queued"}

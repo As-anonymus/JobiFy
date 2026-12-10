@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 APPLICATION_STATUSES = (
     "matched", "needs_answer", "queued", "applying", "applied",
-    "failed", "skipped", "interview", "rejected", "offer",
+    "failed", "skipped", "interview", "rejected", "offer", "takeover_queued", "takeover",
 )
 # Portals with PortalSettings (pacing). linkedin is also a discovery source (SOURCE_PORTALS), on its own
 # Apify schedule: its apply settings never move it onto the browser scan loop.

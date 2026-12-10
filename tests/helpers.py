@@ -107,9 +107,10 @@ class FakeApplyAdapter(FakeAdapter):
         self.on_apply = on_apply
         self.applied: list[int] = []
 
-    async def apply(self, job, bank):
+    async def apply(self, job, bank, takeover=None):
         from jobapp.portals.base import ApplyResult
 
+        self.takeover = takeover
         self.applied.append(job.id)
         if self.on_apply is not None:
             self.on_apply(job, bank)

@@ -199,6 +199,7 @@ class ApplicationCard(BaseModel):
     found_label: str = "Search"
     applied_at: datetime | None = None  # the first "applied" event: when the job was applied to
     last_event: EventOut | None = None  # the newest event: the card's "last activity" line
+    can_takeover: bool = False  # Take over is offered: needs_answer / failed on a portal with an adapter
 
 
 class ApplicationDetail(ApplicationCard):

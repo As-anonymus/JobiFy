@@ -9,7 +9,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
-from jobapp.api import activity as activity_api, analytics as analytics_api, answers as answers_api, applications, connections as connections_api, home, profiles, resume as resume_api, settings as settings_api, workday as workday_api
+from jobapp.takeover import TakeoverRegistry
+from jobapp.api import activity as activity_api, analytics as analytics_api, answers as answers_api, applications, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, settings as settings_api, workday as workday_api
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
@@ -55,7 +56,8 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
             if settings.scheduler_enabled:
                 locks = PortalLocks()
                 app.state.apply_queue = ApplyQueue(lambda: Session(engine), apply_adapters, locks, browser=browser,
-                                                   screenshots_dir=settings.data_dir / "screenshots")
+                                                   screenshots_dir=settings.data_dir / "screenshots",
+                                                   takeovers=app.state.takeovers)
                 app.state.scheduler = ScanScheduler(lambda: Session(engine), {**adapters, **sources}, browser=browser,
                                                     locks=locks, after_scan=app.state.apply_queue.kick)
                 app.state.link_checker = LinkChecker(lambda: Session(engine), browser, locks,
@@ -83,6 +85,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.apify_http = apify_http
     app.state.scheduler = None
     app.state.apply_queue = None
+    app.state.takeovers = TakeoverRegistry()
     app.state.link_checker = None
 
     auth.configure_oauth(settings)
@@ -105,6 +108,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(answers_api.router)
     app.include_router(workday_api.router)
     app.include_router(connections_api.router)
+    app.include_router(takeover_api.router)
 
     @app.get("/api/health")
     def health() -> dict[str, bool]:

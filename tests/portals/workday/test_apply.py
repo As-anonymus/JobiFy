@@ -1070,3 +1070,36 @@ async def test_a_step_that_keeps_asking_for_a_reread_is_not_continued(make):
     r = await make(site).apply(job(), full_bank())
     assert r.outcome == "failed" and r.reason == "The My Information step kept changing after it was filled"
     assert ("next", "My Information") not in site.actions
+
+
+# --- Take over ---
+
+
+class _Takeover:
+    def __init__(self, outcome):
+        self.outcome, self.handed, self.watched = outcome, 0, []
+
+    def watch(self, tm):
+        self.watched.append(tm)
+
+    def after_handover(self, fn):
+        pass
+
+    async def hand_over(self, page):
+        if self.handed:
+            return "guard"
+        self.handed += 1
+        return self.outcome
+
+
+async def test_takeover_cancel_returns_the_question_and_done_resumes_once_then_stops(make):
+    store_password()
+    for outcome in ("cancel", "done"):
+        site = FakeSite()
+        site.raw = object()  # the live Playwright page (a fake here)
+        tk = _Takeover(outcome)
+        r = await make(site).apply(job(), AnswerBank([HEAR]), takeover=tk)
+        # still unanswered after the owner's turn: back to the owner, no second hand-over (loop guard)
+        assert r.outcome == "needs_answer" and [q.text for q in r.questions] == [WORKED]
+        assert tk.handed == 1 and tk.watched
+        assert "submit" not in names(site)

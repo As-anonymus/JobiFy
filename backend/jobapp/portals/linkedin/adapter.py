@@ -10,8 +10,9 @@ from playwright.async_api import Error as PlaywrightError
 
 from jobapp.browser import BrowserManager
 from jobapp.config import Settings
-from jobapp.portals.base import ApplyResult, PortalNeedsLogin, is_linkedin_url
+from jobapp.portals.base import SUBMIT_UNCONFIRMED, ApplyResult, PortalNeedsLogin, is_linkedin_url
 from jobapp.portals.linkedin import easy_apply
+from jobapp.takeover import TakeoverSession, drive
 
 if TYPE_CHECKING:
     from jobapp.answers import AnswerBank
@@ -21,6 +22,10 @@ GOTO_TIMEOUT_MS = 30_000
 APPLY_DEADLINE_SECONDS = 300
 SCREENSHOT_TIMEOUT_MS = 10_000
 CLOSE_TIMEOUT_SECONDS = 10
+
+
+async def _no_resume(result: ApplyResult) -> ApplyResult:
+    return result  # only a needs_answer is ever resumed (and run_dialog does that itself)
 
 
 class LinkedInAdapter:
@@ -36,7 +41,7 @@ class LinkedInAdapter:
     async def fetch_details(self, posting):
         raise NotImplementedError("LinkedIn discovery is done by the Apify source")
 
-    async def apply(self, job: Job, bank: AnswerBank) -> ApplyResult:
+    async def apply(self, job: Job, bank: AnswerBank, *, takeover: TakeoverSession | None = None) -> ApplyResult:
         """Easy Apply in the app's own logged-in LinkedIn Chrome. Raises PortalNeedsLogin on a
         checkpoint, authwall, login page or CAPTCHA; every other problem is a `failed` result."""
         url = job.external_url if is_linkedin_url(job.external_url) else job.url
@@ -44,12 +49,19 @@ class LinkedInAdapter:
         page = await ctx.new_page()
         try:
             try:
-                async with asyncio.timeout(APPLY_DEADLINE_SECONDS):
+                async with asyncio.timeout(APPLY_DEADLINE_SECONDS) as deadline:
+                    if takeover is not None:
+                        takeover.watch(deadline)
                     try:
                         await page.goto(url, wait_until="domcontentloaded", timeout=GOTO_TIMEOUT_MS)
                     except PlaywrightError as exc:
                         return ApplyResult("failed", reason=f"Could not open the job page: {exc}")
-                    result = await easy_apply.apply_on_page(page, bank, self._settings.resume_path, job.company)
+                    result = await easy_apply.apply_on_page(page, bank, self._settings.resume_path, job.company,
+                                                            takeover=takeover)
+                    if takeover is not None and result.outcome == "failed" and result.reason != SUBMIT_UNCONFIRMED:
+                        # A failure before or outside the dialog: the page is still the owner's to finish.
+                        result = await drive(takeover, page, result, confirmed=lambda: easy_apply.is_sent(page),
+                                             resume=lambda: _no_resume(result))
             except PortalNeedsLogin:
                 raise
             except TimeoutError:

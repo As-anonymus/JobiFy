@@ -36,6 +36,9 @@ class BrowserManager:
                 channel="chrome",
                 headless=self._headless,
                 **screen,
+                # Take over streams the tab to the phone while the window may sit behind others: keep the
+                # renderer running when occluded or backgrounded, or the screencast would freeze.
+                args=["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"],
                 locale="en-IN",
                 timezone_id="Asia/Kolkata",
                 # Managed Macs force-install a security extension and kill Chrome

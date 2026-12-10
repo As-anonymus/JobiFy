@@ -21,6 +21,7 @@ from jobapp.browser import BrowserManager
 from jobapp.config import Settings, get_settings
 from jobapp.matching import ProfileSpec
 from jobapp.models import WorkdayCompany
+from jobapp.takeover import TakeoverSession, drive
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError
 from jobapp.portals.naukri.chatbot import Delay, human_delay
 from jobapp.portals.workday import accounts
@@ -264,12 +265,15 @@ class WorkdayAdapter:
 
     # --- Apply ---
 
-    async def apply(self, job: Job, bank: AnswerBank) -> ApplyResult:
+    async def apply(self, job: Job, bank: AnswerBank, *, takeover: TakeoverSession | None = None) -> ApplyResult:
         """Apply on the job's Workday site in the portal's own Chrome: sign in (or create the account),
         Autofill with Resume, fill each step from the bank, and Submit on the Review step only.
 
         Never raises PortalNeedsLogin: a CAPTCHA or sign-in problem belongs to one tenant, not to
-        Workday as a whole. Every problem is a `failed` result with a reason and a screenshot."""
+        Workday as a whole. Every problem is a `failed` result with a reason and a screenshot.
+
+        With a `takeover` session, the step it cannot complete (a question, a CAPTCHA, any failure before
+        Submit) hands the open page to the owner; "I'm done" re-reads it (see takeover.drive)."""
         settings = self._settings or get_settings()
         resume = Path(settings.resume_path) if settings.resume_path else None
         if resume is None or not resume.is_file() or not os.access(resume, os.R_OK):
@@ -285,8 +289,15 @@ class WorkdayAdapter:
             try:
                 async with asyncio.timeout(APPLY_DEADLINE_SECONDS) as deadline:
                     run.deadline = asyncio.get_running_loop().time() + APPLY_DEADLINE_SECONDS
+                    if takeover is not None:
+                        takeover.watch(deadline)
+                        takeover.after_handover(lambda spent: setattr(run, "deadline", run.deadline + spent))
                     run.page = await self._open_apply_page()  # inside the deadline
                     result = await run.go()
+                    raw = getattr(run.page, "raw", None)
+                    if takeover is not None and raw is not None and not run.submitted:
+                        result = await drive(takeover, raw, run.finish(result), confirmed=run.takeover_confirmed,
+                                             resume=run.takeover_resume)
             except TimeoutError as e:
                 if run.submitted:
                     result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED)
@@ -394,6 +405,14 @@ class _ApplyRun:
 
     def _fail(self, reason: str) -> ApplyResult:
         return ApplyResult("failed", reason=reason)
+
+    async def takeover_confirmed(self) -> bool:
+        """After a take-over: the page shows Workday's confirmation."""
+        return bool((await self.page.state()).success)
+
+    async def takeover_resume(self) -> ApplyResult:
+        """After a take-over: the normal loop from whatever step the page is on now."""
+        return self.finish(await self._steps(await self.page.state()))
 
     def _captcha(self) -> ApplyResult:
         return self._fail(f"CAPTCHA on {self.company} \u2014 apply manually")

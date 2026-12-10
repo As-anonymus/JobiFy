@@ -21,6 +21,7 @@ from .pacing import is_active, seconds_until_active
 from .portals.base import (SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
                            supports_apply)
 from .scanner import DROP_TIMEOUT_SECONDS, STOPPED_PREFIX, needs_login_message
+from .takeover import TakeoverRegistry, TakeoverSession
 from .timeutil import local_day_bounds, now_utc
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,7 @@ NOT_EASY_APPLY = "Not Easy Apply \u2014 apply on the company site"
 PAUSED = "Paused"
 OUTSIDE_HOURS = "Outside active hours"
 CAP_REACHED = "Daily cap reached"
+TAKEOVER_RESTART = "take-over ended by restart"
 
 
 def is_portal_failure(reason: str) -> bool:
@@ -110,6 +112,7 @@ class ApplyQueue:
         screenshots_dir: Path,
         browser: BrowserManager | None = None,
         apply_timeout: float = APPLY_TIMEOUT_SECONDS,
+        takeovers: TakeoverRegistry | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._adapters = {name: a for name, a in adapters.items() if supports_apply(a)}
@@ -118,6 +121,7 @@ class ApplyQueue:
         self._screenshots_dir = Path(screenshots_dir)
         self._browser = browser
         self._apply_timeout = apply_timeout
+        self.takeovers = takeovers if takeovers is not None else TakeoverRegistry()
         self._scheduler = AsyncIOScheduler(
             job_defaults={"misfire_grace_time": None, "coalesce": True}
         )
@@ -188,6 +192,12 @@ class ApplyQueue:
                 app.status, app.updated_at = "queued", now
                 session.add(ApplicationEvent(application_id=app.id, kind="requeued", source="system",
                                              detail="server restarted", at=now))
+            # A take-over cannot outlive the process (its page and session are gone): back to the owner.
+            for app in session.scalars(select(Application).where(
+                    Application.status.in_(("takeover", "takeover_queued")))).all():
+                app.status, app.updated_at = "needs_answer", now
+                session.add(ApplicationEvent(application_id=app.id, kind="takeover_ended", source="system",
+                                             detail=TAKEOVER_RESTART, at=now))
             session.commit()
 
     # -- public API --------------------------------------------------------------------------
@@ -260,30 +270,46 @@ class ApplyQueue:
         if hold is not None:  # paused, needs login or stopped: resume / login-ok kick the queue again
             return None
         state = _portal_state(session, portal)
-        if state.next_apply_at is not None and state.next_apply_at > now:
-            return state.next_apply_at
 
+        # A take-over runs ahead of everything else on the portal and outside the pacing gap (the hold
+        # above still applies: pause, hours and the daily cap block it from starting).
         app = session.scalar(
             select(Application).join(Job, Job.id == Application.job_id)
-            .where(routed_to(portal), Application.status == "queued")
-            .order_by(Application.priority.desc(), Application.score.desc(), Application.id)
-            .limit(1))
-        if app is None:
-            return None
+            .where(routed_to(portal), Application.status == "takeover_queued")
+            .order_by(Application.updated_at, Application.id).limit(1))
+        takeover = None
+        if app is not None:
+            takeover = self.takeovers.get(app.id)
+            if takeover is None or takeover.ended:  # nobody is waiting for it any more
+                app.status, app.updated_at = "needs_answer", now
+                session.add(ApplicationEvent(application_id=app.id, kind="takeover_ended", source="system",
+                                             detail="take-over request lost", at=now))
+                session.commit()
+                return now
+        else:
+            if state.next_apply_at is not None and state.next_apply_at > now:
+                return state.next_apply_at
+            app = session.scalar(
+                select(Application).join(Job, Job.id == Application.job_id)
+                .where(routed_to(portal), Application.status == "queued")
+                .order_by(Application.priority.desc(), Application.score.desc(), Application.id)
+                .limit(1))
+            if app is None:
+                return None
         app_id = app.id
-        app.status, app.updated_at = "applying", now
+        app.status, app.updated_at = ("takeover" if takeover else "applying"), now
         session.commit()  # committed before the apply is awaited, so nothing else can pick this job
 
         # From here on every exit except cancellation (shutdown; start() requeues) leaves the job
         # out of `applying`.
         self._applying.add(portal)
         try:
-            result = await self._apply(session, portal, app_id)
+            result = await self._apply(session, portal, app_id, takeover)
         finally:
             self._applying.discard(portal)
 
         try:
-            self._record(session, portal, app, result)
+            self._record(session, portal, app, result, takeover=takeover)
             streak = self._note_outcome(state, result)
             state.next_apply_at = self._next_gap(ps)
             session.commit()
@@ -291,9 +317,11 @@ class ApplyQueue:
             self._failure_streak[portal] = streak
             if result is not None and external_kind(result.external_url) == "workday":
                 self.kick("workday")  # a job handed off to Workday is waiting there
+            self._end_takeover(takeover, app.status)
         except Exception as e:
             log.exception("recording the result for application %s failed", app_id)
             session.rollback()
+            self._end_takeover(takeover, "failed")
             return self._record_failure(portal, app_id, result, e)
         return state.next_apply_at if self.queued_count(session, portal) else None
 
@@ -336,14 +364,23 @@ class ApplyQueue:
             self._failure_streak[portal] = streak
             return state.next_apply_at if self.queued_count(session, portal) else None
 
-    async def _apply(self, session: Session, portal: str, app_id: int) -> ApplyResult | None:
+    def _end_takeover(self, takeover: TakeoverSession | None, status: str) -> None:
+        if takeover is not None:
+            self.takeovers.drop(takeover.app_id)
+            takeover.close(status)
+
+    async def _apply(self, session: Session, portal: str, app_id: int,
+                     takeover: TakeoverSession | None = None) -> ApplyResult | None:
         """The adapter's result; None when the portal hit a login wall."""
         budget = asyncio.timeout(self._apply_timeout)
         try:
             job = session.get(Application, app_id).job
             bank = AnswerBank(session.scalars(select(AnswerEntry)).all())
-            async with budget:
-                return await self._adapters[portal].apply(job, bank)
+            async with budget as deadline:
+                if takeover is None:
+                    return await self._adapters[portal].apply(job, bank)
+                takeover.watch(deadline)  # the time the owner drives does not count against the budget
+                return await self._adapters[portal].apply(job, bank, takeover=takeover)
         except PortalNeedsLogin:
             return None
         except TimeoutError as e:
@@ -360,11 +397,12 @@ class ApplyQueue:
         log.error("apply to application %s on %s crashed", app_id, portal, exc_info=e)
         return ApplyResult("failed", reason=f"Unexpected error: {str(e) or type(e).__name__}")
 
-    def _record(self, session: Session, portal: str, app: Application, result: ApplyResult | None) -> None:
+    def _record(self, session: Session, portal: str, app: Application, result: ApplyResult | None,
+                *, takeover: TakeoverSession | None = None) -> None:
         now = now_utc()
         app.updated_at = now
         if result is None:
-            app.status = "queued"
+            app.status = "needs_answer" if takeover is not None else "queued"
             kind, detail = "requeued", "login required"
             state = _portal_state(session, portal)
             state.health, state.last_error = "needs_login", needs_login_message(portal)
@@ -389,6 +427,9 @@ class ApplyQueue:
             self._save_html(app.id, result.page_html, now)
             kind, detail = "failed", result.reason
         session.add(ApplicationEvent(application_id=app.id, kind=kind, source=portal, detail=detail, at=now))
+        if takeover is not None:
+            session.add(ApplicationEvent(application_id=app.id, kind="takeover_ended", source=portal,
+                                         detail=takeover.reason or "done", at=now))
 
     @staticmethod
     def _hand_off(session: Session, app: Application, url: str) -> tuple[str, str]:

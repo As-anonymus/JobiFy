@@ -124,6 +124,8 @@ def test_every_api_route_requires_owner(client):
     for route in iter_route_contexts(client.app.routes):
         if not route.path.startswith("/api/") or route.path == "/api/health":
             continue
+        if route.methods is None:  # a WebSocket: it checks the session itself (tests/api/test_takeover_api.py)
+            continue
         path = re.sub(r"\{[^}]+\}", "1", route.path)
         for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
             r = client.request(method, path, json={})

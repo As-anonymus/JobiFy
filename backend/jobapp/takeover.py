@@ -1,0 +1,488 @@
+"""Take over: the owner finishes a stuck application from the phone through a live view of the app's
+browser tab.
+
+A `TakeoverSession` is handed the page by the portal adapter (`hand_over`), streams it as CDP screencast
+frames, relays the owner's taps, text, keys and scrolling back as CDP input, and ends on done, cancel
+or 15 idle minutes. Privacy: nothing the owner types is logged and frames are never stored.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+from collections.abc import Callable
+from typing import Any, Awaitable, Literal
+from urllib.parse import urlparse
+
+from .portals.base import SUBMIT_UNCONFIRMED, ApplyResult, apply_portal, can_queue
+
+log = logging.getLogger(__name__)
+
+TAKEOVER_PORTALS = ("naukri", "workday", "linkedin")
+ELIGIBLE_STATUSES = ("needs_answer", "failed")
+
+# Host allowlist per portal: the domain and its subdomains.
+ALLOWED_DOMAINS: dict[str, tuple[str, ...]] = {
+    "naukri": ("naukri.com",),
+    "workday": ("myworkdayjobs.com", "myworkday.com", "workday.com"),
+    "linkedin": ("linkedin.com",),
+}
+
+IDLE_TIMEOUT_S = 15 * 60
+IDLE_WARNING_S = 13 * 60
+GRACE_S = 30.0  # a dropped socket may reconnect (phone locked) within this long
+FPS = 2.0
+JPEG_QUALITY = 60
+MAX_WIDTH = 1280
+VIEWPORT = {"width": 1280, "height": 900}
+MAX_TEXT = 2000
+POPUP_LOAD_MS = 10_000
+
+KEYS: dict[str, tuple[str, int, str | None]] = {  # key -> (code, windowsVirtualKeyCode, text)
+    "Enter": ("Enter", 13, "\r"),
+    "Backspace": ("Backspace", 8, None),
+    "Tab": ("Tab", 9, None),
+    "Escape": ("Escape", 27, None),
+    "ArrowUp": ("ArrowUp", 38, None),
+    "ArrowDown": ("ArrowDown", 40, None),
+    "ArrowLeft": ("ArrowLeft", 37, None),
+    "ArrowRight": ("ArrowRight", 39, None),
+}
+
+def host_of(url: str) -> str:
+    return (urlparse(url or "").hostname or "").lower()
+
+
+def host_allowed(portal: str, url: str) -> bool:
+    if (url or "").strip() in ("", "about:blank"):
+        return True
+    if urlparse(url).scheme not in ("http", "https"):
+        return False
+    host = host_of(url)
+    return any(host == d or host.endswith("." + d) for d in ALLOWED_DOMAINS.get(portal, ()))
+
+
+def takeover_eligible(app) -> bool:
+    """needs_answer, or failed (never a Submit that may already have gone out), on a portal with an adapter."""
+    job = app.job
+    if app.status not in ELIGIBLE_STATUSES or getattr(job, "invite_kind", None) in ("form", "mail"):
+        return False
+    if app.status == "failed" and (app.last_error or "").startswith(("Submitted", SUBMIT_UNCONFIRMED)):
+        return False
+    return apply_portal(job) in TAKEOVER_PORTALS and can_queue(job)
+
+
+class TakeoverSession:
+    def __init__(self, app_id: int, portal: str, *, prior_status: str = "needs_answer",
+                 idle_timeout: float = IDLE_TIMEOUT_S, warn_after: float = IDLE_WARNING_S,
+                 fps: float = FPS, grace: float = GRACE_S,
+                 on_abandon: Callable[[], None] | None = None) -> None:
+        self.app_id, self.portal, self.prior_status = app_id, portal, prior_status
+        self.idle_timeout, self.warn_after, self.fps, self.grace = idle_timeout, warn_after, fps, grace
+        self.on_abandon = on_abandon
+        self.state: str = "waiting"
+        self.host: str | None = None
+        self.ended = False
+        self.reason: str | None = None
+        self.resumed = False  # loop guard: one resume after "I'm done", then never a second hand-over
+        self._cancel_early: str | None = None
+        self._spent: str | None = None
+        self._outcome: asyncio.Future[str] | None = None
+        self._subscribers: list[asyncio.Queue] = []
+        self._watched: list[Any] = []  # asyncio.Timeout objects to push back by the time spent handed over
+        self._after: list[Callable[[float], None]] = []
+        self._page = None
+        self._current = None  # the page being streamed (the main page, or an allowed popup)
+        self._cdp = None
+        self._latest: tuple[str, int, int] | None = None
+        self._fresh = False
+        self._last_input = 0.0
+        self._tasks: set[asyncio.Task] = set()
+        self._grace_task: asyncio.Task | None = None
+        self._ctx_listener = None
+
+    # -- adapter side ------------------------------------------------------------------------------
+
+    def watch(self, timeout_obj) -> None:
+        """An asyncio.Timeout whose deadline must not run while the owner drives."""
+        self._watched.append(timeout_obj)
+
+    def after_handover(self, fn: Callable[[float], None]) -> None:
+        """Called with the seconds spent handed over (for deadlines kept as loop times)."""
+        self._after.append(fn)
+
+    async def hand_over(self, page) -> Literal["done", "cancel", "timeout", "guard"]:
+        """Block with the page open until the owner is done, cancels, or goes idle. "guard": a second
+        hand-over after a resume is refused (the caller returns its result as it is)."""
+        if self.resumed:
+            return "guard"
+        if self._spent is not None:
+            return self._spent  # type: ignore[return-value]  # cancelled / timed out: never handed over again
+        loop = asyncio.get_running_loop()
+        if self._cancel_early is not None or self.ended:
+            return "cancel"
+        started = loop.time()
+        self._outcome = loop.create_future()
+        self._page = self._current = page
+        self._last_input = started
+        self._set_state("live")
+        paused = self._pause_deadlines(loop.time())
+        original = None
+        watchdog = loop.create_task(self._watch_idle())
+        pump = loop.create_task(self._pump())
+        try:
+            original = getattr(page, "viewport_size", None)
+            try:
+                await page.set_viewport_size(VIEWPORT)
+            except Exception:
+                log.warning("take over %s: could not set the viewport", self.app_id)
+            await self._start_stream(page)
+            self._ctx_listener = self._on_popup
+            try:
+                page.context.on("page", self._ctx_listener)
+            except Exception:
+                self._ctx_listener = None
+            outcome = await self._outcome
+        finally:
+            for t in (watchdog, pump):
+                t.cancel()
+            await self._stop_stream()
+            if self._ctx_listener is not None:
+                try:
+                    page.context.remove_listener("page", self._ctx_listener)
+                except Exception:
+                    pass
+            if original:
+                try:
+                    await page.set_viewport_size(original)
+                except Exception:
+                    pass
+            elapsed = loop.time() - started
+            for tm, remaining in paused:
+                try:
+                    tm.reschedule(loop.time() + remaining)
+                except Exception:
+                    pass
+            for fn in self._after:
+                try:
+                    fn(elapsed)
+                except Exception:
+                    pass
+            self._outcome = None
+        if outcome == "done":
+            self.resumed = True
+        else:
+            self._spent = outcome
+        self.reason = outcome
+        return outcome  # type: ignore[return-value]
+
+    def _pause_deadlines(self, now: float) -> list[tuple[Any, float]]:
+        """Stop the adapter's deadlines for as long as the owner drives; each gets its remaining time back."""
+        paused = []
+        for tm in self._watched:
+            try:
+                when = tm.when()
+                if when is not None and not tm.expired():
+                    paused.append((tm, max(0.0, when - now)))
+                    tm.reschedule(None)
+            except Exception:
+                pass
+        return paused
+
+    # -- owner side ----------------------------------------------------------------------------------
+
+    def done(self) -> None:
+        self._finish("done")
+
+    def cancel(self) -> None:
+        if self._outcome is None and not self.ended:
+            self._cancel_early = "cancel"  # before hand-over: hand_over returns "cancel" at once
+        self._finish("cancel")
+
+    def _finish(self, outcome: str) -> None:
+        if self._outcome is not None and not self._outcome.done():
+            self._outcome.set_result(outcome)
+
+    def touch(self) -> None:
+        self._last_input = asyncio.get_running_loop().time()
+        if self.state == "warning":
+            self._set_state("live")
+
+    # -- stream out ----------------------------------------------------------------------------------
+
+    def subscribe(self) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=8)
+        self._subscribers.append(q)
+        if self._grace_task is not None:
+            self._grace_task.cancel()
+            self._grace_task = None
+        q.put_nowait(self._state_msg())
+        if self._latest is not None and self.state in ("live", "warning"):
+            q.put_nowait(self._frame_msg())
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        if q in self._subscribers:
+            self._subscribers.remove(q)
+        if not self._subscribers:
+            self.arm_abandon()
+
+    def arm_abandon(self) -> None:
+        """Nobody is watching: end the session after the grace period unless the phone comes back."""
+        if self.ended or self.on_abandon is None:
+            return
+        if self._grace_task is not None:
+            self._grace_task.cancel()
+        self._grace_task = asyncio.get_running_loop().create_task(self._abandon_after_grace())
+
+    async def _abandon_after_grace(self) -> None:
+        await asyncio.sleep(self.grace)
+        if not self._subscribers and not self.ended and self.on_abandon is not None:
+            self.on_abandon()
+
+    def _state_msg(self) -> dict:
+        msg: dict = {"type": "state", "state": self.state}
+        if self.state == "offhost" and self.host:
+            msg["host"] = self.host
+        return msg
+
+    def _frame_msg(self) -> dict:
+        data, w, h = self._latest  # type: ignore[misc]
+        return {"type": "frame", "data": data, "w": w, "h": h}
+
+    def _publish(self, msg: dict) -> None:
+        for q in self._subscribers:
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            q.put_nowait(msg)
+
+    def _set_state(self, state: str, host: str | None = None) -> None:
+        if state == self.state and host == self.host:
+            return
+        self.state, self.host = state, host
+        self._publish(self._state_msg())
+
+    def close(self, status: str, reason: str | None = None) -> None:
+        """The session is over; tell every listener the application's new status."""
+        if self.ended:
+            return
+        self.ended = True
+        self.reason = reason or self.reason or "done"
+        self.state = "ended"
+        self._publish({"type": "state", "state": "ended", "reason": self.reason, "status": status})
+        if self._grace_task is not None:
+            self._grace_task.cancel()
+        for t in list(self._tasks):
+            t.cancel()
+
+    # -- timers --------------------------------------------------------------------------------------
+
+    async def _watch_idle(self) -> None:
+        loop = asyncio.get_running_loop()
+        tick = max(0.01, min(1.0, self.idle_timeout / 20))
+        while True:
+            await asyncio.sleep(tick)
+            idle = loop.time() - self._last_input
+            if idle >= self.idle_timeout:
+                self._finish("timeout")
+                return
+            if idle >= self.warn_after and self.state == "live":
+                self._set_state("warning")
+
+    async def _pump(self) -> None:
+        """~2 fps: follow the allowlist and send the newest frame (CDP sends frames only on change)."""
+        while True:
+            await asyncio.sleep(1.0 / self.fps)
+            self._check_host()
+            if self.state in ("live", "warning") and self._fresh and self._latest is not None:
+                self._fresh = False
+                self._publish(self._frame_msg())
+
+    def _check_host(self) -> None:
+        page = self._current
+        if page is None:
+            return
+        try:
+            url = page.url
+        except Exception:
+            return
+        if host_allowed(self.portal, url):
+            if self.state == "offhost":
+                self._fresh = True
+                self._set_state("live")
+        else:
+            self._set_state("offhost", host_of(url) or "another site")
+
+    # -- CDP -----------------------------------------------------------------------------------------
+
+    async def _start_stream(self, page) -> None:
+        self._cdp = await page.context.new_cdp_session(page)
+        self._cdp.on("Page.screencastFrame", self._on_frame)
+        await self._cdp.send("Page.startScreencast", {
+            "format": "jpeg", "quality": JPEG_QUALITY, "maxWidth": MAX_WIDTH, "everyNthFrame": 1})
+
+    async def _stop_stream(self) -> None:
+        cdp, self._cdp = self._cdp, None
+        if cdp is None:
+            return
+        try:
+            await cdp.send("Page.stopScreencast")
+        except Exception:
+            pass
+        try:
+            await cdp.detach()
+        except Exception:
+            pass
+
+    def _on_frame(self, params: dict) -> None:
+        meta = params.get("metadata") or {}
+        w = int(meta.get("deviceWidth") or VIEWPORT["width"])
+        h = int(meta.get("deviceHeight") or VIEWPORT["height"])
+        self._latest, self._fresh = (params["data"], w, h), True
+        cdp, sid = self._cdp, params.get("sessionId")
+        if cdp is not None and sid is not None:
+            self._spawn(self._ack(cdp, sid))
+
+    @staticmethod
+    async def _ack(cdp, sid) -> None:
+        try:
+            await cdp.send("Page.screencastFrameAck", {"sessionId": sid})
+        except Exception:
+            pass
+
+    def _spawn(self, coro: Awaitable) -> None:
+        task = asyncio.get_running_loop().create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    # -- popups --------------------------------------------------------------------------------------
+
+    def _on_popup(self, popup) -> None:
+        if popup is self._page:
+            return
+        self._spawn(self._vet_popup(popup))
+
+    async def _vet_popup(self, popup) -> None:
+        try:
+            await popup.wait_for_load_state("domcontentloaded", timeout=POPUP_LOAD_MS)
+        except Exception:
+            pass
+        try:
+            if not host_allowed(self.portal, popup.url):
+                await popup.close()
+                return
+            await self._follow(popup)
+            popup.on("close", lambda *_: self._spawn(self._follow(self._page)))
+        except Exception:
+            log.debug("take over %s: vetting a popup failed", self.app_id)
+
+    async def _follow(self, page) -> None:
+        if self.ended or self._outcome is None or page is self._current:
+            return
+        await self._stop_stream()
+        self._current = page
+        try:
+            await self._start_stream(page)
+        except Exception:
+            log.debug("take over %s: switching the stream failed", self.app_id)
+
+    # -- input -----------------------------------------------------------------------------------------
+
+    async def handle_input(self, msg: Any) -> None:
+        """One client message. Counts as owner input; ignored unless the allowlisted page is live."""
+        if self._outcome is None or self.ended:
+            return
+        self.touch()
+        cdp = self._cdp
+        if cdp is None or self.state == "offhost" or not isinstance(msg, dict):
+            return
+        try:
+            for method, params in self._to_cdp(msg):
+                await cdp.send(method, params)
+        except Exception as e:  # never log the message: it may hold what the owner typed
+            log.warning("take over %s: input relay failed (%s)", self.app_id, type(e).__name__)
+
+    @staticmethod
+    def _num(v) -> float | None:
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            return None
+        return float(v)
+
+    def _to_cdp(self, msg: dict) -> list[tuple[str, dict]]:
+        kind = msg.get("type")
+        if kind == "tap":
+            x, y = self._num(msg.get("x")), self._num(msg.get("y"))
+            if x is None or y is None:
+                return []
+            base = {"x": x, "y": y, "button": "left", "clickCount": 1}
+            return [("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y}),
+                    ("Input.dispatchMouseEvent", {**base, "type": "mousePressed", "buttons": 1}),
+                    ("Input.dispatchMouseEvent", {**base, "type": "mouseReleased", "buttons": 0})]
+        if kind == "text":
+            text = msg.get("text")
+            if not isinstance(text, str) or not text:
+                return []
+            return [("Input.insertText", {"text": text[:MAX_TEXT]})]
+        if kind == "key":
+            spec = KEYS.get(msg.get("key"))  # type: ignore[arg-type]
+            if spec is None:
+                return []
+            code, vk, text = spec
+            down = {"type": "keyDown", "key": msg["key"], "code": code, "windowsVirtualKeyCode": vk,
+                    "nativeVirtualKeyCode": vk}
+            if text:
+                down["text"] = text
+            return [("Input.dispatchKeyEvent", down),
+                    ("Input.dispatchKeyEvent", {"type": "keyUp", "key": msg["key"], "code": code,
+                                                "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk})]
+        if kind == "wheel":
+            x, y, dy = self._num(msg.get("x")), self._num(msg.get("y")), self._num(msg.get("dy"))
+            if x is None or y is None or dy is None:
+                return []
+            return [("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": dy})]
+        return []
+
+
+class TakeoverRegistry:
+    """The live sessions. At most one at a time across all portals (a second request is a 409)."""
+
+    def __init__(self) -> None:
+        self._sessions: dict[int, TakeoverSession] = {}
+
+    def live(self) -> TakeoverSession | None:
+        return next(iter(self._sessions.values()), None)
+
+    def get(self, app_id: int) -> TakeoverSession | None:
+        return self._sessions.get(app_id)
+
+    def add(self, session: TakeoverSession) -> None:
+        if self._sessions:
+            raise RuntimeError("a take over is already live")
+        self._sessions[session.app_id] = session
+
+    def drop(self, app_id: int) -> None:
+        self._sessions.pop(app_id, None)
+
+
+async def drive(session: TakeoverSession, page, result: ApplyResult, *,
+                confirmed: Callable[[], Awaitable[bool]],
+                resume: Callable[[], Awaitable[ApplyResult]]) -> ApplyResult:
+    """The adapters' shared take-over step. `result` is where the flow got stuck (needs_answer, or a
+    failure); the page is handed to the owner. After "I'm done":
+      * a confirmation page means applied;
+      * a stuck question (not a challenge) resumes the adapter's loop once (typed values stay on the page);
+      * a failure, or a page where a challenge was involved, is only checked for a confirmation.
+    A second stop is not handed over again (loop guard); cancel and timeout return `result` unchanged."""
+    if result.outcome == "applied" or result.external_url:
+        return result
+    outcome = await session.hand_over(page)
+    if outcome != "done":
+        return result
+    if await confirmed():
+        return ApplyResult("applied", used_entry_ids=result.used_entry_ids)
+    if result.outcome != "needs_answer":
+        return result
+    return await resume()  # a second stop is returned as it is: no automatic re-entry

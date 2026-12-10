@@ -1,0 +1,142 @@
+"""Take over endpoints: start, done, cancel, and the live stream (WebSocket, owner-only)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from jobapp.api.applications import _get, _kick
+from jobapp.auth import require_owner
+from jobapp.db import get_session
+from jobapp.models import Application, ApplicationEvent
+from jobapp.portals.base import apply_portal
+from jobapp.takeover import TakeoverRegistry, TakeoverSession, takeover_eligible
+from jobapp.timeutil import now_utc
+
+log = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api", tags=["takeover"])
+
+CLOSE_UNAUTHENTICATED = 4401
+CLOSE_BAD_ORIGIN = 4403
+
+
+def _cancel_waiting(engine, registry: TakeoverRegistry, app_id: int, reason: str = "cancel") -> None:
+    """End a session by the owner's (or a dropped socket's) cancel: a queued one never started, so the
+    application goes straight back; a running one is told to stop and its apply records the result."""
+    sess = registry.get(app_id)
+    if sess is None:
+        return
+    with Session(engine) as db:
+        app = db.get(Application, app_id)
+        if app is not None and app.status == "takeover_queued":
+            now = now_utc()
+            app.status, app.updated_at = sess.prior_status, now
+            db.add(ApplicationEvent(application_id=app_id, kind="takeover_ended", source="owner",
+                                    detail=reason, at=now))
+            db.commit()
+            registry.drop(app_id)
+            sess.close(app.status, reason)
+            return
+    sess.cancel()
+
+
+@router.post("/applications/{app_id}/takeover", status_code=202, dependencies=[Depends(require_owner)])
+async def start(app_id: int, request: Request, session: Session = Depends(get_session)) -> dict:
+    app = _get(session, app_id)
+    if not takeover_eligible(app):
+        raise HTTPException(status_code=409, detail="Take over isn't available for this application")
+    registry: TakeoverRegistry = request.app.state.takeovers
+    if registry.live() is not None:
+        raise HTTPException(status_code=409, detail="Another take over is already live")
+    engine = request.app.state.engine
+    sess = TakeoverSession(app.id, apply_portal(app.job), prior_status=app.status,
+                           on_abandon=lambda: _cancel_waiting(engine, registry, app_id, "cancel"))
+    registry.add(sess)
+    now = now_utc()
+    app.status, app.priority, app.updated_at = "takeover_queued", True, now
+    session.add(ApplicationEvent(application_id=app.id, kind="takeover_queued", source="owner", at=now))
+    session.commit()
+    sess.arm_abandon()  # nobody ever opening the stream must not hold the portal forever
+    _kick(request, sess.portal)
+    return {"status": "takeover_queued"}
+
+
+@router.post("/takeover/{app_id}/done", status_code=204, dependencies=[Depends(require_owner)])
+async def done(app_id: int, request: Request) -> Response:
+    sess = request.app.state.takeovers.get(app_id)
+    if sess is not None:
+        sess.done()
+    return Response(status_code=204)
+
+
+@router.post("/takeover/{app_id}/cancel", status_code=204, dependencies=[Depends(require_owner)])
+async def cancel(app_id: int, request: Request) -> Response:
+    _cancel_waiting(request.app.state.engine, request.app.state.takeovers, app_id)
+    return Response(status_code=204)
+
+
+def _origin_ok(ws: WebSocket) -> bool:
+    """A browser always sends Origin on a WebSocket; it must be this server's own address."""
+    origin = ws.headers.get("origin")
+    if not origin:
+        return False
+    allowed = {ws.headers.get("host", "").lower(), ws.headers.get("x-forwarded-host", "").lower(),
+               urlparse(ws.app.state.settings.public_base_url).netloc.lower()}
+    allowed.discard("")
+    return urlparse(origin).netloc.lower() in allowed
+
+
+@router.websocket("/takeover/{app_id}/stream")
+async def stream(ws: WebSocket, app_id: int) -> None:
+    await ws.accept()  # accepted first so the phone can read the close code
+    if not ws.session.get("user"):
+        await ws.close(code=CLOSE_UNAUTHENTICATED)
+        return
+    if not _origin_ok(ws):
+        await ws.close(code=CLOSE_BAD_ORIGIN)
+        return
+    sess = ws.app.state.takeovers.get(app_id)
+    if sess is None:
+        with Session(ws.app.state.engine) as db:
+            app = db.get(Application, app_id)
+            status = app.status if app is not None else ""
+        await ws.send_json({"type": "state", "state": "ended", "reason": "cancel", "status": status})
+        await ws.close()
+        return
+
+    q = sess.subscribe()
+
+    async def send_loop() -> None:
+        while True:
+            msg = await q.get()
+            await ws.send_text(json.dumps(msg))
+            if msg.get("type") == "state" and msg.get("state") == "ended":
+                return
+
+    async def receive_loop() -> None:
+        while True:
+            raw = await ws.receive_text()
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                continue
+            await sess.handle_input(msg)
+
+    sender = asyncio.create_task(send_loop())
+    receiver = asyncio.create_task(receive_loop())
+    try:
+        await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for t in (sender, receiver):
+            t.cancel()
+        sess.unsubscribe(q)
+        try:
+            await ws.close()
+        except Exception:
+            pass

@@ -17,6 +17,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
 from jobapp.answers import AnswerBank, Question
+from jobapp.takeover import TakeoverSession, drive
 from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, SUBMIT_UNCONFIRMED, ApplyResult, PortalNeedsLogin
 
 NEEDS_LOGIN_MESSAGE = LINKEDIN_NEEDS_LOGIN_MESSAGE
@@ -217,7 +218,8 @@ def unwrap_link(href: str) -> str:
     return href
 
 
-async def apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company: str) -> ApplyResult:
+async def apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company: str,
+                        takeover: TakeoverSession | None = None) -> ApplyResult:
     """From an opened job page: Easy Apply through the dialog, or hand back the external Apply link."""
     await raise_if_challenge(page)
     try:
@@ -244,7 +246,7 @@ async def apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, company
             await raise_if_challenge(page, check_text=True)
     else:
         return ApplyResult("failed", reason="Easy Apply dialog did not open")
-    return await run_dialog(page, bank, resume_path, company)
+    return await run_dialog(page, bank, resume_path, company, takeover=takeover)
 
 
 async def _wait_for_step(page: Page, confirm_ms: int = LOAD_MS) -> bool:
@@ -257,36 +259,58 @@ async def _wait_for_step(page: Page, confirm_ms: int = LOAD_MS) -> bool:
         return False
 
 
+async def is_sent(page: Page) -> bool:
+    """LinkedIn's "sent" message is showing (inside the dialog, an alert region or a toast)."""
+    try:
+        return await page.locator(SENT_REGIONS).get_by_text(SENT_TEXT).first.is_visible()
+    except PlaywrightError:
+        return False
+
+
 async def run_dialog(page: Page, bank: AnswerBank, resume_path: Path, company: str,
-                     confirm_ms: int = CONFIRM_MS) -> ApplyResult:
+                     confirm_ms: int = CONFIRM_MS, takeover: TakeoverSession | None = None) -> ApplyResult:
     used: list[int] = []  # answer-bank entries used on any step
+
+    async def stop(dlg, result: ApplyResult) -> ApplyResult:
+        """End the run at a step it cannot complete. With a take-over the owner gets the open dialog first;
+        "I'm done" then re-reads it (sent = applied; a question resumes the stepper once)."""
+        if takeover is not None:
+            handed = await drive(takeover, page, result, confirmed=lambda: is_sent(page),
+                                 resume=lambda: run_dialog(page, bank, resume_path, company, confirm_ms,
+                                                           takeover=takeover))
+            if handed is not result:
+                if handed.outcome == "applied":
+                    await _close_confirmation(page)
+                return handed  # applied, or the resumed run (which stopped itself)
+        return await _stop(page, dlg, result)
+
     for _ in range(MAX_STEPS):
         await raise_if_challenge(page)
         dlg = page.locator(DIALOG).first
         if not await _wait_for_step(page):
             await raise_if_challenge(page, check_text=True)
-            return await _stop(page, dlg, ApplyResult("failed", reason="Easy Apply dialog did not load",
+            return await stop(dlg, ApplyResult("failed", reason="Easy Apply dialog did not load",
                                                       used_entry_ids=tuple(used)))
         fields = await dlg.evaluate(READ_JS)
         plan = _Plan(used=used)
         failure = await _fill(page, dlg, fields, bank, resume_path, plan)
         if failure:
-            return await _stop(page, dlg, ApplyResult("failed", reason=failure, used_entry_ids=tuple(plan.used)))
+            return await stop(dlg, ApplyResult("failed", reason=failure, used_entry_ids=tuple(plan.used)))
         if plan.questions:  # also on the Submit step: never submit with a required field unanswered
-            return await _stop(page, dlg, ApplyResult("needs_answer", questions=tuple(plan.questions),
+            return await stop(dlg, ApplyResult("needs_answer", questions=tuple(plan.questions),
                                                       used_entry_ids=tuple(plan.used)))
         if await dlg.get_by_role("button", name="Submit application", exact=True).count():
             return await _review_and_submit(page, dlg, confirm_ms, used)
         advance = dlg.get_by_role("button", name=re.compile(r"^(Next|Review|Continue)$"))
         if not await advance.count():
-            return await _stop(page, dlg, ApplyResult("failed", reason="No Next button in the Easy Apply dialog",
+            return await stop(dlg, ApplyResult("failed", reason="No Next button in the Easy Apply dialog",
                                                       used_entry_ids=tuple(plan.used)))
         before = await dlg.evaluate(SIGNATURE_JS)
         await advance.first.click(timeout=CLICK_MS)
         if not await _changed(page, before):
             await raise_if_challenge(page, check_text=True)  # a CAPTCHA overlay is the owner's, not a failed job
             problem = await _error_text(page)
-            return await _stop(page, dlg, ApplyResult(
+            return await stop(dlg, ApplyResult(
                 "failed", reason="Easy Apply step did not advance" + (f": {problem}" if problem else ""),
                 used_entry_ids=tuple(plan.used)))
     return await _stop(page, page.locator(DIALOG).first, ApplyResult("failed", reason="Easy Apply has too many steps"))

@@ -151,3 +151,10 @@ async def test_fit_window_ignored_when_headless(monkeypatch, tmp_path):
     _patch(monkeypatch, pw, [])
     await BrowserManager(tmp_path, headless=True, fit_window=True).context("naukri")
     assert pw.kwargs["viewport"] == {"width": 1366, "height": 860} and "no_viewport" not in pw.kwargs
+
+
+async def test_context_keeps_the_renderer_running_behind_other_windows(tmp_path, monkeypatch):
+    pw = FakePw([FakeCtx()])
+    _patch(monkeypatch, pw, [])
+    await BrowserManager(tmp_path).context("naukri")
+    assert {"--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"} <= set(pw.kwargs["args"])

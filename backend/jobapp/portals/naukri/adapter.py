@@ -18,6 +18,7 @@ from jobapp.browser import BrowserManager
 from jobapp.matching import ProfileSpec
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError, PortalNeedsLogin
 from jobapp.portals.naukri import selectors as S
+from jobapp.takeover import TakeoverSession, drive
 from jobapp.portals.naukri.chatbot import ApplyTraffic, Delay, PlaywrightChatbotPage, human_delay, run_chatbot
 from jobapp.portals.naukri.filters import build_search_url
 from jobapp.portals.naukri.invites import parse_invites
@@ -297,19 +298,32 @@ class NaukriAdapter:
         return JobDetail(description=posting.description, emails=extract_emails(posting.description),
                          complete=False)
 
-    async def apply(self, job: Job, bank: AnswerBank) -> ApplyResult:
+    async def apply(self, job: Job, bank: AnswerBank, *, takeover: TakeoverSession | None = None) -> ApplyResult:
         """Apply on the job page in the portal's own Chrome. Raises PortalNeedsLogin on a login wall
-        or challenge; every other problem is a `failed` result with a reason and a screenshot."""
+        or challenge; every other problem is a `failed` result with a reason and a screenshot.
+
+        With a `takeover` session, a question the bank cannot answer (or a failure) hands the open page to
+        the owner; "I'm done" re-reads it (a confirmation is applied; a stuck chatbot resumes once)."""
         ctx = await self._browser.context(self.name)
         page = await ctx.new_page()
         traffic = ApplyTraffic(job.portal_job_id)
         page.on("response", traffic.on_response)
         try:
             try:
-                async with asyncio.timeout(APPLY_DEADLINE_SECONDS):
+                async with asyncio.timeout(APPLY_DEADLINE_SECONDS) as deadline:
+                    if takeover is not None:
+                        takeover.watch(deadline)
                     result = await self._apply_on(page, job, bank, traffic)
-                if result.outcome == "failed" and traffic.auth_failed():
-                    raise PortalNeedsLogin("Naukri login required")
+                    if result.outcome == "failed" and traffic.auth_failed():
+                        raise PortalNeedsLogin("Naukri login required")
+                    if takeover is not None:
+                        chatbot = PlaywrightChatbotPage(page, traffic)
+
+                        async def confirmed() -> bool:
+                            return await chatbot.outcome() == "applied"
+
+                        result = await drive(takeover, page, result, confirmed=confirmed,
+                                             resume=lambda: run_chatbot(chatbot, bank, self._apply_delay))
             except PortalNeedsLogin:
                 raise
             except TimeoutError:

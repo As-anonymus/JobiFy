@@ -266,6 +266,11 @@ class PlaywrightApplyPage:
         self.finalized = False  # POST .../finalize answered 200 (notes §10)
         page.on("response", self._on_response)
 
+    @property
+    def raw(self):
+        """The Playwright page (Take over streams and drives it)."""
+        return self._page
+
     def _on_response(self, response) -> None:
         try:
             if (response.request.method == "POST" and response.status == 200
