@@ -304,18 +304,29 @@ export default function Review() {
   return (
     <div className="screen review" ref={scroll.ref} onScroll={scroll.onScroll}>
       <h2>Review</h2>
-      <input
-        type="search"
-        className="search"
-        aria-label="Search jobs"
-        placeholder="Search title, company or skill"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <div className="frow">
-        <button type="button" className={`btn sec fbtn${activeChips.length ? " on" : ""}`} onClick={() => setFiltersOpen(true)}>
-          {activeChips.length ? `Filters · ${activeChips.length}` : "Filters"}
+      <div className="searchbox">
+        <input
+          type="search"
+          className="search"
+          aria-label="Search jobs"
+          placeholder="Search title, company or skill"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <button
+          type="button"
+          className={`fbtn${activeChips.length ? " on" : ""}`}
+          aria-label={activeChips.length ? `Filters · ${activeChips.length}` : "Filters"}
+          onClick={() => setFiltersOpen(true)}
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 6h16M7 12h10M10 18h4" />
+          </svg>
+          {activeChips.length > 0 && <span className="fbadge" aria-hidden="true">{activeChips.length}</span>}
         </button>
+      </div>
+      <div className="frow">
         {activeChips.length > 0 && (
           <div className="fchips" role="group" aria-label="Active filters">
             {activeChips.map((a) => (

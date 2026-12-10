@@ -367,8 +367,14 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 
 /* Review: filter chips, job cards */
 .frow { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }
-.frow .fbtn { flex: none; width: auto; padding: 0 var(--space-3); }
-.frow .fbtn.on { background: var(--accent-soft); color: var(--accent); }
+.searchbox { position: relative; margin-bottom: 12px; }
+.searchbox .search { margin-bottom: 0; padding-right: 48px; }
+.searchbox .fbtn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px;
+  display: grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--muted); }
+.searchbox .fbtn.on { color: var(--accent); background: var(--accent-soft); }
+.searchbox .fbadge { position: absolute; top: 3px; right: 3px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 8px; background: var(--accent); color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
+.frow:empty { display: none; }
 .fchips { display: flex; gap: var(--space-2); overflow-x: auto; min-width: 0; padding: 6px 0; scrollbar-width: none; }
 .fchips::-webkit-scrollbar { display: none; }
 .fchips .achip { flex: none; margin: 0; min-height: 32px; padding: 0 0 0 10px; gap: 0; border-radius: var(--radius-chip); background: var(--accent-soft); color: var(--accent); }
