@@ -30,7 +30,7 @@ def test_init_db_seeds_and_is_idempotent(engine):
     db.init_db(engine)
     with Session(engine) as s:
         assert s.query(PortalSettings).count() == 2
-        assert s.query(PortalState).count() == 2
+        assert s.query(PortalState).count() == 5
         assert s.query(AppSettings).count() == 1
 
 

@@ -15,6 +15,8 @@ APPLICATION_STATUSES = (
     "failed", "skipped", "interview", "rejected", "offer",
 )
 PORTALS = ("naukri", "workday")
+# Apify-backed discovery sources: own PortalState only, no apply caps or pacing fields.
+SOURCE_PORTALS = ("linkedin", "careers", "linkedin_posts")
 
 
 def _tstamp(**kw):
@@ -179,6 +181,18 @@ class AppSettings(Base):
     paused: Mapped[bool] = mapped_column(default=False)
     daily_mail_cap: Mapped[int] = mapped_column(default=15)
     tailor_enabled: Mapped[bool] = mapped_column(default=False)
+    # Overall monthly Apify spend ceiling in USD (the plan limit is 5).
+    apify_cap_usd: Mapped[float] = mapped_column(default=4.50)
+
+
+class ApifyUsage(Base):
+    """The app's own Apify spend: items x per-item price, per UTC month and source."""
+    __tablename__ = "apify_usage"
+
+    month: Mapped[str] = mapped_column(primary_key=True)  # YYYY-MM (UTC)
+    source: Mapped[str] = mapped_column(primary_key=True)
+    items: Mapped[int] = mapped_column(default=0)
+    usd: Mapped[float] = mapped_column(default=0.0)
 
 
 class AnswerEntry(Base):
@@ -265,6 +279,9 @@ def ensure_defaults(session: Session) -> None:
     for portal in PORTALS:
         if session.get(PortalSettings, portal) is None:
             session.add(PortalSettings(portal=portal))
+        if session.get(PortalState, portal) is None:
+            session.add(PortalState(portal=portal))
+    for portal in SOURCE_PORTALS:
         if session.get(PortalState, portal) is None:
             session.add(PortalState(portal=portal))
     if session.get(AppSettings, 1) is None:
