@@ -30,39 +30,63 @@ const SEGMENTS = ["ready", "needs_answer", "skipped"] as const;
 type Segment = (typeof SEGMENTS)[number];
 type Lists = Record<Segment, ApplicationCard[]>;
 interface Filters {
-  source: string | null;
-  mode: string | null;
-  place: string | null;
+  source: string[]; // job.portal values
+  found: string[]; // found_label values
+  mode: string[];
+  place: string[];
   posted: number | null;
+  score: number | null;
 }
+type MultiKey = "source" | "found" | "mode" | "place";
 const POSTED_DAYS = [1, 3, 7];
+const SCORES = [60, 70, 80];
+const TOP_PLACES = 8;
+const PORTAL_LABELS: Record<string, string> = {
+  naukri: "Naukri",
+  workday: "Workday",
+  linkedin: "LinkedIn",
+  careers: "Company careers",
+  linkedin_posts: "LinkedIn posts",
+};
+const portalLabel = (p: string) => PORTAL_LABELS[p] ?? chipLabel(p);
+const csv = (v: string | null) => (v ? v.split(",").map((x) => x.trim()).filter(Boolean) : []);
 const MODE_ORDER = ["remote", "hybrid", "office"];
 const DAY_MS = 86_400_000;
 /** Review's skip, mark-applied and apply, so settling can tell whether another is still in flight. */
 const ACT_KEY = ["review-act"];
 
-/** The places in a location ("Pune / Bengaluru, India" → Pune, Bengaluru, India), first spelling kept,
- * deduped ignoring case. */
-function placesIn(cards: ApplicationCard[]): string[] {
-  const seen = new Map<string, string>();
+/** Places by number of cards they appear in (most first, ties keep first-seen order). */
+function placesByCount(cards: ApplicationCard[]): string[] {
+  const names = new Map<string, string>();
+  const counts = new Map<string, number>();
   for (const c of cards) {
+    const here = new Set<string>();
     for (const part of c.job.location_text.split(/[,/]/)) {
       const p = part.trim();
-      if (p && !seen.has(p.toLowerCase())) seen.set(p.toLowerCase(), p);
+      if (!p) continue;
+      const k = p.toLowerCase();
+      if (!names.has(k)) names.set(k, p);
+      here.add(k);
     }
+    for (const k of here) counts.set(k, (counts.get(k) ?? 0) + 1);
   }
-  return [...seen.values()];
+  return [...names.keys()].sort((a, b) => counts.get(b)! - counts.get(a)!).map((k) => names.get(k)!);
 }
 
-/** Case-insensitive search over title, company and skills (the job's and the matched ones), AND every
- * chosen filter chip. */
+/** Case-insensitive search over title, company and skills (the job's and the matched ones); within a
+ * filter group any chosen value matches, and every group must match. */
 function matches(c: ApplicationCard, query: string, f: Filters): boolean {
   const q = query.trim().toLowerCase();
   const hay = [c.job.title, c.job.company, ...(c.job.skills ?? []), ...c.matched_keywords];
   if (q && !hay.some((s) => s.toLowerCase().includes(q))) return false;
-  if (f.source !== null && c.found_label !== f.source) return false;
-  if (f.mode !== null && c.job.work_mode !== f.mode) return false;
-  if (f.place !== null && !c.job.location_text.toLowerCase().includes(f.place.toLowerCase())) return false;
+  if (f.source.length && !f.source.includes(c.job.portal)) return false;
+  if (f.found.length && !f.found.includes(c.found_label)) return false;
+  if (f.mode.length && !(c.job.work_mode && f.mode.includes(c.job.work_mode))) return false;
+  if (f.place.length) {
+    const loc = c.job.location_text.toLowerCase();
+    if (!f.place.some((p) => loc.includes(p.toLowerCase()))) return false;
+  }
+  if (f.score !== null && !(c.score >= f.score)) return false;
   if (f.posted !== null && !(c.job.posted_at && Date.now() - new Date(c.job.posted_at).getTime() <= f.posted * DAY_MS)) return false;
   return true;
 }
@@ -90,30 +114,39 @@ const ApplyIcon = () => (
   </svg>
 );
 
-/** The segment and filters live in the URL (`seg`, `source`, `mode`, `place`, `posted`; the search in `q`),
- * so Back from a job returns to them. */
+/** The segment and filters live in the URL (`seg`, `source` (portals), `found`, `mode`, `place` as comma-separated
+ * lists, `posted`, `score`; the search in `q`), so Back from a job returns to them. */
 function useReviewState() {
   const [params, update] = useUrlParams();
   const s = params.get("seg");
   const seg: Segment = SEGMENTS.find((x) => x === s) ?? "ready";
   const days = Number(params.get("posted"));
+  const minScore = Number(params.get("score"));
   const filters: Filters = {
-    source: params.get("source"),
-    mode: params.get("mode"),
-    place: params.get("place"),
+    source: csv(params.get("source")),
+    found: csv(params.get("found")),
+    mode: csv(params.get("mode")),
+    place: csv(params.get("place")),
     posted: POSTED_DAYS.includes(days) ? days : null,
+    score: SCORES.includes(minScore) ? minScore : null,
   };
   const setSeg = (next: Segment) => update({ seg: next === "ready" ? null : next });
-  const toggle = <K extends keyof Filters>(key: K, value: NonNullable<Filters[K]>) =>
-    update({ [key]: filters[key] === value ? null : String(value) });
-  return { seg, setSeg, filters, toggle, update };
+  const toggle = (key: MultiKey, value: string) => {
+    const cur = filters[key];
+    update({ [key]: (cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value]).join(",") || null });
+  };
+  const setOne = (key: "posted" | "score", value: number) => update({ [key]: filters[key] === value ? null : String(value) });
+  const clearAll = () => update({ source: null, found: null, mode: null, place: null, posted: null, score: null });
+  return { seg, setSeg, filters, toggle, setOne, clearAll, update };
 }
 
 export default function Review() {
   const qc = useQueryClient();
   const { show } = useToast();
-  const { seg, setSeg, filters, toggle, update } = useReviewState();
+  const { seg, setSeg, filters, toggle, setOne, clearAll } = useReviewState();
   const [query, setQuery] = useUrlText("q");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [placeQuery, setPlaceQuery] = useState("");
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [answerFor, setAnswerFor] = useState<number | null>(null);
   // Answers per card, kept while its sheet is closed and reopened.
@@ -198,13 +231,23 @@ export default function Review() {
 
   const lists: Lists = { ready: review.data.ready, needs_answer: review.data.needs_answer, skipped: review.data.skipped ?? [] };
   const all = [...lists.ready, ...lists.needs_answer, ...lists.skipped];
-  // Chip choices come from every list, so a chosen chip stays visible (and clearable) in any segment.
-  const sources = [...new Set(all.map((c) => c.found_label).filter(Boolean))];
+  // Choices come from every list, so a chosen value stays visible (and clearable) in any segment.
+  const sources = Object.keys(PORTAL_LABELS).filter((p) => all.some((c) => c.job.portal === p));
+  for (const p of new Set(all.map((c) => c.job.portal))) if (p && !sources.includes(p)) sources.push(p);
+  const founds = [...new Set(all.map((c) => c.found_label).filter(Boolean))];
   const modes = MODE_ORDER.filter((m) => all.some((c) => c.job.work_mode === m));
-  // Places come from the segment on screen; a chosen place stays so it can be cleared.
-  const chosen = filters.place;
-  const places = placesIn(lists[seg]).map((p) => (chosen !== null && p.toLowerCase() === chosen.toLowerCase() ? chosen : p));
-  if (chosen !== null && !places.includes(chosen)) places.push(chosen);
+  // Places come from the segment on screen: the most common few, or every match for the search box.
+  const allPlaces = placesByCount(lists[seg]);
+  const pq = placeQuery.trim().toLowerCase();
+  const places = pq ? allPlaces.filter((p) => p.toLowerCase().includes(pq)) : allPlaces.slice(0, TOP_PLACES);
+  const activeChips: { key: string; label: string; remove: () => void }[] = [
+    ...filters.source.map((v) => ({ key: `source:${v}`, label: portalLabel(v), remove: () => toggle("source", v) })),
+    ...filters.found.map((v) => ({ key: `found:${v}`, label: v, remove: () => toggle("found", v) })),
+    ...filters.mode.map((v) => ({ key: `mode:${v}`, label: chipLabel(v), remove: () => toggle("mode", v) })),
+    ...filters.place.map((v) => ({ key: `place:${v}`, label: v, remove: () => toggle("place", v) })),
+    ...(filters.posted !== null ? [{ key: "posted", label: `Posted ≤ ${filters.posted}d`, remove: () => setOne("posted", filters.posted!) }] : []),
+    ...(filters.score !== null ? [{ key: "score", label: `Score ${filters.score}+`, remove: () => setOne("score", filters.score!) }] : []),
+  ];
   const shown: Lists = {
     ready: lists.ready.filter((c) => matches(c, query, filters)),
     needs_answer: lists.needs_answer.filter((c) => matches(c, query, filters)),
@@ -246,7 +289,7 @@ export default function Review() {
           className="btn ter"
           onClick={() => {
             setQuery("");
-            update({ q: null, source: null, mode: null, place: null, posted: null });
+            clearAll();
           }}
         >
           Clear filters
@@ -269,33 +312,20 @@ export default function Review() {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      <div className="fchips" role="group" aria-label="Filters">
-        {sources.length > 0 && (
-          <div className="fgroup" role="group" aria-label="Source">
-            {sources.map((s) => (
-              <FilterChip key={s} on={filters.source === s} onClick={() => toggle("source", s)}>{s}</FilterChip>
+      <div className="frow">
+        <button type="button" className={`btn sec fbtn${activeChips.length ? " on" : ""}`} onClick={() => setFiltersOpen(true)}>
+          {activeChips.length ? `Filters · ${activeChips.length}` : "Filters"}
+        </button>
+        {activeChips.length > 0 && (
+          <div className="fchips" role="group" aria-label="Active filters">
+            {activeChips.map((a) => (
+              <span key={a.key} className="chip achip">
+                {a.label}
+                <button type="button" aria-label={`Remove ${a.label}`} onClick={a.remove}>×</button>
+              </span>
             ))}
           </div>
         )}
-        {modes.length > 0 && (
-          <div className="fgroup" role="group" aria-label="Work mode">
-            {modes.map((m) => (
-              <FilterChip key={m} on={filters.mode === m} onClick={() => toggle("mode", m)}>{chipLabel(m)}</FilterChip>
-            ))}
-          </div>
-        )}
-        {places.length > 0 && (
-          <div className="fgroup" role="group" aria-label="Location">
-            {places.map((p) => (
-              <FilterChip key={p} on={filters.place === p} onClick={() => toggle("place", p)}>{p}</FilterChip>
-            ))}
-          </div>
-        )}
-        <div className="fgroup" role="group" aria-label="Posted">
-          {POSTED_DAYS.map((d) => (
-            <FilterChip key={d} on={filters.posted === d} onClick={() => toggle("posted", d)}>{`Posted ≤ ${d}d`}</FilterChip>
-          ))}
-        </div>
       </div>
       <Segmented<Segment>
         label="Review lists"
@@ -330,6 +360,61 @@ export default function Review() {
           </ReviewCard>
         );
       })}
+      <Sheet open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Filters">
+        <div className="fsheet">
+          {sources.length > 0 && (
+            <div className="fgroup" role="group" aria-label="Source">
+              {sources.map((v) => (
+                <FilterChip key={v} on={filters.source.includes(v)} onClick={() => toggle("source", v)}>{portalLabel(v)}</FilterChip>
+              ))}
+            </div>
+          )}
+          {founds.length > 0 && (
+            <div className="fgroup" role="group" aria-label="Found via">
+              {founds.map((v) => (
+                <FilterChip key={v} on={filters.found.includes(v)} onClick={() => toggle("found", v)}>{v}</FilterChip>
+              ))}
+            </div>
+          )}
+          {modes.length > 0 && (
+            <div className="fgroup" role="group" aria-label="Work mode">
+              {modes.map((v) => (
+                <FilterChip key={v} on={filters.mode.includes(v)} onClick={() => toggle("mode", v)}>{chipLabel(v)}</FilterChip>
+              ))}
+            </div>
+          )}
+          {allPlaces.length > 0 && (
+            <div className="fgroup" role="group" aria-label="Location">
+              <input
+                type="search"
+                className="search"
+                aria-label="Search places"
+                placeholder="Search places"
+                value={placeQuery}
+                onChange={(e) => setPlaceQuery(e.target.value)}
+              />
+              {places.map((v) => (
+                <FilterChip key={v} on={filters.place.some((x) => x.toLowerCase() === v.toLowerCase())} onClick={() => toggle("place", filters.place.find((x) => x.toLowerCase() === v.toLowerCase()) ?? v)}>{v}</FilterChip>
+              ))}
+              {places.length === 0 && <span className="muted">No places match.</span>}
+            </div>
+          )}
+          <div className="fgroup" role="group" aria-label="Posted">
+            {POSTED_DAYS.map((d) => (
+              <FilterChip key={d} on={filters.posted === d} onClick={() => setOne("posted", d)}>{`Posted ≤ ${d}d`}</FilterChip>
+            ))}
+          </div>
+          <div className="fgroup" role="group" aria-label="Min score">
+            {SCORES.map((n) => (
+              <FilterChip key={n} on={filters.score === n} onClick={() => setOne("score", n)}>{`${n}+`}</FilterChip>
+            ))}
+          </div>
+          <div className="btns">
+            <button type="button" className="btn sec" onClick={clearAll}>Clear all</button>
+            <button type="button" className="btn pri" onClick={() => setFiltersOpen(false)}>{`Show ${list.length} jobs`}</button>
+          </div>
+        </div>
+      </Sheet>
       <Sheet open={!!menuCard} onClose={() => setMenuFor(null)} title={menuCard?.job.title ?? ""}>
         {menuCard && (
           <div className="sheet">

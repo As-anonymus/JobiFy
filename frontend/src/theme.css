@@ -366,13 +366,20 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 .home .portal .last { margin-top: var(--space-2); }
 
 /* Review: filter chips, job cards */
-.fchips { display: flex; gap: var(--space-2); overflow-x: auto; margin: 0 calc(-1 * var(--space-3)) var(--space-1); padding: 6px var(--space-3); scrollbar-width: none; } /* 6px rows keep the chips' 44px targets inside the scroller */
+.frow { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); }
+.frow .fbtn { flex: none; width: auto; padding: 0 var(--space-3); }
+.frow .fbtn.on { background: var(--accent-soft); color: var(--accent); }
+.fchips { display: flex; gap: var(--space-2); overflow-x: auto; min-width: 0; padding: 6px 0; scrollbar-width: none; }
 .fchips::-webkit-scrollbar { display: none; }
-.fchips .fgroup { display: flex; flex: none; gap: var(--space-2); }
-.fchips .fgroup + .fgroup { padding-left: var(--space-2); border-left: 1px solid var(--line); }
-.fchips .fchip { flex: none; margin: 0; border-radius: var(--radius-chip); background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease); }
-.fchips .fchip.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.fchips .fchip:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line), 0 0 0 4px var(--ring); }
+.fchips .achip { flex: none; margin: 0; min-height: 32px; padding: 0 0 0 10px; gap: 0; border-radius: var(--radius-chip); background: var(--accent-soft); color: var(--accent); }
+.fchips .achip button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; font-size: 14px; line-height: 1; color: inherit; }
+.fchips .achip button::after { content: ""; position: absolute; inset: -6px -3px -6px -9px; }
+.fsheet { display: flex; flex-direction: column; gap: var(--space-3); }
+.fsheet .fgroup { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.fsheet .fgroup .search { flex: 1 0 100%; margin-bottom: 0; }
+.fsheet .fchip { margin: 0; border-radius: var(--radius-chip); background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease); }
+.fsheet .fchip.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.fsheet .fchip:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--line), 0 0 0 4px var(--ring); }
 .empty-filter { display: flex; align-items: center; gap: var(--space-2); }
 .empty-filter p { margin: 0; }
 .jc-row { display: flex; align-items: flex-start; gap: 12px; }

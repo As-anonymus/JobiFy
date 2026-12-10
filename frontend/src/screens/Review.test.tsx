@@ -22,6 +22,13 @@ async function openMenu(title: string) {
   return screen.getByRole("dialog");
 }
 
+/** Opens the filter sheet; returns it. */
+async function openFilters() {
+  await userEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+  return screen.findByRole("dialog", { name: "Filters" });
+}
+const grp = (sheet: HTMLElement, name: string) => within(sheet).getByRole("group", { name });
+
 const segment = (name: string) => screen.getByRole("button", { name });
 
 /** Switches to Needs answer and opens a card's answer stepper; returns the sheet. */
@@ -53,71 +60,122 @@ describe("Review", () => {
     expect(screen.getAllByRole("article")).toHaveLength(2);
   });
 
-  test("source chip filters", async () => {
-    const reco = { ...CARD_92, found_via: "reco_handpicked", found_label: "Handpicked" };
-    mockFetch({ ...base, "/api/review": rv([reco, CARD_60]) });
+  test("source filters by portal, multi-select, and found via", async () => {
+    const wd = { ...CARD_60, id: 20, job: { ...CARD_60.job, title: "WD Role", portal: "workday" } };
+    const li = { ...CARD_60, id: 21, found_label: "Recommended", job: { ...CARD_60.job, title: "LI Role", portal: "linkedin" } };
+    const nk = { ...CARD_92, portal_label: "Naukri · Workday" };
+    mockFetch({ ...base, "/api/review": rv([nk, wd, li]) });
     renderAt("/review");
     await card(CARD_92.job.title);
-    const filters = screen.getByRole("group", { name: "Filters" });
-    const handpicked = within(filters).getByRole("button", { name: "Handpicked" });
-    expect(within(filters).getByRole("button", { name: "Search" })).toBeInTheDocument();
-    await userEvent.click(handpicked);
-    expect(handpicked).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("article", { name: CARD_92.job.title })).toBeInTheDocument();
-    expect(screen.queryByRole("article", { name: CARD_60.job.title })).toBeNull();
-    await userEvent.click(handpicked);
-    expect(handpicked).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getAllByRole("article")).toHaveLength(2);
+    const sheet = await openFilters();
+    const source = grp(sheet, "Source");
+    expect(within(source).getAllByRole("button").map((b) => b.textContent)).toEqual(["Naukri", "Workday", "LinkedIn"]);
+    await userEvent.click(within(source).getByRole("button", { name: "Naukri" })); // by portal, not portal_label
+    expect(screen.getAllByRole("article", { hidden: true })).toHaveLength(1);
+    await userEvent.click(within(source).getByRole("button", { name: "LinkedIn" }));
+    expect(within(source).getByRole("button", { name: "LinkedIn" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Show 2 jobs" })).toBeInTheDocument();
+    await userEvent.click(within(grp(sheet, "Found via")).getByRole("button", { name: "Recommended" }));
+    expect(screen.getByRole("button", { name: "Show 1 jobs" })).toBeInTheDocument(); // AND across groups
+    await userEvent.click(within(grp(sheet, "Found via")).getByRole("button", { name: "Recommended" }));
+    expect(screen.getByRole("button", { name: "Filters · 2", hidden: true })).toBeInTheDocument();
   });
 
-  test("work mode and posted chips combine with AND", async () => {
+  test("work mode, posted and min score combine with AND", async () => {
     const fresh = { ...CARD_92, job: { ...CARD_92.job, posted_at: ago(2), work_mode: "hybrid" } };
     const old = { ...CARD_60, job: { ...CARD_60.job, posted_at: ago(24 * 5), work_mode: "remote" } };
     mockFetch({ ...base, "/api/review": rv([fresh, old]) });
     renderAt("/review");
     await card(CARD_92.job.title);
-    const filters = screen.getByRole("group", { name: "Filters" });
-    expect(within(filters).queryByRole("button", { name: "Office" })).toBeNull(); // only modes present
-    await userEvent.click(within(filters).getByRole("button", { name: "Posted ≤ 1d" }));
-    expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(screen.getByRole("article", { name: CARD_92.job.title })).toBeInTheDocument();
-    await userEvent.click(within(filters).getByRole("button", { name: "Posted ≤ 7d" }));
-    expect(within(filters).getByRole("button", { name: "Posted ≤ 1d" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getAllByRole("article")).toHaveLength(2);
-    await userEvent.click(within(filters).getByRole("button", { name: "Remote" }));
-    expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
-    expect(screen.queryByRole("article", { name: CARD_92.job.title })).toBeNull();
-    await userEvent.click(within(filters).getByRole("button", { name: "Posted ≤ 3d" }));
-    expect(screen.queryAllByRole("article")).toHaveLength(0);
+    const sheet = await openFilters();
+    expect(within(sheet).queryByRole("button", { name: "Office" })).toBeNull(); // only modes present
+    await userEvent.click(within(sheet).getByRole("button", { name: "Posted ≤ 1d" }));
+    expect(screen.getByRole("button", { name: "Show 1 jobs" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Posted ≤ 7d" }));
+    expect(within(sheet).getByRole("button", { name: "Posted ≤ 1d" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Show 2 jobs" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Remote" }));
+    expect(screen.getByRole("button", { name: "Show 1 jobs" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "80+" })); // CARD_60 scores 60
+    expect(screen.getByRole("button", { name: "Show 0 jobs" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Show 0 jobs" }));
     expect(screen.getByText("No jobs match.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
   });
 
-  test("location chip filters by place", async () => {
+  test("location group shows the 8 most common places plus a search", async () => {
+    const mk = (id: number, loc: string) => ({ ...CARD_92, id, job: { ...CARD_92.job, title: `J${id}`, location_text: loc } });
+    const cards = [
+      mk(1, "P1, P2"), mk(2, "P1, P2"), mk(3, "P1"),
+      mk(4, "P3, P4, P5, P6, P7, P8, P9, Zed"),
+    ];
+    mockFetch({ ...base, "/api/review": rv(cards) });
+    renderAt("/review");
+    await card("J1");
+    const sheet = await openFilters();
+    const loc = grp(sheet, "Location");
+    const names = () => within(loc).getAllByRole("button").map((b) => b.textContent);
+    expect(names()).toHaveLength(8);
+    expect(names().slice(0, 2)).toEqual(["P1", "P2"]); // by card count
+    expect(names()).not.toContain("Zed");
+    await userEvent.type(within(loc).getByRole("searchbox", { name: "Search places" }), "ze");
+    expect(names()).toEqual(["Zed"]);
+    await userEvent.click(within(loc).getByRole("button", { name: "Zed" }));
+    expect(screen.getByRole("button", { name: "Show 1 jobs" })).toBeInTheDocument();
+  });
+
+  test("multiple places match any; removing an active chip", async () => {
     const blr = { ...CARD_92, job: { ...CARD_92.job, location_text: "Bengaluru" } };
-    const multi = { ...CARD_60, job: { ...CARD_60.job, location_text: "Pune / bengaluru, Remote" } };
+    const pune = { ...CARD_60, job: { ...CARD_60.job, location_text: "Pune / Remote" } };
     const other = { ...CARD_92, id: 9, job: { ...CARD_92.job, title: "Chennai Role", location_text: "Chennai" } };
-    mockFetch({ ...base, "/api/review": rv([blr, multi], [other]) });
+    mockFetch({ ...base, "/api/review": rv([blr, pune, other]) });
     renderAt("/review");
     await card(CARD_92.job.title);
-    const loc = within(screen.getByRole("group", { name: "Filters" })).getByRole("group", { name: "Location" });
-    // Split on "," and "/", trimmed, deduped ignoring case, from the current list only.
-    expect(within(loc).getAllByRole("button").map((b) => b.textContent)).toEqual(["Bengaluru", "Pune", "Remote"]);
-    await userEvent.click(within(loc).getByRole("button", { name: "Pune" }));
+    let sheet = await openFilters();
+    await userEvent.click(within(grp(sheet, "Location")).getByRole("button", { name: "Pune" }));
+    await userEvent.click(within(grp(sheet, "Location")).getByRole("button", { name: "Bengaluru" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Show 2 jobs" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(screen.queryByRole("article", { name: "Chennai Role" })).toBeNull();
+    const active = screen.getByRole("group", { name: "Active filters" });
+    expect(screen.getByRole("button", { name: "Filters · 2" })).toBeInTheDocument();
+    await userEvent.click(within(active).getByRole("button", { name: "Remove Pune" }));
     expect(screen.getAllByRole("article")).toHaveLength(1);
-    expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
-    await userEvent.click(within(loc).getByRole("button", { name: "Bengaluru" }));
-    expect(within(loc).getByRole("button", { name: "Pune" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getAllByRole("article")).toHaveLength(2); // inclusion: "bengaluru" in the multi-city job too
-    await userEvent.click(within(screen.getByRole("group", { name: "Filters" })).getByRole("button", { name: "Search" }));
-    expect(screen.getAllByRole("article")).toHaveLength(2); // ANDed with source
-    await userEvent.click(segment("Needs answer 0"));
-    // The chosen chip stays so it can be cleared; the new list's places appear.
-    const loc2 = within(screen.getByRole("group", { name: "Filters" })).getByRole("group", { name: "Location" });
-    expect(within(loc2).getByRole("button", { name: "Chennai" })).toBeInTheDocument();
-    await userEvent.click(within(loc2).getByRole("button", { name: "Bengaluru" }));
-    expect(await card("Chennai Role")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filters · 1" })).toBeInTheDocument();
+    sheet = await openFilters();
+    expect(within(grp(sheet, "Location")).getByRole("button", { name: "Bengaluru" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("Clear all in the sheet resets every filter", async () => {
+    mockFetch({ ...base, "/api/review": rv([CARD_92, CARD_60]) });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    const sheet = await openFilters();
+    await userEvent.click(within(grp(sheet, "Min score")).getByRole("button", { name: "70+" }));
+    await userEvent.click(within(grp(sheet, "Found via")).getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("button", { name: "Show 1 jobs" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Clear all" }));
+    expect(screen.getByRole("button", { name: "Show 2 jobs" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Active filters" })).toBeNull();
+    expect(within(grp(sheet, "Min score")).getByRole("button", { name: "70+" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("filters round-trip through the URL (comma-separated)", async () => {
+    const wd = { ...CARD_60, id: 20, job: { ...CARD_60.job, title: "WD Role", portal: "workday" } };
+    mockFetch({ ...base, "/api/review": rv([CARD_92, wd]) });
+    renderAt("/review?source=naukri,workday&score=60");
+    await card(CARD_92.job.title);
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Filters · 3" })).toBeInTheDocument();
+    const sheet = await openFilters();
+    expect(within(grp(sheet, "Source")).getByRole("button", { name: "Naukri" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(grp(sheet, "Source")).getByRole("button", { name: "Workday" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(grp(sheet, "Min score")).getByRole("button", { name: "60+" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(grp(sheet, "Source")).getByRole("button", { name: "Workday" }));
+    expect(screen.getByRole("button", { name: "Show 1 jobs" })).toBeInTheDocument();
   });
 
   test("search covers the job's skills, not only matched keywords", async () => {
@@ -703,7 +761,8 @@ describe("Review state and refreshes", () => {
     await card(CARD_92.job.title);
     await userEvent.click(screen.getByRole("button", { name: /^Needs answer/ }));
     await userEvent.type(screen.getByRole("searchbox", { name: "Search jobs" }), "zeta");
-    await userEvent.click(within(screen.getByRole("group", { name: "Filters" })).getByRole("button", { name: "Hybrid" }));
+    await userEvent.click(within(await openFilters()).getByRole("button", { name: "Hybrid" }));
+    await userEvent.keyboard("{Escape}");
     await sleep(400); // the search reaches the URL once typing pauses
     expect(screen.getAllByRole("article")).toHaveLength(1);
     await userEvent.click(screen.getByRole("link", { name: CARD_NEEDS_ANSWER.job.title }));
@@ -712,7 +771,7 @@ describe("Review state and refreshes", () => {
     expect(await screen.findByRole("heading", { name: "Review" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Needs answer/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("searchbox", { name: "Search jobs" })).toHaveValue("zeta");
-    expect(within(screen.getByRole("group", { name: "Filters" })).getByRole("button", { name: "Hybrid" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(screen.getByRole("group", { name: "Active filters" })).getByRole("button", { name: "Remove Hybrid" })).toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(screen.queryByRole("article", { name: "Other Role" })).toBeNull();
     expect(screen.queryByRole("article", { name: "Remote Role" })).toBeNull();
