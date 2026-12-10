@@ -21,6 +21,80 @@ test("Sheet renders a titled dialog only when open and closes on Escape or the b
   expect(onClose).toHaveBeenCalledTimes(2);
 });
 
+test("Sheet traps Tab and Shift+Tab inside the panel", async () => {
+  render(
+    <>
+      <button type="button">Outside</button>
+      <Sheet open onClose={() => {}} title="Pick">
+        <button type="button">First</button>
+        <button type="button" disabled>Off</button>
+        <button type="button">Last</button>
+      </Sheet>
+    </>,
+  );
+  const panel = document.querySelector(".bsheet") as HTMLElement;
+  expect(panel).toHaveFocus(); // the panel takes focus on open
+  await userEvent.tab({ shift: true });
+  expect(document.activeElement).toHaveTextContent("Last");
+  await userEvent.tab();
+  expect(document.activeElement).toHaveTextContent("First"); // wraps forward from the last
+  await userEvent.tab({ shift: true });
+  expect(document.activeElement).toHaveTextContent("Last"); // wraps back from the first
+  await userEvent.tab({ shift: true });
+  expect(document.activeElement).toHaveTextContent("First"); // the disabled button is skipped
+});
+
+test("Sheet locks page scroll and hides the page while open, and restores both on close", () => {
+  document.body.style.overflow = "scroll";
+  const page = document.createElement("main");
+  page.setAttribute("aria-hidden", "false");
+  document.body.appendChild(page);
+  const { rerender, container } = render(<Sheet open onClose={() => {}} title="Lock"><p>body</p></Sheet>);
+  expect(document.body.style.overflow).toBe("hidden");
+  for (const el of [page, container]) {
+    expect(el).toHaveAttribute("inert");
+    expect(el).toHaveAttribute("aria-hidden", "true");
+  }
+  const root = screen.getByRole("dialog").closest("body > *") as HTMLElement;
+  expect(root).not.toHaveAttribute("inert");
+
+  rerender(<Sheet open={false} onClose={() => {}} title="Lock"><p>body</p></Sheet>);
+  expect(document.body.style.overflow).toBe("scroll");
+  expect(container).not.toHaveAttribute("inert");
+  expect(container).not.toHaveAttribute("aria-hidden");
+  expect(page).not.toHaveAttribute("inert");
+  expect(page).toHaveAttribute("aria-hidden", "false");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  page.remove();
+  document.body.style.overflow = "";
+});
+
+test("Escape closes only the top sheet of a stack", async () => {
+  const outerClose = vi.fn();
+  const innerClose = vi.fn();
+  function Stack() {
+    const [inner, setInner] = useState(false);
+    return (
+      <Sheet open onClose={outerClose} title="Outer">
+        <button type="button" onClick={() => setInner(true)}>More</button>
+        <Sheet open={inner} onClose={() => { innerClose(); setInner(false); }} title="Inner">
+          <button type="button">Inner action</button>
+        </Sheet>
+      </Sheet>
+    );
+  }
+  render(<Stack />);
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  expect(screen.getByRole("dialog", { name: "Inner" })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(innerClose).toHaveBeenCalledTimes(1);
+  expect(outerClose).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog", { name: "Inner" })).toBeNull();
+  expect(screen.getByRole("dialog", { name: "Outer" })).toBeInTheDocument(); // usable again, not left hidden
+  await userEvent.keyboard("{Escape}");
+  expect(outerClose).toHaveBeenCalledTimes(1);
+});
+
 test("Segmented marks the chosen option, shows counts and reports changes", async () => {
   function Host() {
     const [v, setV] = useState("new");

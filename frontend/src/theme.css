@@ -145,19 +145,20 @@ button.chip::after { content: ""; position: absolute; inset: -6px -3px; } /* 44p
 
 /* Buttons: primary = solid accent, default = soft fill, pill = compact and fully rounded. */
 .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 var(--space-3); border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font-weight: 650; font-size: 14.5px; letter-spacing: -.005em; white-space: nowrap; text-align: center; text-decoration: none; cursor: pointer; transition: transform .08s ease, background-color .15s ease, opacity .15s; }
+.btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 var(--space-3); border: 0; border-radius: 12px; background: var(--fill); color: var(--text); font-weight: 650; font-size: 14.5px; letter-spacing: -.005em; white-space: nowrap; text-align: center; text-decoration: none; cursor: pointer; box-shadow: var(--btn-ring, 0 0 #0000), var(--btn-sh, 0 0 #0000); transition: transform .08s ease, background-color .15s ease, opacity .15s; }
 .btn:active:not(:disabled) { transform: scale(.98); background: var(--fill-press); }
-.btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: var(--btn-shadow); }
+.btn.pri { background: var(--accent); color: var(--on-accent); --btn-sh: var(--btn-shadow); }
 .btn.pri:active:not(:disabled) { background: var(--accent-press); }
 .btn.bad { background: var(--bad-soft); color: var(--bad-text); }
 .btn.bad:active:not(:disabled) { background: var(--bad-soft); filter: brightness(.96); }
-.btn:disabled { opacity: .5; box-shadow: none; }
-/* Secondary: surface with a 1px line. Tertiary: text only. Focus adds the --ring halo. */
-.btn.sec { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.btn:disabled { opacity: .5; }
+.btn.pri:disabled { --btn-sh: 0 0 #0000; } /* drop the lift; .sec keeps its line */
+/* Secondary: surface with a 1px line. Tertiary: text only. Each variant sets --btn-sh; focus layers the --ring halo (--btn-ring) over it. */
+.btn.sec { background: var(--surface); color: var(--text); --btn-sh: inset 0 0 0 1px var(--line); }
 .btn.sec:active:not(:disabled) { background: var(--surface2); }
 .btn.ter { flex: none; background: transparent; color: var(--accent); padding: 0 var(--space-2); }
 .btn.ter:active:not(:disabled) { background: transparent; opacity: .6; }
-.btn:focus-visible { box-shadow: 0 0 0 4px var(--ring); }
+.btn:focus-visible { --btn-ring: 0 0 0 4px var(--ring); }
 .pill { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; min-height: 32px; padding: 0 14px; border-radius: 999px; background: var(--fill); color: var(--text); font-weight: 650; font-size: 13px; white-space: nowrap; text-decoration: none; transition: transform .08s ease, background-color .15s ease; }
 .pill::after { content: ""; position: absolute; inset: -6px -2px; } /* 44px touch target around a compact pill */
 .pill.acc { background: var(--accent-soft); color: var(--accent); }

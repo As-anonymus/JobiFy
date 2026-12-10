@@ -58,3 +58,12 @@ test("spacing, radius and shadow tokens use the design values", () => {
   expect(light["--radius-chip"]).toBe("14px");
   expect(light["--shadow-card"]).toBe("0 1px 3px rgba(0,0,0,.08)");
 });
+
+test("the button focus ring layers on each variant's own shadow instead of replacing it", () => {
+  const rule = (sel: string) => new RegExp(`(^|\\n)${sel.replace(/[.:]/g, (c) => `\\${c}`)}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? "";
+  expect(rule(".btn:focus-visible")).not.toMatch(/(^|[\s;])box-shadow\s*:/);
+  expect(rule(".btn:focus-visible")).toContain("--btn-ring");
+  expect(rule(".btn")).toMatch(/box-shadow:\s*var\(--btn-ring[^;]*var\(--btn-sh/);
+  expect(rule(".btn.pri")).toContain("--btn-sh: var(--btn-shadow)");
+  expect(rule(".btn.sec")).toContain("--btn-sh: inset 0 0 0 1px var(--line)");
+});
