@@ -95,6 +95,85 @@ test("Escape closes only the top sheet of a stack", async () => {
   expect(outerClose).toHaveBeenCalledTimes(1);
 });
 
+/** The child of body that holds this dialog (a sheet's own root). */
+const rootOf = (name: string) => screen.getByRole("dialog", { name, hidden: true }).closest("body > *") as HTMLElement;
+
+function Nested({ inner = true }: { inner?: boolean }) {
+  const [innerOpen, setInnerOpen] = useState(inner);
+  return (
+    <Sheet open onClose={() => {}} title="Outer">
+      <button type="button" onClick={() => setInnerOpen(true)}>More</button>
+      <Sheet open={innerOpen} onClose={() => setInnerOpen(false)} title="Inner">
+        <button type="button">Inner action</button>
+      </Sheet>
+    </Sheet>
+  );
+}
+
+function withPage(attrs: Record<string, string>) {
+  const page = document.createElement("main");
+  for (const [k, v] of Object.entries(attrs)) page.setAttribute(k, v);
+  document.body.appendChild(page);
+  return page;
+}
+
+test("stacked sheets torn down outer-first give the page back its original state", async () => {
+  document.body.style.overflow = "auto";
+  const page = withPage({});
+  const { unmount, container } = render(<Nested inner={false} />);
+  await userEvent.click(screen.getByRole("button", { name: "More" })); // inner opens on top of outer
+  unmount(); // both go at once, and React cleans up the outer sheet before the inner one
+  expect(document.body.style.overflow).toBe("auto");
+  for (const el of [page, container]) {
+    expect(el).not.toHaveAttribute("inert");
+    expect(el).not.toHaveAttribute("aria-hidden");
+  }
+  expect(document.querySelector(".sheet-backdrop")).toBeNull();
+  page.remove();
+  document.body.style.overflow = "";
+});
+
+test("sheets that open together put the nested one on top", () => {
+  const page = withPage({});
+  const { unmount, container } = render(<Nested />); // the inner sheet's effects run before the outer's
+  expect(rootOf("Inner")).not.toHaveAttribute("inert");
+  expect(rootOf("Outer")).toHaveAttribute("inert");
+  expect(page).toHaveAttribute("inert");
+  unmount();
+  expect(page).not.toHaveAttribute("inert");
+  expect(container).not.toHaveAttribute("inert");
+  page.remove();
+});
+
+test("closing the top sheet makes the lower sheet live while the page stays inert", async () => {
+  const page = withPage({});
+  const { unmount } = render(<Nested inner={false} />);
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  expect(rootOf("Outer")).toHaveAttribute("inert");
+  expect(rootOf("Outer")).toHaveAttribute("aria-hidden", "true");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Inner", hidden: true })).toBeNull();
+  expect(rootOf("Outer")).not.toHaveAttribute("inert");
+  expect(rootOf("Outer")).not.toHaveAttribute("aria-hidden");
+  expect(screen.getByRole("button", { name: "More" })).toHaveFocus(); // focus returns into the lower sheet
+  expect(page).toHaveAttribute("inert");
+  expect(document.body.style.overflow).toBe("hidden");
+  unmount();
+  expect(page).not.toHaveAttribute("inert");
+  page.remove();
+});
+
+test("a page element hidden before any sheet opened stays hidden after all close", async () => {
+  const page = withPage({ "aria-hidden": "true", inert: "" });
+  const { unmount } = render(<Nested inner={false} />);
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.keyboard("{Escape}");
+  unmount();
+  expect(page).toHaveAttribute("aria-hidden", "true");
+  expect(page).toHaveAttribute("inert");
+  page.remove();
+});
+
 test("Segmented marks the chosen option, shows counts and reports changes", async () => {
   function Host() {
     const [v, setV] = useState("new");
