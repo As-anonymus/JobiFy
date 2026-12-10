@@ -80,6 +80,31 @@ Use local fixture pages with fakes for the browser (follow `tests/portals/linked
 
 Commit `feat(linkedin): daily Apply-link check feeds the Workday list`.
 
+### Take over wire protocol (binding for Tasks 2 and 3)
+All WebSocket messages are JSON text frames.
+
+**Server → client**
+- `{"type":"state","state":"waiting"|"live"|"offhost"|"warning"|"ended","host":str?,"reason":str?,"status":str?}`
+  - `waiting`: `takeover_queued`.
+  - `offhost`: the main tab is on a non-allowlisted host, given in `host`.
+  - `warning`: 2 minutes of idle time are left.
+  - `ended`: the session ended. `reason` is one of "done", "cancel", "timeout" or "restart"; `status` is the application's new status.
+- `{"type":"frame","data":<base64 jpeg>,"w":int,"h":int}`: `w` and `h` are page CSS pixels, the coordinate space for input.
+
+**Client → server**
+- `{"type":"tap","x":float,"y":float}` in page CSS pixels.
+- `{"type":"text","text":str}`
+- `{"type":"key","key":"Enter"|"Backspace"|"Tab"|"Escape"|"ArrowUp"|"ArrowDown"|"ArrowLeft"|"ArrowRight"}`
+- `{"type":"wheel","x":float,"y":float,"dy":float}`
+
+Each client message counts as owner input, which resets the idle timer.
+
+**HTTP**
+- `POST /api/applications/{id}/takeover` → 202 `{status}`. Returns 409 with `detail` when another session is live or the application isn't eligible.
+- `POST /api/takeover/{id}/done` → 204.
+- `POST /api/takeover/{id}/cancel` → 204.
+- Eligibility is exposed on application cards as `can_takeover: bool`.
+
 ### Task 2: Take over backend
 **Spec:** Phase 2 §1 and builder-check answers 1–7, with LinkedIn added.
 
