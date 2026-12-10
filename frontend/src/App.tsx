@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-
 import { ApiError, apiGet } from "./api/client";
 import { ToastHost } from "./components/ToastHost";
 import Home from "./screens/Home";
+import Analytics from "./screens/Analytics";
 import Review from "./screens/Review";
 import Tracker from "./screens/Tracker";
 import JobDetails from "./screens/JobDetails";
@@ -15,9 +16,7 @@ import { TabBar } from "./components/TabBar";
 import { Sidebar } from "./components/Sidebar";
 import { useMedia } from "./components/nav";
 import { Skeleton } from "./components/Skeleton";
-import { EmptyState } from "./components/EmptyState";
 import { ErrorState } from "./components/ErrorState";
-import { ChartColumn } from "lucide-react";
 
 /** Retry only network errors and 5xx, at most twice; a 4xx will not change on retry. */
 export const shouldRetry = (count: number, err: unknown) =>
@@ -32,16 +31,6 @@ export const queryClient = makeQueryClient();
 function OldProfileRedirect() {
   const { id } = useParams();
   return <Navigate replace to={`/profile/search/${id}`} />;
-}
-
-/** Placeholder until the Analytics page lands. */
-function Analytics() {
-  return (
-    <div className="screen">
-      <h2>Analytics</h2>
-      <EmptyState icon={ChartColumn} title="Analytics is coming" hint="Weekly applications, reply rate and per-source results will show up here." />
-    </div>
-  );
 }
 
 /** Job details, remounted per job so one job's answer draft and apply lock never carry to the next. */

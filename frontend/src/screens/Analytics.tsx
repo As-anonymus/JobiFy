@@ -1,0 +1,107 @@
+import { useQuery } from "@tanstack/react-query";
+import { ChartColumn } from "lucide-react";
+import { useState } from "react";
+import { apiGet } from "../api/client";
+import { BarChart } from "../components/charts/BarChart";
+import { LineChart } from "../components/charts/LineChart";
+import { EmptyState } from "../components/EmptyState";
+import { ErrorState } from "../components/ErrorState";
+import { Segmented } from "../components/Segmented";
+import { Skeleton } from "../components/Skeleton";
+
+interface Rates {
+  reply: number | null;
+  interview: number | null;
+  offer: number | null;
+}
+interface SourceRow {
+  label: string;
+  found: number | null;
+  matched: number;
+  applied: number;
+  replies: number;
+  interviews: number;
+}
+interface AnalyticsData {
+  weeks: number;
+  since_scanlog: string | null;
+  per_week: { week_start: string; applied: number; replies: number }[];
+  rates: Rates;
+  prev_rates: Rates;
+  sources: SourceRow[];
+}
+
+type Range = "4" | "12";
+const RATES: { key: keyof Rates; label: string }[] = [
+  { key: "reply", label: "Reply rate" },
+  { key: "interview", label: "Interview conversion" },
+  { key: "offer", label: "Offer rate" },
+];
+
+const pct = (r: number | null) => (r === null ? "—" : `${Math.round(r * 100)}%`);
+const weekLabel = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+/** ▲/▼ points against the previous period; nothing when either side has no data. */
+function Change({ now, prev }: { now: number | null; prev: number | null }) {
+  if (now === null || prev === null) return <span className="t-meta">vs previous: —</span>;
+  const d = Math.round((now - prev) * 100);
+  if (d === 0) return <span className="t-meta">No change vs previous</span>;
+  return <span className={`chg ${d > 0 ? "up" : "down"}`}>{d > 0 ? "▲" : "▼"} {Math.abs(d)} pts vs previous</span>;
+}
+
+export default function Analytics() {
+  const [range, setRange] = useState<Range>("4");
+  const q = useQuery({
+    queryKey: ["analytics", range],
+    queryFn: () => apiGet<AnalyticsData>(`/api/analytics?weeks=${range}`),
+    placeholderData: (prev) => prev,
+  });
+  const d = q.data;
+  const weeks = (d?.per_week ?? []).map((w) => ({ label: weekLabel(w.week_start), ...w }));
+  const none = !!d && d.per_week.every((w) => w.applied === 0 && w.replies === 0) && d.sources.length === 0;
+  return (
+    <div className="screen analytics">
+      <h2>Analytics</h2>
+      <Segmented<Range> label="Range" value={range} onChange={setRange} options={[{ value: "4", label: "4 weeks" }, { value: "12", label: "12 weeks" }]} />
+      {q.isError && !d && <ErrorState title="Couldn't load analytics" message={q.error instanceof Error ? q.error.message : undefined} onRetry={() => q.refetch()} />}
+      {!d && !q.isError && <Skeleton block lines={4} />}
+      {d && none && <EmptyState icon={ChartColumn} title="Nothing to chart yet" hint="Applications, replies and per-source results will show up here." />}
+      {d && !none && (
+        <>
+          <div className="metrics rates">
+            {RATES.map((r) => (
+              <div key={r.key} className="card metric" role="group" aria-label={r.label}>
+                <div className="t-meta">{r.label}</div>
+                <div className="big">{pct(d.rates[r.key])}</div>
+                <Change now={d.rates[r.key]} prev={d.prev_rates[r.key]} />
+              </div>
+            ))}
+          </div>
+          <div className="charts">
+            <div className="card"><BarChart label="Applications per week" unit="applications" points={weeks.map((w) => ({ label: w.label, value: w.applied }))} /></div>
+            <div className="card"><LineChart label="Recruiter replies per week" unit="replies" points={weeks.map((w) => ({ label: w.label, value: w.replies }))} /></div>
+          </div>
+          <section className="card" aria-label="By source">
+            <h3 className="t-section">By source</h3>
+            <div className="tbl-wrap">
+              <table className="tbl">
+                <thead>
+                  <tr><th scope="col">Source</th><th scope="col">Found</th><th scope="col">Matched</th><th scope="col">Applied</th><th scope="col">Replies</th><th scope="col">Interviews</th></tr>
+                </thead>
+                <tbody>
+                  {d.sources.map((s) => (
+                    <tr key={s.label}>
+                      <th scope="row">{s.label}</th>
+                      <td>{s.found ?? "—"}</td><td>{s.matched}</td><td>{s.applied}</td><td>{s.replies}</td><td>{s.interviews}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {d.since_scanlog && <p className="t-meta">Found counts since {weekLabel(d.since_scanlog)} (scan log start).</p>}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

@@ -633,3 +633,25 @@ a.fr:hover { background: var(--surface2); }
 .sect-toggle .chev { color: var(--muted); transition: transform .18s ease; transform: rotate(-90deg); }
 .sect-toggle .chev.open { transform: none; }
 @media (prefers-reduced-motion: reduce) { .sect-toggle .chev { transition: none; } }
+
+/* Analytics: rate cards, hand-written SVG charts, per-source table */
+.rates { margin-bottom: var(--space-2); }
+.rates .big { font-size: 24px; line-height: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (min-width: 600px) { .rates { grid-template-columns: repeat(3, 1fr); } }
+.charts { display: grid; gap: var(--space-2); }
+@media (min-width: 900px) { .charts { grid-template-columns: 1fr 1fr; } }
+.chart { margin: 0; }
+.chart-box { position: relative; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart .ax { font-size: 9px; fill: var(--muted); }
+.chart .bar { fill: var(--accent); cursor: pointer; transition: opacity var(--dur) var(--ease); }
+.chart .bar.on, .chart .bar:hover { opacity: .75; }
+.chart .dot { fill: var(--surface); stroke: var(--accent); stroke-width: 2; cursor: pointer; }
+.chart .bar:focus-visible, .chart .dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-tip { position: absolute; top: 0; transform: translateX(-50%); padding: 4px 8px; border-radius: 8px; background: var(--surface); border: var(--card-border); box-shadow: var(--shadow-card); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.tbl-wrap { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.tbl th, .tbl td { padding: 8px 6px; text-align: right; border-bottom: var(--card-border); }
+.tbl th:first-child { text-align: left; }
+.tbl thead th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.tbl tbody th { font-weight: 600; }

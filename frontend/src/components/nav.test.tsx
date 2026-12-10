@@ -79,12 +79,12 @@ test("the sidebar collapse state is remembered", async () => {
   expect(localStorage.getItem(SIDEBAR_KEY)).toBe("0");
 });
 
-test("the Analytics placeholder route renders an empty state", async () => {
+test("the Analytics route renders the page", async () => {
   viewport(false);
   mockFetch(ROUTES);
   renderAt("/analytics");
   expect(await screen.findByRole("heading", { level: 2, name: "Analytics" })).toBeInTheDocument();
-  expect(screen.getByText("Analytics is coming")).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Range" })).toBeInTheDocument();
 });
 
 test("Skeleton is announced as busy", () => {
