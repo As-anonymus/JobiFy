@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
 import re
@@ -45,10 +46,54 @@ UNDISCLOSED = "undisclosed company"
 NOT_THIS_JOB = "Page is not this job (redirected?)"
 # Inbox mail ids are hex; the card selector is built from one, so anything else is refused.
 _MAIL_ID = re.compile(r"[0-9a-f]{16,64}")
+# Pause before each Recommended Jobs tab click, in seconds (a person reading the previous tab).
+RECO_TAB_PAUSE_S = (2, 5)
+_TAB_COUNT = re.compile(r"\s*\(\s*[\d,]*\s*\)\s*$")
 
 
 def _is_login_wall(status: int, final_url: str) -> bool:
     return "/nlogin" in final_url or "/login" in final_url or status in (401, 403)
+
+
+def _is_reco(response) -> bool:
+    return S.RECO_MARKER in response.url
+
+
+def _cluster_key(cluster) -> str:
+    if cluster is None or isinstance(cluster, str):
+        return S.RECO_CLUSTERS.get(cluster, S.RECO_OTHER)
+    return S.RECO_OTHER
+
+
+def _reco_key(request) -> str:
+    """The found_via key of a recom-jobs request: its body's clusterId through S.RECO_CLUSTERS."""
+    try:
+        body = json.loads(request.post_data or "")
+    except (TypeError, ValueError):
+        return S.RECO_OTHER
+    return _cluster_key(body["clusterId"]) if isinstance(body, dict) and "clusterId" in body else S.RECO_OTHER
+
+
+def _tab_name(text: str) -> str:
+    """ "Handpicked for you (74)" -> "handpicked for you" """
+    return _TAB_COUNT.sub("", " ".join(text.split())).lower()
+
+
+def _cluster_keys(data: dict) -> dict[str, str]:
+    """Tab name -> found_via key, from a recom-jobs response's recommendedClusters."""
+    clusters = data.get("recommendedClusters")
+    if not isinstance(clusters, list):
+        return {}
+    return {_tab_name(c["clusterName"]): _cluster_key(c.get("clusterId"))
+            for c in clusters if isinstance(c, dict) and isinstance(c.get("clusterName"), str)}
+
+
+async def _reco_body(response) -> tuple[int, str, dict | None]:
+    try:
+        data = await response.json()
+    except Exception:
+        data = None
+    return response.status, _reco_key(response.request), data if isinstance(data, dict) else None
 
 
 def _is_this_job(job_id: str, page_url: str) -> bool:
@@ -148,7 +193,90 @@ class NaukriAdapter:
             raise PortalError(f"invites returned HTTP {status}")
         if data is None:
             raise PortalError("no invites response received")
-        return parse_invites(data, datetime.now(timezone.utc))
+        return [replace(p, found_via="invite") for p in parse_invites(data, datetime.now(timezone.utc))]
+
+    async def discover_recommended(self) -> list[JobPosting]:
+        """The jobs on Naukri's Recommended Jobs page, each tagged with its tab (found_via). Like a person:
+        open the page, then click each tab header; the page makes its own recom-jobs requests and their
+        responses are read. Nothing but the tab headers is ever clicked. A tab whose response is missing
+        or unreadable is skipped; the first tab to list a job wins."""
+        ctx = await self._browser.context(self.name)
+        page = await ctx.new_page()
+        found: dict[str, JobPosting] = {}
+        read: set[str] = set()  # found_via keys read so far
+        names: dict[str, str] = {}  # tab name -> found_via key, learned from the responses
+
+        def take(key: str, data: dict) -> None:
+            postings, _ = parse_search_response(data)
+            for p in postings:
+                found.setdefault(p.portal_job_id, replace(p, found_via=key))
+            read.add(key)
+            names.update(_cluster_keys(data))
+
+        def check_login(status: int = 200) -> None:
+            if _is_login_wall(status, page.url):
+                raise PortalNeedsLogin("Naukri login required")
+
+        try:
+            # The first tab's response arrives while the page loads, so listen before navigating.
+            first_read = False
+            try:
+                async with page.expect_response(_is_reco, timeout=TIMEOUT_MS) as info:
+                    await page.goto(S.RECO_URL, wait_until="domcontentloaded")
+                status, key, data = await _reco_body(await info.value)
+                check_login(status)
+                if status == 200 and data is not None:
+                    take(key, data)
+                    first_read = True
+                else:
+                    log.warning("Naukri recommended jobs: first tab unreadable (HTTP %s)", status)
+            except PlaywrightTimeout:
+                check_login()
+                log.warning("Naukri recommended jobs: no response for the first tab")
+            except PlaywrightError as exc:
+                check_login()
+                raise PortalError(f"navigation failed: {exc}") from exc
+
+            tabs = page.locator(S.RECO_TAB)
+            try:
+                await tabs.first.wait_for(state="attached", timeout=TIMEOUT_MS)
+                count = await tabs.count()
+            except PlaywrightTimeout:
+                count = 0
+            if count == 0:
+                check_login()
+                await self._raise_if_challenge(page)
+                log.warning("Naukri recommended jobs: no tabs found on the page")
+
+            for i in range(count):
+                tab = tabs.nth(i)
+                try:
+                    name = _tab_name(await tab.inner_text(timeout=CLICK_TIMEOUT_MS))
+                except PlaywrightError:
+                    name = ""
+                known = names.get(name)
+                if (i == 0 and first_read) or (known in read and known != S.RECO_OTHER):
+                    continue  # already read: the active tab on load, or the same cluster again
+                await asyncio.sleep(self._rng.uniform(*RECO_TAB_PAUSE_S))
+                try:
+                    async with page.expect_response(_is_reco, timeout=TIMEOUT_MS) as info:
+                        await tab.click(timeout=CLICK_TIMEOUT_MS)
+                    status, key, data = await _reco_body(await info.value)
+                except PlaywrightError as exc:  # includes timeouts: no response for this tab
+                    check_login()
+                    log.warning("Naukri recommended jobs: tab %r gave no response (%s); skipping it", name,
+                                type(exc).__name__)
+                    continue
+                check_login(status)
+                if status != 200 or data is None:
+                    log.warning("Naukri recommended jobs: tab %r unreadable (HTTP %s); skipping it", name, status)
+                    continue
+                take(key, data)
+        finally:
+            await self._close(page)
+        if not read:
+            raise PortalError("no recommended-jobs response received")
+        return list(found.values())
 
     async def fetch_details(self, posting: JobPosting) -> JobDetail:
         if posting.invite is not None:

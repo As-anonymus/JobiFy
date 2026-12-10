@@ -1,0 +1,310 @@
+{
+  "noOfJobs": 74,
+  "jobDetails": [
+    {
+      "title": "Data Science - Specialist",
+      "logoPath": "https://img.naukimg.com/logo_images/groups/v1/3113322.gif",
+      "logoPathV3": "https://img.naukimg.com/logo_images/groups/v1/3113322.gif",
+      "jobId": "081226050515",
+      "currency": "INR",
+      "footerPlaceholderLabel": "1 Day Ago",
+      "footerPlaceholderColor": "green",
+      "companyName": "Omnicom Global Solutions",
+      "isSaved": false,
+      "tagsAndSkills": "Predictive modeling,SQL,Scikit-learn,Computer vision,Processing,Natural language processing,Data,Vision",
+      "placeholders": [
+        {
+          "type": "experience",
+          "label": "2-4 Yrs"
+        },
+        {
+          "type": "salary",
+          "label": "Not disclosed"
+        },
+        {
+          "type": "location",
+          "label": "Bengaluru"
+        }
+      ],
+      "companyId": 1231336,
+      "jdURL": "/job-listings-data-science-specialist-omnicom-media-group-bengaluru-2-to-4-years-081226050515",
+      "staticUrl": "omnicom-global-solutions-jobs-careers-1231336",
+      "ambitionBoxData": {
+        "Url": "https://www.ambitionbox.com/reviews/omnicom-global-solutions-reviews?utm_campaign=srp_ratings&utm_medium=desktop&utm_source=naukri&cvid=00000000000000000000000000000000",
+        "ReviewsCount": 567,
+        "AggregateRating": "3.4",
+        "Title": "Omnicom Global Solutions Reviews by Employees"
+      },
+      "jobDescription": "The ideal candidate will have a deep understanding of statistical modeling and machine learning,coupled with hands-on experience in the Google Cloud Platform (GCP) ecosystem<br><br> . Education: Bachelor s or Master s degree in Statistics,Mathematics,Computer Science,or a related quantitative field.",
+      "showMultipleApply": true,
+      "groupId": 3113322,
+      "isTopGroup": 0,
+      "createdDate": 1796729133503,
+      "mode": "jp",
+      "board": "1",
+      "salaryDetail": {
+        "minimumSalary": 0,
+        "maximumSalary": 0,
+        "currency": "INR",
+        "hideSalary": true,
+        "variablePercentage": 0.0,
+        "minSalaryPerMonth": 0,
+        "maxSalaryPerMonth": 0,
+        "ctcBreakup": {}
+      },
+      "experienceText": "Associate level",
+      "minimumExperience": "2",
+      "maximumExperience": "4",
+      "applyByTime": "8:55 PM",
+      "companyApplyJob": false,
+      "walkinJob": false,
+      "segmentedTemplateId": "Template1",
+      "questionnaireIdPresent": true,
+      "brandedJD": {
+        "templateId": 31843
+      },
+      "roleCategoryGid": "1019",
+      "todaysJob": false,
+      "jobAgentEligle": true,
+      "segmentedQuestions": false,
+      "saved": false
+    },
+    {
+      "title": "Data Scientist",
+      "logoPath": "https://img.naukimg.com/logo_images/groups/v1/124792.gif",
+      "logoPathV3": "https://img.naukimg.com/logo_images/groups/v1/124792.gif",
+      "jobId": "081226054330",
+      "currency": "INR",
+      "footerPlaceholderLabel": "1 Day Ago",
+      "footerPlaceholderColor": "green",
+      "companyName": "Info Edge",
+      "isSaved": false,
+      "tagsAndSkills": "Machine,Spark,Python,Software testing,Science,Recommender Systems,Ab Testing,Searching",
+      "placeholders": [
+        {
+          "type": "experience",
+          "label": "4-6 Yrs"
+        },
+        {
+          "type": "salary",
+          "label": "Not disclosed"
+        },
+        {
+          "type": "location",
+          "label": "Noida"
+        }
+      ],
+      "companyId": 1981,
+      "jdURL": "/job-listings-data-scientist-info-edge-noida-4-to-6-years-081226054330",
+      "staticUrl": "info-edge-jobs-careers-1407",
+      "ambitionBoxData": {
+        "Url": "https://www.ambitionbox.com/reviews/info-edge-reviews?utm_campaign=srp_ratings&utm_medium=desktop&utm_source=naukri&cvid=00000000000000000000000000000000",
+        "ReviewsCount": 2626,
+        "AggregateRating": "3.7",
+        "Title": "Info Edge Reviews by Employees"
+      },
+      "jobDescription": "Work out what a user actually means when they type a search the role,the locality,the experience level,the pay they expect even when the query is a few words typed in Hindi,Hinglish or a regional language,with spelling that follows how the word sounds",
+      "showMultipleApply": true,
+      "groupId": 124792,
+      "isTopGroup": 0,
+      "createdDate": 1796733850820,
+      "mode": "airex",
+      "board": "1",
+      "salaryDetail": {
+        "minimumSalary": 0,
+        "maximumSalary": 0,
+        "currency": "INR",
+        "hideSalary": true,
+        "variablePercentage": 0.0,
+        "minSalaryPerMonth": 0,
+        "maxSalaryPerMonth": 0,
+        "ctcBreakup": {}
+      },
+      "experienceText": "Associate level",
+      "minimumExperience": "4",
+      "maximumExperience": "6",
+      "applyByTime": "10:14 PM",
+      "companyApplyJob": false,
+      "walkinJob": false,
+      "segmentedTemplateId": "Template1",
+      "questionnaireIdPresent": true,
+      "brandedJD": {
+        "templateId": 3021
+      },
+      "roleCategoryGid": "1019",
+      "todaysJob": false,
+      "jobAgentEligle": true,
+      "segmentedQuestions": false,
+      "saved": false
+    },
+    {
+      "title": "Senior Data Scientist",
+      "logoPath": "https://img.naukimg.com/logo_images/groups/v1/1713408.gif",
+      "logoPathV3": "https://img.naukimg.com/logo_images/groups/v1/1713408.gif",
+      "jobId": "071226018124",
+      "currency": "INR",
+      "footerPlaceholderLabel": "2 Days Ago",
+      "footerPlaceholderColor": "grey",
+      "companyName": "Tredence",
+      "isSaved": false,
+      "tagsAndSkills": "Forecasting,Operations,Operations research,Languages,Data,Senior,Machine,Machine learning",
+      "placeholders": [
+        {
+          "type": "experience",
+          "label": "5-8 Yrs"
+        },
+        {
+          "type": "salary",
+          "label": "Not disclosed"
+        },
+        {
+          "type": "location",
+          "label": "Bengaluru"
+        }
+      ],
+      "companyId": 1360722,
+      "jdURL": "/job-listings-senior-data-scientist-tredence-bengaluru-5-to-8-years-071226018124",
+      "staticUrl": "tredence-jobs-careers-1360722",
+      "ambitionBoxData": {
+        "Url": "https://www.ambitionbox.com/reviews/tredence-reviews?utm_campaign=srp_ratings&utm_medium=desktop&utm_source=naukri&cvid=00000000000000000000000000000000",
+        "ReviewsCount": 933,
+        "AggregateRating": "3.2",
+        "Title": "Tredence Reviews by Employees"
+      },
+      "jobDescription": "Education and Experience . BE / B Tech / MS/PhD degree in Computer Science or related quantitative field with around 5 years of relevant experience in a team building world class applications in the areas of Predictive Analytics and Data Science<br><br>Required Skills <br><br>Preferred Skills . <br><br>Have very good understanding of data structures and algorithms",
+      "showMultipleApply": true,
+      "groupId": 1713408,
+      "isTopGroup": 0,
+      "createdDate": 1796635873931,
+      "mode": "jp",
+      "board": "1",
+      "salaryDetail": {
+        "minimumSalary": 0,
+        "maximumSalary": 0,
+        "currency": "INR",
+        "hideSalary": true,
+        "variablePercentage": 0.0,
+        "minSalaryPerMonth": 0,
+        "maxSalaryPerMonth": 0,
+        "ctcBreakup": {}
+      },
+      "experienceText": "Mid level",
+      "minimumExperience": "5",
+      "maximumExperience": "8",
+      "applyByTime": "7:01 PM",
+      "companyApplyJob": false,
+      "walkinJob": false,
+      "segmentedTemplateId": "Template1",
+      "questionnaireIdPresent": true,
+      "brandedJD": {
+        "templateId": 8242
+      },
+      "roleCategoryGid": "1042",
+      "todaysJob": false,
+      "jobAgentEligle": true,
+      "segmentedQuestions": false,
+      "saved": false
+    }
+  ],
+  "recommendedClusters": [
+    {
+      "clusterName": "Applies",
+      "clusterTitle": "Based on applies",
+      "clusterMainPageTitle": "Jobs based on your applies",
+      "clusterId": "apply",
+      "clusterTemplateId": "template4",
+      "jobIds": null,
+      "jobCount": 27,
+      "display": false,
+      "clusterTrackingId": "apply",
+      "subClusters": null,
+      "recoLowCountSuggester": null,
+      "topApplicantTagEnable": false,
+      "topApplicantJobIds": null,
+      "agentEligibleJobExists": false,
+      "jobsMetadata": null,
+      "newBucketCount": null,
+      "position": null
+    },
+    {
+      "clusterName": "Handpicked for you",
+      "clusterTitle": "Handpicked for you",
+      "clusterMainPageTitle": "Handpicked jobs for you",
+      "clusterId": "RecoCID_recommended",
+      "clusterTemplateId": "template1",
+      "jobIds": null,
+      "jobCount": 74,
+      "display": false,
+      "clusterTrackingId": "RecoCID_recommendedGPTAlgo",
+      "subClusters": null,
+      "recoLowCountSuggester": null,
+      "topApplicantTagEnable": false,
+      "topApplicantJobIds": null,
+      "agentEligibleJobExists": false,
+      "jobsMetadata": null,
+      "newBucketCount": null,
+      "position": null
+    },
+    {
+      "clusterName": "Profile",
+      "clusterTitle": "Based on profile",
+      "clusterMainPageTitle": "Jobs based on your profile",
+      "clusterId": "profile",
+      "clusterTemplateId": "template1",
+      "jobIds": [
+        "081226054330",
+        "081226050515",
+        "071226018124"
+      ],
+      "jobCount": 74,
+      "display": true,
+      "clusterTrackingId": "profile",
+      "subClusters": [],
+      "recoLowCountSuggester": null,
+      "topApplicantTagEnable": false,
+      "topApplicantJobIds": null,
+      "agentEligibleJobExists": false,
+      "jobsMetadata": {},
+      "newBucketCount": null,
+      "position": null
+    },
+    {
+      "clusterName": "Preferences",
+      "clusterTitle": "Based on preferences",
+      "clusterMainPageTitle": "Jobs based on your preferences",
+      "clusterId": "preference",
+      "clusterTemplateId": "template3",
+      "jobIds": null,
+      "jobCount": 75,
+      "display": false,
+      "clusterTrackingId": "preference",
+      "subClusters": null,
+      "recoLowCountSuggester": null,
+      "topApplicantTagEnable": false,
+      "topApplicantJobIds": null,
+      "agentEligibleJobExists": false,
+      "jobsMetadata": null,
+      "newBucketCount": null,
+      "position": null
+    },
+    {
+      "clusterName": "You might like",
+      "clusterTitle": "Jobs you might like",
+      "clusterMainPageTitle": "Jobs you might like",
+      "clusterId": "similar_jobs",
+      "clusterTemplateId": "template1",
+      "jobIds": null,
+      "jobCount": 73,
+      "display": false,
+      "clusterTrackingId": "mightlike",
+      "subClusters": null,
+      "recoLowCountSuggester": null,
+      "topApplicantTagEnable": false,
+      "topApplicantJobIds": null,
+      "agentEligibleJobExists": false,
+      "jobsMetadata": null,
+      "newBucketCount": null,
+      "position": null
+    }
+  ]
+}

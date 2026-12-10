@@ -334,3 +334,25 @@ def test_date_answer_in_the_wrong_shape_is_422(owner_client, make_application, s
     r = owner_client.post(f"/api/applications/{a.id}/answers",
                           json={"answers": [{"question": "Work Experience — From", "answer": answer}]})
     assert r.status_code == 422
+
+
+def test_card_shows_found_via_label(owner_client, make_application, session):
+    reco = make_application(status="matched")
+    legacy = make_application(status="matched")
+    reco.job.found_via, legacy.job.found_via = "reco_handpicked", None
+    session.commit()
+    ready = {c["id"]: c for c in owner_client.get("/api/review").json()["ready"]}
+    assert ready[reco.id]["found_via"] == "reco_handpicked" and ready[reco.id]["found_label"] == "Handpicked"
+    assert ready[legacy.id]["found_via"] == "search" and ready[legacy.id]["found_label"] == "Search"
+    d = owner_client.get(f"/api/applications/{reco.id}").json()
+    assert d["found_via"] == "reco_handpicked" and d["found_label"] == "Handpicked"
+
+
+def test_found_via_labels():
+    from jobapp.portals.base import found_via_label
+
+    assert {k: found_via_label(k) for k in (None, "search", "invite", "reco_apply", "reco_handpicked", "reco_profile",
+                                            "reco_preference", "reco_similar", "reco_other")} == {
+        None: "Search", "search": "Search", "invite": "Invite", "reco_apply": "Based on applies",
+        "reco_handpicked": "Handpicked", "reco_profile": "Profile match", "reco_preference": "Preferences match",
+        "reco_similar": "You might like", "reco_other": "Recommended"}

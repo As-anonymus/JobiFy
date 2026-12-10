@@ -39,6 +39,8 @@ class JobPosting:
     skills: tuple[str, ...] = ()
     description: str = ""
     invite: InviteInfo | None = None
+    # Where the scan found it: "search", "invite", or a Naukri Recommended Jobs tab ("reco_*").
+    found_via: str = "search"
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,27 @@ def external_kind(url: str | None) -> str | None:
         return None
     host = (urlparse(url).hostname or "").lower()
     return "workday" if (host == "myworkdayjobs.com" or host.endswith(".myworkdayjobs.com")) else "other"
+
+
+FOUND_VIA_LABELS = {
+    "search": "Search",
+    "invite": "Invite",
+    "reco_apply": "Based on applies",
+    "reco_handpicked": "Handpicked",
+    "reco_profile": "Profile match",
+    "reco_preference": "Preferences match",
+    "reco_similar": "You might like",
+    "reco_other": "Recommended",
+}
+
+
+def found_via_label(key: str | None) -> str:
+    """The card label for a job's source; rows stored before sources existed (NULL) are search."""
+    if not key:
+        return FOUND_VIA_LABELS["search"]
+    if key in FOUND_VIA_LABELS:
+        return FOUND_VIA_LABELS[key]
+    return FOUND_VIA_LABELS["reco_other" if key.startswith("reco_") else "search"]
 
 
 def apply_portal(job: Job) -> str:

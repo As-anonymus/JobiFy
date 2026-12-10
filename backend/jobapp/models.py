@@ -101,6 +101,8 @@ class Job(Base):
     invite_message: Mapped[str] = mapped_column(default="")
     invite_reply_to: Mapped[str | None] = mapped_column(default=None)
     invite_mail_id: Mapped[str | None] = mapped_column(default=None)
+    # "search" | "invite" | "reco_*" (a Naukri Recommended Jobs tab); NULL on rows stored before it existed = search
+    found_via: Mapped[str | None] = mapped_column(default=None)
     dedupe_key: Mapped[str]
     first_seen_at: Mapped[datetime] = _tstamp(default=now_utc)
 
@@ -165,6 +167,8 @@ class PortalState(Base):
     last_scan_at: Mapped[datetime | None] = _tstamp(default=None)
     next_scan_at: Mapped[datetime | None] = _tstamp(default=None)
     next_apply_at: Mapped[datetime | None] = _tstamp(default=None)
+    # When the next scan should read the Naukri Recommended Jobs tabs (None: the next scan).
+    reco_next_at: Mapped[datetime | None] = _tstamp(default=None)
     last_stats: Mapped[dict] = mapped_column(JSON, default=dict)
 
 

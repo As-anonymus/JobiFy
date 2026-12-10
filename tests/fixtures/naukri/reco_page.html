@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- Stand-in for https://www.naukri.com/mnjuser/recommendedjobs (browser tests only). Like the real page,
+     the first tab is active on load and the page POSTs recom-jobs for it; each tab click POSTs again.
+     data-cluster is this stand-in's own wiring, not Naukri markup. Every click is recorded in window.__clicks. -->
+<html>
+<head><title>Recommended Jobs</title></head>
+<body>
+  <div class="tab-list">
+    <div class="tab-list-item active" data-cluster="apply">Applies (27)</div>
+    <div class="tab-list-item" data-cluster="RecoCID_recommended">Handpicked for you (74)</div>
+    <div class="tab-list-item" data-cluster="profile">Profile (74)</div>
+    <div class="tab-list-item" data-cluster="preference">Preferences (75)</div>
+    <div class="tab-list-item" data-cluster="similar_jobs">You might like (73)</div>
+  </div>
+  <div class="list">
+    <article class="jobTuple"><a class="title" href="#job">Data Scientist</a>
+      <button class="apply-btn">Apply</button><button class="save-job">Save</button></article>
+  </div>
+  <script>
+    window.__clicks = [];
+    document.addEventListener("click", (e) => {
+      const tab = e.target.closest(".tab-list-item");
+      window.__clicks.push(tab ? "tab:" + tab.textContent.trim() : "other:" + (e.target.className || e.target.tagName));
+    }, true);
+    function load(clusterId) {
+      return fetch("/jobapi/v2/search/recom-jobs", {
+        method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({clusterId}),
+      }).catch(() => null);
+    }
+    document.querySelectorAll(".tab-list-item").forEach((tab) => tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab-list-item").forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      load(tab.dataset.cluster);
+    }));
+    load(null);
+  </script>
+</body>
+</html>

@@ -259,6 +259,7 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
         external_url=detail.external_url,
         external_kind=external_kind(detail.external_url),
         dedupe_key=dedupe_key(p.company, p.title),
+        found_via=p.found_via,
         first_seen_at=now,
     )
     if p.invite is not None:

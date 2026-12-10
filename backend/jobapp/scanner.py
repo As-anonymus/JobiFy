@@ -38,6 +38,9 @@ FIRST_SCAN_DELAY_SECONDS = 10
 # Detail pages are the bulk of a scan's traffic; cap them to keep the account's
 # footprint human-sized. Uncapped matches are not stored, so the next scan finds them.
 MAX_DETAILS_PER_SCAN = 12
+# Naukri's Recommended Jobs tabs change slowly: read them at most this often (more often only while
+# a read's matches are still deferred by the detail cap).
+RECO_INTERVAL = timedelta(hours=2)
 # A scan is normally a few minutes; past this, assume Chrome is hung.
 SCAN_TIMEOUT_SECONDS = 25 * 60
 DROP_TIMEOUT_SECONDS = 60
@@ -107,10 +110,28 @@ async def run_scan(
             except Exception as e:  # the search results are still worth storing
                 log.warning("invite scan of %s failed", adapter.name, exc_info=True)
                 invites_error = str(e)
-        # Invites first, so the detail cap never starves them.
-        candidates, stats = select_new_matches(session, invites + postings, specs, now)
+        reco: list[JobPosting] = []
+        reco_error = None
+        reco_read = hasattr(adapter, "discover_recommended") and (state.reco_next_at is None
+                                                                  or state.reco_next_at <= now)
+        if reco_read:
+            await profile_delay()
+            try:
+                reco = list(await adapter.discover_recommended())
+            except PortalNeedsLogin:
+                raise
+            except Exception as e:  # the search results are still worth storing
+                log.warning("recommended-jobs read of %s failed", adapter.name, exc_info=True)
+                reco_error = str(e) or type(e).__name__
+        # Invites first, so the detail cap never starves them; recommendations last, so a job that
+        # search also found keeps "search" as its source.
+        candidates, stats = select_new_matches(session, invites + postings + reco, specs, now)
         if invites_error is not None:
             stats["invites_error"] = invites_error
+        if reco_read:
+            stats["reco_seen"] = len(reco)
+        if reco_error is not None:
+            stats["reco_error"] = reco_error
         stats["deferred"] = max(0, len(candidates) - MAX_DETAILS_PER_SCAN)
         candidates = candidates[:MAX_DETAILS_PER_SCAN]
         stats["new"] = len(candidates)
@@ -157,6 +178,10 @@ async def run_scan(
         session.commit()
         return {"error": str(e)}
 
+    if reco_read:
+        # Matches left over by the detail cap: read again next scan (they were not stored). A failed
+        # read waits the full interval, so it does not hammer the page.
+        state.reco_next_at = None if reco_error is None and stats["deferred"] > 0 else now + RECO_INTERVAL
     state.last_scan_at = now
     state.last_stats = stats
     if not apply_stopped(state):

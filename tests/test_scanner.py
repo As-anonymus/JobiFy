@@ -740,3 +740,108 @@ async def test_invite_duplicate_with_nothing_markable_is_remembered(session, pro
 
 async def _async(v):
     return v
+
+
+# --- Naukri recommended jobs ---
+
+class RecoAdapter(FakeAdapter):
+    def __init__(self, reco=(), reco_raises=None, **kw):
+        super().__init__(**kw)
+        self.reco = list(reco)
+        self.reco_raises = reco_raises
+        self.reco_calls = 0
+
+    async def discover_recommended(self):
+        self.reco_calls += 1
+        if self.reco_raises is not None:
+            raise self.reco_raises
+        return list(self.reco)
+
+
+def _reco(id, found_via="reco_profile", **kw):
+    return posting(id, found_via=found_via, **kw)
+
+
+async def test_reco_read_when_due_and_sets_next_2h(session, profile_row):
+    adapter = RecoAdapter(postings=[posting("N1")], reco=[_reco("R1", company="Reco Co")])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    state = session.get(PortalState, "naukri")
+    assert adapter.reco_calls == 1 and stats["new"] == 2
+    assert scanner.RECO_INTERVAL == timedelta(hours=2)
+    assert state.reco_next_at == NOW + timedelta(hours=2)
+    found = {j.portal_job_id: j.found_via for j in session.scalars(select(Job))}
+    assert found == {"N1": "search", "R1": "reco_profile"}
+    await run_scan(session, adapter, NOW + timedelta(minutes=30), no_sleep, no_sleep)
+    assert adapter.reco_calls == 1
+    await run_scan(session, adapter, NOW + timedelta(hours=2), no_sleep, no_sleep)
+    assert adapter.reco_calls == 2
+
+
+async def test_reco_delay_before_read(session, profile_row):
+    order = []
+
+    async def delay():
+        order.append("delay")
+
+    class A(RecoAdapter):
+        async def discover_recommended(self):
+            order.append("reco")
+            return []
+
+    await run_scan(session, A(postings=[posting("N1")]), NOW, no_sleep, delay)
+    assert order == ["delay", "reco"]
+
+
+async def test_reco_failure_keeps_search_results(session, profile_row):
+    adapter = RecoAdapter(postings=[posting("N1", title="Search job", description="Data Scientist, GenAI")],
+                          reco_raises=PortalError("timeout"))
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    state = session.get(PortalState, "naukri")
+    assert stats["reco_error"] == "timeout" and state.health == "ok" and state.last_error == ""
+    assert {j.title for j in session.scalars(select(Job))} == {"Search job"}
+    assert state.reco_next_at == NOW + timedelta(hours=2)  # a failed read waits too: no hammering
+
+
+async def test_reco_unexpected_error_keeps_search_results(session, profile_row):
+    adapter = RecoAdapter(postings=[posting("N1")], reco_raises=RuntimeError("odd"))
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert stats["reco_error"] == "odd" and stats["new"] == 1
+    assert session.get(PortalState, "naukri").health == "ok"
+
+
+async def test_reco_login_wall_sets_needs_login(session, profile_row):
+    adapter = RecoAdapter(postings=[posting("N1")], reco_raises=PortalNeedsLogin())
+    assert await run_scan(session, adapter, NOW, no_sleep, no_sleep) == {"error": "needs_login"}
+    state = session.get(PortalState, "naukri")
+    assert state.health == "needs_login" and state.reco_next_at is None
+
+
+async def test_search_wins_over_reco_for_same_job(session, profile_row):
+    adapter = RecoAdapter(postings=[posting("N1")], reco=[_reco("N1", found_via="reco_handpicked")])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    job = session.scalars(select(Job)).one()
+    assert job.found_via == "search" and stats["new"] == 1 and stats["duplicate"] == 1
+
+
+async def test_deferred_reco_matches_reread_next_scan(session, profile_row):
+    reco = [_reco(f"R{i}", company=f"Reco Co {i}") for i in range(15)]
+    adapter = RecoAdapter(reco=reco)
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert stats["deferred"] == 3 and session.get(PortalState, "naukri").reco_next_at is None  # due on the next scan
+    stats = await run_scan(session, adapter, NOW + timedelta(minutes=20), no_sleep, no_sleep)
+    assert adapter.reco_calls == 2 and stats["new"] == 3 and stats["deferred"] == 0
+    assert session.get(PortalState, "naukri").reco_next_at == NOW + timedelta(minutes=20, hours=2)
+    assert session.scalar(select(func.count()).select_from(Application)) == 15
+
+
+async def test_reco_stats_counted(session, profile_row):
+    reco = [_reco(f"R{i}", company=f"Reco Co {i}") for i in range(5)]
+    stats = await run_scan(session, RecoAdapter(reco=reco), NOW, no_sleep, no_sleep)
+    assert stats["reco_seen"] == 5 and "reco_error" not in stats
+    stats = await run_scan(session, RecoAdapter(reco=reco), NOW + timedelta(minutes=20), no_sleep, no_sleep)
+    assert "reco_seen" not in stats  # not due: not read
+
+
+async def test_adapter_without_reco_is_unaffected(session, profile_row):
+    stats = await run_scan(session, FakeAdapter(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
+    assert "reco_seen" not in stats and session.get(PortalState, "naukri").reco_next_at is None

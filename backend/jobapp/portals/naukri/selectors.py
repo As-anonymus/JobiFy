@@ -101,3 +101,20 @@ INVITE_PANE_TITLE = "section.card-details-container .job-right-section .job-head
 INVITE_PANE_COMPANY = "section.card-details-container .job-right-section .job-head-section span.company-name"
 # The pane's Apply button (inside the pane); posts the same apply endpoint as job pages, then the same chatbot.
 INVITE_APPLY_BUTTON = "section.card-details-container .action-panel button.apply-btn"
+
+# --- Recommended Jobs page (observed live 2026-12-10, docs/superpowers/specs/2026-12-10-naukri-recommended-jobs-design.md) ---
+RECO_URL = "https://www.naukri.com/mnjuser/recommendedjobs"
+# The page POSTs this on load (first tab) and on each tab click; the request body's "clusterId" names the tab.
+RECO_MARKER = "/jobapi/v2/search/recom-jobs"
+# The tab headers ("<Name> (<count>)"); the first is active on load. The only thing ever clicked on that page.
+RECO_TAB = ".tab-list-item"
+# Request clusterId -> found_via key. The first tab loads with clusterId null; any other id is "reco_other".
+RECO_CLUSTERS: dict[str | None, str] = {
+    None: "reco_apply",
+    "apply": "reco_apply",
+    "RecoCID_recommended": "reco_handpicked",
+    "profile": "reco_profile",
+    "preference": "reco_preference",
+    "similar_jobs": "reco_similar",
+}
+RECO_OTHER = "reco_other"

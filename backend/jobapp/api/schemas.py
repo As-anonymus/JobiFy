@@ -178,6 +178,8 @@ class ApplicationCard(BaseModel):
     has_screenshot: bool = False
     portal_label: str = ""
     invite: InviteOut | None = None
+    found_via: str = "search"
+    found_label: str = "Search"
 
 
 class EventOut(BaseModel):

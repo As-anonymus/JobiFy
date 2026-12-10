@@ -32,6 +32,7 @@ async def test_discover_invites_parses_fixture(monkeypatch):
     assert seen == [(S.INBOX_URL, S.INVITES_MARKER)]
     assert S.INBOX_URL == INBOX and S.INVITES_MARKER == "ni-inboxusermails-svc-tmpl"
     assert len(posts) == 3 and all(p.invite is not None for p in posts)
+    assert {p.found_via for p in posts} == {"invite"}
 
 
 async def test_discover_invites_login_wall(monkeypatch):

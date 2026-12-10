@@ -14,7 +14,7 @@ from jobapp.auth import require_owner
 from jobapp.chips import chips_for
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, Job
-from jobapp.portals.base import apply_portal, portal_label
+from jobapp.portals.base import apply_portal, found_via_label, portal_label
 from jobapp.timeutil import now_utc
 
 router = APIRouter(prefix="/api", tags=["applications"], dependencies=[Depends(require_owner)])
@@ -51,6 +51,8 @@ def card(app: Application) -> ApplicationCard:
         "has_screenshot": bool(app.screenshot_path),
         "portal_label": portal_label(app.job),
         "invite": _invite(app.job),
+        "found_via": app.job.found_via or "search",
+        "found_label": found_via_label(app.job.found_via),
     }, from_attributes=True)
 
 
