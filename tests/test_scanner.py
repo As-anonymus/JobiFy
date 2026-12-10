@@ -1111,3 +1111,19 @@ async def test_apify_errors_do_not_overwrite_an_apply_side_needs_login(session, 
     await run_scan(session, _InlineAdapter(raises=error), NOW, no_sleep, no_sleep)
     state = session.get(PortalState, "linkedin")
     assert (state.health, state.last_error) == ("needs_login", LINKEDIN_NEEDS_LOGIN_MESSAGE)
+
+
+async def test_scan_now_and_scheduled_run_respect_source_pause(engine, monkeypatch):
+    hooks = []
+    sched = _sched(engine, monkeypatch)
+    sched._after_scan = hooks.append
+    sched._scheduler.start()
+    try:
+        with Session(engine) as s:
+            s.get(PortalState, "naukri").paused = True
+            s.commit()
+        assert sched.scan_now("naukri") == "paused"
+        await sched._run("naukri")
+        assert hooks == []
+    finally:
+        sched.shutdown()

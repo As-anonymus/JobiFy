@@ -58,5 +58,5 @@ def activity(limit: int = Query(30, ge=1, le=100), session: Session = Depends(ge
                           app_id=e.application_id, portal=apply_portal(e.application.job)) for e in events]
     items += [ActivityItem(id=f"s{log.id}", at=log.at, kind="scan", text=_scan_text(log), portal=log.portal)
               for log in logs]
-    items.sort(key=lambda i: (i.at, i.id), reverse=True)
+    items.sort(key=lambda i: (i.at, int(i.id[1:])), reverse=True)
     return items[:limit]

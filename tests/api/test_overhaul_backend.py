@@ -168,3 +168,53 @@ def test_owner_name_fallback(owner_client, session):
     # omitted: unchanged
     owner_client.put("/api/settings/app", json={"daily_mail_cap": 15, "tailor_enabled": False})
     assert owner_client.get("/api/settings/app").json()["owner_name"] == "Adi"
+
+
+def test_analytics_prev_window_equals_current_window_length(owner_client, make_application, time_machine):
+    now = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)  # Wednesday: current window = Mon Nov 16 .. Wed Dec 9 (24 days, weeks=4)
+    time_machine.move_to(now)
+    # 25 days back is inside a naive 28-day previous window but outside the equal-length (24-day) one? No:
+    # equal-length prev = 24 days before Nov 16 00:00 IST; Oct 23 and later. 26 days before Nov 16 is out.
+    in_prev = datetime(2026, 11, 15, 10, 0, tzinfo=UTC)   # 1 day before the window: in prev
+    too_old = datetime(2026, 10, 20, 10, 0, tzinfo=UTC)   # 27 days before the window: out of an equal-length prev
+    make_application(status="applied", events=[("applied", in_prev)])
+    make_application(status="applied", events=[("applied", too_old), ("replied", too_old)])
+    r = owner_client.get("/api/analytics?weeks=4").json()
+    assert r["prev_rates"]["reply"] == 0.0
+
+
+def test_analytics_per_week_counts_first_applied_only(owner_client, make_application, time_machine):
+    now = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
+    time_machine.move_to(now)
+    make_application(status="applied", events=[("applied", now - timedelta(days=1)), ("applied", now - timedelta(hours=2))])
+    r = owner_client.get("/api/analytics?weeks=4").json()
+    assert sum(w["applied"] for w in r["per_week"]) == 1
+
+
+def test_activity_tie_break_uses_numeric_id(owner_client, session, make_application, time_machine):
+    now = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
+    time_machine.move_to(now)
+    app = make_application(status="applied")
+    for _ in range(10):
+        session.add(ApplicationEvent(application_id=app.id, kind="applied", source="naukri", at=now))
+    session.commit()
+    ids = [i["id"] for i in owner_client.get("/api/activity").json()]
+    nums = [int(i[1:]) for i in ids]
+    assert nums == sorted(nums, reverse=True) and len(nums) == 10
+
+
+async def test_budget_skipped_run_writes_no_scanlog(session, profile_row):
+    from jobapp.apify import BudgetSkip
+
+    session.add(Profile(name="Second", keywords=["python"]))
+    session.commit()
+
+    class Skipping(FakeAdapter):
+        async def discover(self, spec):
+            if self.calls:
+                raise BudgetSkip("over budget")
+            self.calls += 1
+            return [posting("N1")]
+
+    res = await run_scan(session, Skipping(), NOW, no_sleep, no_sleep)
+    assert res.get("skipped") == "over budget" and session.scalars(select(ScanLog)).all() == []

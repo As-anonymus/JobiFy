@@ -18,12 +18,12 @@ def _label(portal: str) -> str:
     return SOURCE_LABELS.get(portal, portal.capitalize())
 
 
-def _cohort(session: Session, lo, hi) -> dict[int, dict]:
+def _cohort(session: Session, lo, hi) -> tuple[dict[int, dict], list]:
     """Applications first applied in [lo, hi), with what became of them (at any time)."""
     first_applied = {}
     for app_id, at in session.execute(
             select(ApplicationEvent.application_id, ApplicationEvent.at)
-            .where(ApplicationEvent.kind == "applied").order_by(ApplicationEvent.at)):
+            .where(ApplicationEvent.kind == "applied", ApplicationEvent.at < hi).order_by(ApplicationEvent.at)):
         first_applied.setdefault(app_id, at)
     ids = [i for i, at in first_applied.items() if lo <= at < hi]
     cohort = {i: {"replied": False, "interview": False, "offer": False} for i in ids}
@@ -36,7 +36,7 @@ def _cohort(session: Session, lo, hi) -> dict[int, dict]:
             cohort[app_id]["replied"] = True
         elif detail in ("interview", "offer"):
             cohort[app_id][detail] = True
-    return cohort
+    return cohort, [first_applied[i] for i in ids]
 
 
 def _rates(cohort: dict[int, dict]) -> dict:
@@ -55,7 +55,7 @@ def analytics(weeks: int = Query(4), session: Session = Depends(get_session)):
     monday = today - timedelta(days=today.weekday())
     first_week = monday - timedelta(weeks=weeks - 1)
     lo, hi = local_midnight_utc(first_week), local_midnight_utc(today + timedelta(days=1))
-    prev_lo = local_midnight_utc(first_week - timedelta(weeks=weeks))
+    prev_lo = lo - (hi - lo)  # equal length to the (partial) current window, ending where it starts
 
     def bucket(at) -> date:
         d = local_date(at)
@@ -63,16 +63,16 @@ def analytics(weeks: int = Query(4), session: Session = Depends(get_session)):
 
     per_week = {first_week + timedelta(weeks=i): {"week_start": first_week + timedelta(weeks=i),
                                                    "applied": 0, "replies": 0} for i in range(weeks)}
-    for kind, at in session.execute(
-            select(ApplicationEvent.kind, ApplicationEvent.at)
-            .where(ApplicationEvent.at >= lo, ApplicationEvent.at < hi,
-                   ApplicationEvent.kind.in_(("applied", *REPLY_KINDS)))):
+    for at in session.scalars(select(ApplicationEvent.at).where(
+            ApplicationEvent.at >= lo, ApplicationEvent.at < hi, ApplicationEvent.kind.in_(REPLY_KINDS))):
         row = per_week.get(bucket(at))
         if row is not None:
-            row["applied" if kind == "applied" else "replies"] += 1
+            row["replies"] += 1
 
-    cohort = _cohort(session, lo, hi)
-    prev_cohort = _cohort(session, prev_lo, lo)
+    cohort, applied_at = _cohort(session, lo, hi)
+    for at in applied_at:  # first-applied per application, like the cohort
+        per_week[bucket(at)]["applied"] += 1
+    prev_cohort, _ = _cohort(session, prev_lo, lo)
 
     # Per source: found from ScanLog; matched from Application.created_at; the rest from the cohort.
     sources: dict[str, dict] = {}

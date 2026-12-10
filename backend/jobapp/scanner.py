@@ -249,8 +249,9 @@ async def run_scan(
     state.last_stats = stats
     if not apply_stopped(state):
         state.health, state.last_error = "ok", ""
-    session.add(ScanLog(portal=adapter.name, at=now, stats=dict(stats)))
-    session.execute(delete(ScanLog).where(ScanLog.at < now - SCAN_LOG_KEEP))
+    if "skipped" not in stats:  # a budget-skipped run scanned nothing: no log
+        session.add(ScanLog(portal=adapter.name, at=now, stats=dict(stats)))
+        session.execute(delete(ScanLog).where(ScanLog.at < now - SCAN_LOG_KEEP))
     session.commit()
     return stats
 
@@ -334,6 +335,8 @@ class ScanScheduler:
             if app_settings is not None and app_settings.paused:
                 return "paused"
             state = session.get(PortalState, portal)
+            if state is not None and state.paused:
+                return "paused"
             if state is not None and state.health == "needs_login" and portal not in SOURCE_PORTALS:
                 return "needs_login"
             if not is_active(_hours(session, portal), now_utc()):
@@ -366,7 +369,8 @@ class ScanScheduler:
                 self._scanning.add(portal)
                 try:
                     session = self._session_factory()
-                    if is_active(_hours(session, portal), now_utc()):
+                    source = session.get(PortalState, portal)
+                    if not (source and source.paused) and is_active(_hours(session, portal), now_utc()):
                         scanned = True
                         await asyncio.wait_for(
                             run_scan(session, self._adapters[portal], now_utc(),
