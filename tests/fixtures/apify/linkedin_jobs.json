@@ -1,0 +1,59 @@
+{
+  "_note": "hand-written from the published schema; unverified",
+  "items": [
+    {
+      "jobId": "4000000001",
+      "jobUrl": "https://www.linkedin.com/jobs/view/4000000001",
+      "title": "Senior Data Engineer",
+      "companyName": "ACME Corp",
+      "location": "Pune, Maharashtra, India",
+      "description": "<p>Build batch and streaming pipelines with Python and Spark.</p>",
+      "employmentType": "Full-time",
+      "salary": "",
+      "postedDate": "2026-12-08T10:00:00.000Z",
+      "applyType": "external",
+      "applyUrl": "https://acme.wd5.myworkdayjobs.com/en-US/External/job/X_R1"
+    },
+    {
+      "jobId": "4000000002",
+      "jobUrl": "https://www.linkedin.com/jobs/view/4000000002",
+      "title": "Data Platform Engineer",
+      "companyName": "Globex Ltd",
+      "location": "Bengaluru, Karnataka, India (Hybrid)",
+      "description": "Own the data platform. Python, Airflow, SQL.",
+      "employmentType": "Contract",
+      "salary": "INR 20L - 30L",
+      "postedDate": "2026-12-09",
+      "applyType": "external",
+      "applyUrl": "https://boards.greenhouse.io/globex/jobs/1234567"
+    },
+    {
+      "jobId": "4000000003",
+      "jobUrl": "https://www.linkedin.com/jobs/view/4000000003",
+      "title": "Analytics Engineer",
+      "companyName": "Initech",
+      "location": "Pune, Maharashtra, India",
+      "description": "dbt and SQL modelling for the analytics team.",
+      "employmentType": "Full-time",
+      "salary": "",
+      "postedDate": "2026-12-07T05:30:00Z",
+      "applyType": "linkedin"
+    },
+    {
+      "result_type": "error",
+      "error": "No jobs found for this search",
+      "keyword": "zzz-no-such-role"
+    },
+    {
+      "jobId": "4000000005",
+      "jobUrl": "https://www.linkedin.com/jobs/view/4000000005",
+      "companyName": "Umbrella Inc",
+      "location": "Pune, Maharashtra, India",
+      "description": "A row with no title.",
+      "employmentType": "Full-time",
+      "postedDate": "2026-12-09",
+      "applyType": "external",
+      "applyUrl": "https://careers.example.com/jobs/5"
+    }
+  ]
+}

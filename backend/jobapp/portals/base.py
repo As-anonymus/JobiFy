@@ -41,6 +41,9 @@ class JobPosting:
     invite: InviteInfo | None = None
     # Where the scan found it: "search", "invite", or a Naukri Recommended Jobs tab ("reco_*").
     found_via: str = "search"
+    # Set by sources whose search result already names the apply link (Apify sources); their
+    # fetch_details hands it on as JobDetail.external_url. None for the browser portals.
+    external_url: str | None = None
 
 
 @dataclass(frozen=True)
