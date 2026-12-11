@@ -30,7 +30,7 @@ const WORKDAY = { ...MATCHED.job, external_kind: "workday", external_url: "https
 const EXTERNAL = { ...MATCHED.job, external_kind: "other", external_url: "https://careers.kite.example/2" };
 const FORM_INVITE = { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null };
 
-const base = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE, "/api/resume": { name: "Resume_Person.pdf", size_bytes: 1000, modified_at: ago(48) } };
+const base = { "/api/me": { email: "a@b.c" }, "/api/home": HOME_FIXTURE, "/api/resume": { name: "resume.pdf", size_bytes: 1000, modified_at: ago(48) } };
 
 /** Renders job details (replacing any earlier render in the same test). */
 async function openDetails(detail: ApplicationDetail, extra: Record<string, unknown> = {}) {
@@ -183,7 +183,7 @@ describe("JobDetails", () => {
   test("apply confirm sheet calls apply once", async () => {
     const calls = await openDetails(MATCHED, { "POST /api/applications/5/apply": { ...MATCHED, status: "queued" } });
     await userEvent.click(button("Apply"));
-    const sheet = await screen.findByRole("dialog", { name: "Apply with Resume_Person.pdf?" });
+    const sheet = await screen.findByRole("dialog", { name: "Apply with resume.pdf?" });
     await userEvent.dblClick(within(sheet).getByRole("button", { name: "Confirm apply" }));
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
     expect(calls.filter(([m, p]) => m === "POST" && p === "/api/applications/5/apply")).toHaveLength(1);
@@ -194,7 +194,7 @@ describe("JobDetails", () => {
     const calls = await openDetails(MATCHED, { "POST /api/applications/5/apply": { ...MATCHED, status: "queued" } });
     const release = holdPost("/api/applications/5/apply");
     await userEvent.click(button("Apply"));
-    const sheet = await screen.findByRole("dialog", { name: "Apply with Resume_Person.pdf?" });
+    const sheet = await screen.findByRole("dialog", { name: "Apply with resume.pdf?" });
     const confirm = within(sheet).getByRole("button", { name: "Confirm apply" });
     await userEvent.dblClick(confirm);
     await userEvent.click(confirm);

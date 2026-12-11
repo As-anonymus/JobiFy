@@ -61,7 +61,7 @@ def resume_for(session: Session, job_id: int | None, settings: Settings | None =
         return path
     settings = settings or get_settings()
     # The original may be missing or unset: callers check is_file() and report "resume not found".
-    return Path(settings.resume_path or settings.data_dir / "resume" / "Resume_Person.pdf")
+    return Path(settings.resume_path or settings.data_dir / "resume" / "resume.pdf")
 
 
 def set_default(session: Session, number: int) -> None:

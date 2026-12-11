@@ -89,7 +89,7 @@ Scrubbing:
 - **Emptied:** the source pill "Haleon Careers Site" was taken out, so the prompt starts empty.
 - **Placeholder:** the given-name value is now `<firstName>`.
 
-The leak grep (ownerid, asha, rao, gmail.com, 84050, pune) found 0 hits.
+The leak grep (owner name, email, phone, city) found 0 hits.
 
 ## 17_job_continue_application.html (Cisco, 2026-12-08)
 
@@ -101,7 +101,7 @@ Scrubbing:
 - **Replaced:** `data:` URIs became `data:,`, and uuids became `<uuid>`.
 - **Owner data:** the signed-in email became `owner@example.com`.
 
-The leak grep (ownerid, asha, rao, gmail.com, 84050, pune) found 0 hits.
+The leak grep (owner name, email, phone, city) found 0 hits.
 
 ## 18_haleon_date_month_year.html (Haleon, 2026-12-08)
 

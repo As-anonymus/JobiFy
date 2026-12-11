@@ -26,7 +26,7 @@
 - **Security:**
   - Never log mail bodies, tokens or attachment bytes. Logging the application id and state is fine.
   - Tests use `httpx.MockTransport`. No real Gmail calls.
-  - The fixtures and committed files must not contain the owner's real name, email or phone. Leak-grep before commit: `<personal-details pattern>`. The default resume file name in config is pre-existing and allowed.
+  - The fixtures and committed files must not contain the owner's real name, email or phone. Leak-grep before commit: `<owner-email>|<owner-phone>|<first-name>|<last-name>`. The default resume file name in config is pre-existing and allowed.
 - Don't delete or recreate `data/jobapp.db`. New columns and tables come via `migrate.py`/`create_all`, as the app already does.
 - **Commits:** `git commit -m ... -- <paths>`, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. No push or merge.
 

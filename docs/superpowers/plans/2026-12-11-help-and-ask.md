@@ -50,7 +50,7 @@
   - `AIAuthError` is 502 "AI key rejected — check Profile → Connections";
   - any other `AIError` is 502 with its message.
 - **Privacy:** never log the question or answer text. Logging the length and the outcome is fine. Owner-only routes (`require_owner`, like the other API routers).
-- **Commits:** `git commit -m ... -- <paths>`, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Leak-grep `<personal-details pattern>`. No push.
+- **Commits:** `git commit -m ... -- <paths>`, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Leak-grep `<owner-email>|<owner-phone>|<first-name>|<last-name>`. No push.
 
 ## Review Focus
 1. **The model ignoring the "Sections:" format** must still return the answer with `sources: []`. Test `test_answer_without_sections_line`.

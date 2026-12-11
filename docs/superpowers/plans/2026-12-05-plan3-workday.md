@@ -16,7 +16,7 @@
 
 **Owner decisions (2026-12-05):**
 - Build read-only Gmail access now, so verification links are read automatically.
-- One resume for every application: `Resume_Person.pdf`, byte-for-byte.
+- One resume for every application: `resume.pdf`, byte-for-byte.
 - Voluntary disclosures go through the answer bank: ask once, then reuse.
 - The first watched company is **Deutsche Bank** (Pune, Bengaluru). The list is editable from the phone by careers-site URL.
 - Workday stays in review mode by default (spec §9).
@@ -32,7 +32,7 @@
 
   They are never logged, never returned by any API, and never committed.
 - The Gmail scope is exactly `https://www.googleapis.com/auth/gmail.readonly`. The app reads only messages from Workday senders, and stores nothing from them except the verification URL it opens.
-- The resume is uploaded byte-for-byte from `Settings.resume_path`, which defaults to `<data_dir>/resume/Resume_Person.pdf`. It is never modified.
+- The resume is uploaded byte-for-byte from `Settings.resume_path`, which defaults to `<data_dir>/resume/resume.pdf`. It is never modified.
 - Workday is in review mode by default: the profile's `portal_auto_apply["workday"]` defaults to `False`.
 - Discovery spacing:
   - one careers-page load per company per scan
@@ -74,7 +74,7 @@
   - `id`, `name: str`, `careers_url: str` (unique), `host`, `tenant`, `site`
   - `source: str` ("owner" | "naukri"), `enabled: bool = True`
   - `last_scan_at`, `next_scan_at`, `fail_streak: int = 0`, `last_error: str = ""`, `created_at`
-- `Settings.resume_path: Path`, default `data_dir / "resume" / "Resume_Person.pdf"`.
+- `Settings.resume_path: Path`, default `data_dir / "resume" / "resume.pdf"`.
 - Routes:
   - `GET /api/workday/companies` returns the list.
   - `POST /api/workday/companies` takes `{name, careers_url}`. It returns 201, or 422 on a bad URL, or 409 on a duplicate.

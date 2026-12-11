@@ -734,17 +734,17 @@ class AutoDriver(FakeDriver):
 
 
 HALEON_SOURCE = F("source--source", "How Did You Hear About Us?", "choice", (), True)
-GIVEN = F("legalName--firstName", "Given Name(s)", required=True, value="ASHA")
+GIVEN = F("legalName--firstName", "Given Name(s)", required=True, value="JANE")
 
 
 async def test_auto_selected_source_matching_rule_b_is_accepted_and_the_rest_filled():
     driver = AutoDriver({"source--source": {"Career Site": "Haleon Careers Site"}})
-    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Asha", ["given name s"], id=1)], driver=driver)
+    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Jane", ["given name s"], id=1)], driver=driver)
     assert out.unknown == () and out.unsupported is None and out.filled == (1,)
     assert driver.pills == {"source--source": "Haleon Careers Site"}
     assert ("unpick", "source--source", "Haleon Careers Site") not in driver.calls
     assert not [c for c in driver.calls if c[0] == "pick"]  # nothing re-searched or re-picked
-    assert ("type", "legalName--firstName", "Asha") in driver.calls
+    assert ("type", "legalName--firstName", "Jane") in driver.calls
 
 
 async def test_auto_selected_wrong_source_is_undone_and_search_goes_on():
@@ -757,14 +757,14 @@ async def test_auto_selected_wrong_source_is_undone_and_search_goes_on():
 
 async def test_auto_selected_wrong_source_with_nothing_else_is_asked():
     driver = AutoDriver({"source--source": {"Career Site": "Agency Referral"}})
-    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Asha", ["given name s"], id=1)], driver=driver)
+    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Jane", ["given name s"], id=1)], driver=driver)
     assert driver.pills == {} and [q.text for q in out.unknown] == ["How did you hear about us"]
     assert out.filled == () and not driver.fills()[1:]  # only the undo: nothing typed
 
 
 async def test_failed_undo_is_unsupported():
     driver = AutoDriver({"source--source": {"Career Site": "Agency Referral"}}, undo_ok=False)
-    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Asha", ["given name s"], id=1)], driver=driver)
+    out, _ = await run([HALEON_SOURCE, GIVEN], [E("First name", "Jane", ["given name s"], id=1)], driver=driver)
     assert out.unsupported == "Could not undo an automatic choice in 'How Did You Hear About Us?'"
     assert not [c for c in driver.calls if c[0] == "type"]
 

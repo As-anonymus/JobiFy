@@ -82,7 +82,7 @@ The owner uses the app almost only from an iPhone, over Tailscale, often while a
    - A match block: score and matched keywords.
    - Description, collapsed after 6 lines; skills; company.
    - A sticky bottom bar: **Apply · Skip · Company site**. In `needs_answer` it shows **Answer questions · Take over** (Take over is enabled in Phase 2).
-   - The quick-apply confirm is a sheet: "Apply with Resume_Person.pdf?" (the file name comes from the API).
+   - The quick-apply confirm is a sheet: "Apply with resume.pdf?" (the file name comes from the API).
 5. **Answer questions.**
    - One question per step, "2 of 5", using the right input (existing `QuestionInput`).
    - Back and Next; **Save & apply** on the last step. Answers are sent together, exactly as today.

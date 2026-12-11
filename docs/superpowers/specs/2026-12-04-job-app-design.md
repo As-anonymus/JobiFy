@@ -158,12 +158,12 @@ Use realistic browser behaviour: a real persistent Chromium profile, normal view
 
 ### 7.7 Resume and tailoring (the only LLM feature)
 
-- **Master resume:** at build time, the owner's `Resume_Person.pdf` is converted into structured data (header, impact strip, summary, skill groups, experience with bullets, projects with bullets, education). The owner verifies it on first run.
+- **Master resume:** at build time, the owner's `resume.pdf` is converted into structured data (header, impact strip, summary, skill groups, experience with bullets, projects with bullets, education). The owner verifies it on first run.
 - **Template:** an HTML/CSS template that reproduces the current resume's layout (navy headings, blue accents, impact strip, one page). PDFs are rendered with Playwright's `page.pdf()`.
 - **Global "Tailor resume" switch** in Settings:
   - **Off:** every Workday application and recruiter email uses the owner's **original PDF, byte-for-byte**.
   - **On:** every Workday application and recruiter email, for every profile, uses a resume tailored to that posting.
-- **Naukri is never tailored** (owner decision). A Naukri apply sends the resume on the owner's Naukri profile, and there's no upload per application. The owner confirmed the profile resume is the same file as `Resume_Person.pdf`. The app never changes the Naukri profile resume. The Naukri adapter's `apply` ignores `resume_pdf`. Naukri cards never show "Resume tailored ✓". A recruiter email sent for a Naukri job is still tailored when the switch is on.
+- **Naukri is never tailored** (owner decision). A Naukri apply sends the resume on the owner's Naukri profile, and there's no upload per application. The owner confirmed the profile resume is the same file as `resume.pdf`. The app never changes the Naukri profile resume. The Naukri adapter's `apply` ignores `resume_pdf`. Naukri cards never show "Resume tailored ✓". A recruiter email sent for a Naukri job is still tailored when the switch is on.
 - **"Tailor for this job" button** on each Review card, usable even when the switch is off. *(My call; the owner didn't object.)*
 - **What the LLM may change:** the summary wording, the order of skills within groups, and the order and wording of bullets. The output is structured JSON, not free text.
 - **Validation** after each LLM call; reject and fall back to the normal resume if any check fails:
@@ -212,7 +212,7 @@ Follow `.superpowers/mockups/screens-v1.html`:
 - Unknown questions are asked on the phone and saved; the saved answers stay editable.
 - Recruiter emails for addresses found in postings, with resume-based content. No follow-ups.
 - Reply tracking shown in application status.
-- Global tailor switch: on = tailor for every role, off = normal resume. It applies to Workday applications and recruiter emails. Naukri always uses the profile resume, which is the same as `Resume_Person.pdf`.
+- Global tailor switch: on = tailor for every role, off = normal resume. It applies to Workday applications and recruiter emails. Naukri always uses the profile resume, which is the same as `resume.pdf`.
 - Naukri jobs that redirect: if the target is Workday, the Workday adapter applies; otherwise the job is "Apply on company site" in Review, and the recruiter email is still sent if an address exists.
 - LLM only for resume tailoring; everything else free/open-source.
 - Google credentials for authentication.

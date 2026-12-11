@@ -35,7 +35,7 @@ export function chipLabel(value: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** "person42@x.com" → "Asha": the email's first word of letters, title-cased; null if none. */
+/** "jane.doe42@x.com" → "Jane": the email's first word of letters, title-cased; null if none. */
 export function firstName(email: string | undefined): string | null {
   const word = (email ?? "").split("@")[0].replace(/\d/g, "").split(/[^\p{L}]+/u).find(Boolean);
   return word ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase() : null;

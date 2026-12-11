@@ -50,7 +50,7 @@
 - **Card field:** `can_takeover` is true for site-eligible jobs too.
 - **Commits:**
   - `git commit -m ... -- <paths>`, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`;
-  - leak-grep `<personal-details pattern>` before committing;
+  - leak-grep `<owner-email>|<owner-phone>|<first-name>|<last-name>` before committing;
   - no push.
 
 ## Review Focus

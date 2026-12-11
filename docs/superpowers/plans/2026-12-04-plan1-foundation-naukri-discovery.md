@@ -135,7 +135,7 @@ job_app/
 
 ```bash
 brew install uv
-cd /Users/owner/Downloads/job_app && git init
+cd ~/job_app && git init
 ```
 
 Write `pyproject.toml`:

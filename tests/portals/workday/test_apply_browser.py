@@ -36,7 +36,7 @@ HOST = "https://expedia.wd108.myworkdayjobs.com"
 JOB_URL = f"{HOST}/en-US/search/job/India---Bangalore/Data-Scientist-III---Loyalty-Analytics_R-111579-1"
 COMPANY = "Expedia Group"
 PASSWORD = "Bq4!browser-Pw#7x"
-RESUME_NAME = "Resume_Person.pdf"
+RESUME_NAME = "resume.pdf"
 
 PAGES = {
     "/flow/autofill": "03_autofill_resume_empty.html",

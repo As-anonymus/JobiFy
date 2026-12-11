@@ -142,8 +142,8 @@ def test_me_name_comes_from_the_answer_bank(client, fake_google, session):
 
     fake_google(email="owner@example.com", verified=True)
     client.get("/auth/callback", follow_redirects=False)
-    for label, answer in (("First name", " Asha "), ("Last name", "Rao")):
+    for label, answer in (("First name", " Jane "), ("Last name", "Doe")):
         entry = session.scalars(select(AnswerEntry).where(AnswerEntry.label == label)).one()
         entry.answer = answer
     session.commit()
-    assert client.get("/api/me").json()["name"] == "Asha Rao"
+    assert client.get("/api/me").json()["name"] == "Jane Doe"

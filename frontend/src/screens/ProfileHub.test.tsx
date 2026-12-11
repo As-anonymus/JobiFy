@@ -57,10 +57,10 @@ test("no search profiles shows an empty line", async () => {
 });
 
 test("resume card shows file name, size and date from /api/resume", async () => {
-  mockFetch({ ...BASE, "/api/resume": { name: "Resume_Person.pdf", size_bytes: 245_760, modified_at: "2026-12-01T10:00:00Z" } });
+  mockFetch({ ...BASE, "/api/resume": { name: "resume.pdf", size_bytes: 245_760, modified_at: "2026-12-01T10:00:00Z" } });
   renderAt("/profile");
   const resume = await screen.findByRole("region", { name: "Resume" });
-  expect(await within(resume).findByText("Resume_Person.pdf")).toBeInTheDocument();
+  expect(await within(resume).findByText("resume.pdf")).toBeInTheDocument();
   expect(within(resume).getByText(/240 KB/)).toBeInTheDocument();
   expect(within(resume).getByText(/1 Dec 2026/)).toBeInTheDocument();
 });
@@ -241,12 +241,12 @@ test("LinkedIn shows as an apply portal with its sign-in message and a login-ok 
 test("owner name loads, saves through the settings endpoint and refreshes the greeting", async () => {
   const calls = mockFetch({
     ...BASE,
-    "/api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false, owner_name: "Asha" },
+    "/api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false, owner_name: "Jane" },
     "PUT /api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false, owner_name: "Adi" },
   });
   renderAt("/profile");
   const input = await screen.findByLabelText("Owner name");
-  await waitFor(() => expect(input).toHaveValue("Asha"));
+  await waitFor(() => expect(input).toHaveValue("Jane"));
   expect(screen.getByRole("button", { name: "Save name" })).toBeDisabled();
   await userEvent.clear(input);
   await userEvent.type(input, " Adi ");

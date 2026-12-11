@@ -33,7 +33,13 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _default_resume(self):
         if self.resume_path is None:
-            self.resume_path = self.data_dir / "resume" / "Resume_Person.pdf"
+            # <data_dir>/resume/resume.pdf, or else the only (first by name) PDF in that folder.
+            folder = self.data_dir / "resume"
+            self.resume_path = folder / "resume.pdf"
+            if not self.resume_path.is_file() and folder.is_dir():
+                pdfs = sorted(p for p in folder.glob("*.pdf") if p.is_file())
+                if pdfs:
+                    self.resume_path = pdfs[0]
         return self
 
 

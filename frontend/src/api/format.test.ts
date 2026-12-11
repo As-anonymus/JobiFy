@@ -38,7 +38,7 @@ test("chipLabel shows stored values in proper case", () => {
 });
 
 test("firstName takes the email's local part without digits, in title case", () => {
-  expect(firstName("owner2@example.com")).toBe("Asha");
+  expect(firstName("jane.doe42@gmail.com")).toBe("Jane");
   expect(firstName("OWNER@example.com")).toBe("Owner");
   expect(firstName("12345@example.com")).toBeNull();
   expect(firstName(undefined)).toBeNull();

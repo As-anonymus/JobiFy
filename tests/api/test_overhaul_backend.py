@@ -158,9 +158,9 @@ def test_analytics_rejects_other_weeks(owner_client):
 
 def test_owner_name_fallback(owner_client, session):
     assert owner_client.get("/api/home").json()["owner_name"] == ""
-    session.add(Profile(name="Asha Data Scientist"))
+    session.add(Profile(name="Jane Data Scientist"))
     session.commit()
-    assert owner_client.get("/api/home").json()["owner_name"] == "Asha"
+    assert owner_client.get("/api/home").json()["owner_name"] == "Jane"
     body = {"daily_mail_cap": 15, "tailor_enabled": False, "owner_name": " Adi "}
     assert owner_client.put("/api/settings/app", json=body).json()["owner_name"] == "Adi"
     assert owner_client.get("/api/settings/app").json()["owner_name"] == "Adi"

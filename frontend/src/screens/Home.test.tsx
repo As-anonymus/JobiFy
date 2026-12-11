@@ -16,13 +16,13 @@ const home = (over: object = {}, paused = false) => ({
 
 describe("Home", () => {
   test("greets the owner by the name /api/home gives, never the email username", async () => {
-    mockFetch({ "/api/me": { email: "owner@example.com", name: "Asha Rao" }, "/api/home": { ...home(), owner_name: "Asha" } });
+    mockFetch({ "/api/me": { email: "jane.doe@example.com", name: "Jane Doe" }, "/api/home": { ...home(), owner_name: "Jane" } });
     renderAt("/");
-    expect(await screen.findByRole("heading", { level: 2, name: /^Good (morning|afternoon|evening), Asha$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: /^Good (morning|afternoon|evening), Jane$/ })).toBeInTheDocument();
   });
 
   test("greets without a name while owner_name is empty", async () => {
-    mockFetch({ "/api/me": { email: "owner@example.com", name: "Asha Rao" }, "/api/home": { ...home(), owner_name: "" } });
+    mockFetch({ "/api/me": { email: "jane.doe@example.com", name: "Jane Doe" }, "/api/home": { ...home(), owner_name: "" } });
     renderAt("/");
     expect(await screen.findByRole("heading", { level: 2, name: /^Good (morning|afternoon|evening)$/ })).toBeInTheDocument();
   });

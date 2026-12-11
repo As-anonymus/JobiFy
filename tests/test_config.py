@@ -60,4 +60,13 @@ def test_resume_path_defaults_under_data_dir(tmp_path):
     from jobapp.config import Settings
 
     s = Settings(owner_email="o@example.com", data_dir=tmp_path)
-    assert s.resume_path == tmp_path / "resume" / "Resume_Person.pdf"
+    assert s.resume_path == tmp_path / "resume" / "resume.pdf"
+
+
+def test_resume_path_falls_back_to_the_pdf_in_the_resume_folder(tmp_path):
+    from jobapp.config import Settings
+
+    (tmp_path / "resume").mkdir()
+    (tmp_path / "resume" / "My_CV.pdf").write_bytes(b"%PDF-1.4")
+    s = Settings(owner_email="o@example.com", data_dir=tmp_path)
+    assert s.resume_path == tmp_path / "resume" / "My_CV.pdf"
