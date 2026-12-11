@@ -1,9 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowUp, BookOpen, MessageCircle, Sparkles, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import type { ApplicationCard } from "../api/types";
+import { useMedia } from "./nav";
+import { useDragPosition, type Pos } from "./useDragPosition";
 
 interface HelpSection {
   id: string;
@@ -50,12 +52,30 @@ function matching(sections: HelpSection[], question: string): string[] {
     .map((s) => s.id);
 }
 
+/** Desktop: the panel opens beside a moved bubble — above or below it, on its side of the screen. */
+function panelBeside(p: Pos, size: number): CSSProperties {
+  const gap = 14;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const style: CSSProperties = p.x + size / 2 > vw / 2 ? { right: vw - p.x - size, left: "auto" } : { left: p.x, right: "auto" };
+  const above = p.y + size / 2 > vh / 2;
+  const room = (above ? p.y : vh - p.y - size) - gap - 12;
+  return {
+    ...style,
+    ...(above ? { bottom: vh - p.y + gap, top: "auto" } : { top: p.y + size + gap, bottom: "auto" }),
+    height: Math.max(320, Math.min(620, room)),
+  };
+}
+
 /** The floating "Ask" bubble in the bottom corner: a small chat grounded in the Help guide (and, on a job's page, that job). */
 export function ChatWidget() {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [draft, setDraft] = useState("");
+  const wide = useMedia("(min-width: 900px)");
+  const size = wide ? 58 : 54;
+  const drag = useDragPosition(size);
   // The job the chat is about: follows the job page you're on, unless removed or set by "Ask about this job".
   const routeJob = JOB_ROUTES.map((p) => matchPath(p, pathname)).find(Boolean)?.params.appId;
   const [pinned, setPinned] = useState<number | null>(null);
@@ -127,7 +147,7 @@ export function ChatWidget() {
   return (
     <>
       {open && (
-        <section className="chat" role="dialog" aria-label="Ask about the app">
+        <section className="chat" role="dialog" aria-label="Ask about the app" style={wide && drag.pos ? panelBeside(drag.pos, size) : undefined}>
           <header className="chat-head">
             <span className="chat-av" aria-hidden="true"><Sparkles size={18} /></span>
             <div className="chat-who">
@@ -216,10 +236,15 @@ export function ChatWidget() {
       )}
       <button
         type="button"
-        className={open ? "chat-fab open" : "chat-fab"}
+        className={`chat-fab${open ? " open" : ""}${drag.dragging ? " dragging" : ""}${drag.pos ? " moved" : ""}`}
         aria-label={open ? "Close chat" : "Ask a question"}
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        title="Tap to ask · drag to move"
+        style={drag.pos ? { left: drag.pos.x, top: drag.pos.y, right: "auto", bottom: "auto" } : undefined}
+        {...drag.handlers}
+        onClick={() => {
+          if (!drag.wasDragged()) setOpen((o) => !o);
+        }}
       >
         {open ? <X size={22} /> : <MessageCircle size={24} />}
       </button>

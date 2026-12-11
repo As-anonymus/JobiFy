@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { mockFetch, renderAt } from "../test/setup";
@@ -113,4 +113,27 @@ test("no bubble on the Take over screen", async () => {
   renderAt("/takeover/7");
   await waitFor(() => expect(document.querySelector(".shell")).not.toBeNull());
   expect(screen.queryByRole("button", { name: "Ask a question" })).not.toBeInTheDocument();
+});
+
+test("the bubble can be dragged; it snaps to the nearer side, remembers it, and a drag doesn't open the chat", async () => {
+  localStorage.removeItem("chat-bubble-pos");
+  mockFetch(BASE);
+  renderAt("/review");
+  const fab = await screen.findByRole("button", { name: "Ask a question" });
+  fireEvent.pointerDown(fab, { button: 0, clientX: 900, clientY: 600, pointerId: 1 });
+  fireEvent.pointerMove(fab, { clientX: 700, clientY: 300, pointerId: 1 });
+  expect(fab).toHaveClass("dragging");
+  fireEvent.pointerUp(fab, { clientX: 700, clientY: 300, pointerId: 1 });
+  fireEvent.click(fab);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  // Started at the rect's (0,0) in jsdom, moved by (-200,-300) → clamped, then snapped to the left edge.
+  expect(fab.style.left).toBe("12px");
+  expect(JSON.parse(localStorage.getItem("chat-bubble-pos")!)).toEqual({ x: 12, y: 12 });
+  // A small wobble is still a tap.
+  fireEvent.pointerDown(fab, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+  fireEvent.pointerMove(fab, { clientX: 102, clientY: 101, pointerId: 1 });
+  fireEvent.pointerUp(fab, { clientX: 102, clientY: 101, pointerId: 1 });
+  fireEvent.click(fab);
+  expect(await screen.findByRole("dialog", { name: "Ask about the app" })).toBeInTheDocument();
+  localStorage.removeItem("chat-bubble-pos");
 });

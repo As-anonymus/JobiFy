@@ -732,8 +732,12 @@ a.fr:hover { background: var(--surface2); }
 /* Chat: the floating Ask bubble and its panel (ChatWidget.tsx). Above the tab bar and any sticky bar; under sheets and toasts. */
 .chat-fab { position: fixed; z-index: 15; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom) + var(--sticky-bar-h, 0px)); width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: var(--grad); color: #fff; box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 45%, transparent), 0 2px 6px rgba(0,0,0,.18); transition: transform .2s var(--ease), box-shadow .2s var(--ease); animation: chat-fab-in .35s var(--ease) backwards .3s; }
 .chat-fab::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); animation: chat-ring 2.4s ease-out 1s 2; }
-.chat-fab:hover { transform: translateY(-2px) scale(1.04); }
-.chat-fab:active { transform: scale(.94); }
+.chat-fab { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.chat-fab.moved { transition: transform .2s var(--ease), box-shadow .2s var(--ease), left .28s cubic-bezier(.2,.9,.3,1.2), top .28s cubic-bezier(.2,.9,.3,1.2); }
+.chat-fab.dragging { cursor: grabbing; transition: none; transform: scale(1.1); box-shadow: 0 14px 32px color-mix(in srgb, var(--accent) 50%, transparent), 0 4px 10px rgba(0,0,0,.22); }
+.chat-fab.dragging::after { animation: none; }
+.chat-fab:hover:not(.dragging) { transform: translateY(-2px) scale(1.04); }
+.chat-fab:active:not(.dragging) { transform: scale(.94); }
 .chat-fab svg { transition: transform .25s var(--ease); }
 .chat-fab.open svg { transform: rotate(90deg); }
 .chat { position: fixed; z-index: 16; left: 8px; right: 8px; bottom: calc(68px + env(safe-area-inset-bottom) + var(--sticky-bar-h, 0px)); height: min(600px, calc(100dvh - 150px)); display: flex; flex-direction: column; overflow: hidden; background: var(--phone); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 24px 60px rgba(0,0,0,.28), 0 4px 14px rgba(0,0,0,.12); transform-origin: bottom right; animation: chat-in .22s var(--ease); }
@@ -785,5 +789,5 @@ a.fr:hover { background: var(--surface2); }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat, .chat-row, .chat-fab, .chat-fab::after, .chat-typing i { animation: none; }
-  .chat-fab, .chat-fab svg { transition: none; }
+  .chat-fab, .chat-fab.moved, .chat-fab svg { transition: none; }
 }
