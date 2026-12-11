@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from playwright.async_api import Error as PlaywrightError
 
-from jobapp.browser import BrowserManager
+from jobapp.browser import BrowserManager, open_page
 from jobapp.config import Settings
 from jobapp.portals.base import SUBMIT_UNCONFIRMED, ApplyResult, PortalNeedsLogin, is_linkedin_url
 from jobapp.portals.linkedin import easy_apply
@@ -48,7 +48,7 @@ class LinkedInAdapter:
         checkpoint, authwall, login page or CAPTCHA; every other problem is a `failed` result."""
         url = job.external_url if is_linkedin_url(job.external_url) else job.url
         ctx = await self._browser.context(self.name)
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         try:
             try:
                 async with asyncio.timeout(APPLY_DEADLINE_SECONDS) as deadline:

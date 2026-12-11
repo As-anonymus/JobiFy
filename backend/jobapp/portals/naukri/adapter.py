@@ -15,7 +15,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from jobapp.browser import BrowserManager
+from jobapp.browser import BrowserManager, open_page
 from jobapp.matching import ProfileSpec
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalChallenge, PortalError, PortalNeedsLogin
 from jobapp.portals.naukri import selectors as S
@@ -169,7 +169,7 @@ class NaukriAdapter:
 
     async def discover(self, profile: ProfileSpec) -> list[JobPosting]:
         ctx = await self._browser.context(self.name)
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         found: dict[str, JobPosting] = {}
         try:
             for i, keyword in enumerate(self._pick_keywords(profile)):
@@ -193,7 +193,7 @@ class NaukriAdapter:
     async def discover_invites(self) -> list[JobPosting]:
         """Unapplied recruiter invites on page 1 of the Naukri inbox (the page loads its own list)."""
         ctx = await self._browser.context(self.name)
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         try:
             status, data, final_url = await self._capture_json(page, S.INBOX_URL, S.INVITES_MARKER)
         finally:
@@ -212,7 +212,7 @@ class NaukriAdapter:
         responses are read. Nothing but the tab headers is ever clicked. A tab whose response is missing
         or unreadable is skipped; the first tab to list a job wins."""
         ctx = await self._browser.context(self.name)
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         found: dict[str, JobPosting] = {}
         read: set[str] = set()  # found_via keys read so far
         names: dict[str, str] = {}  # tab name -> found_via key, learned from the responses
@@ -297,7 +297,7 @@ class NaukriAdapter:
         """Neo's suggested jobs, read from the JSON its page loads. Opens the page and nothing else: no click,
         no message. A login wall or challenge stops the portal as elsewhere; any other failure is logged and
         skipped until the next scan."""
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         try:
             try:
                 async with page.expect_response(_is_neo, timeout=TIMEOUT_MS) as info:
@@ -328,7 +328,7 @@ class NaukriAdapter:
             return JobDetail(description=posting.description, emails=extract_emails(posting.description),
                              complete=True)
         ctx = await self._browser.context(self.name)
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         try:
             status, data, final_url = await self._capture_json(page, posting.url, DETAIL_MARKER)
         finally:
@@ -348,7 +348,7 @@ class NaukriAdapter:
         the owner; "I'm done" re-reads it (a confirmation is applied; a stuck chatbot resumes once)."""
         self._takeover = takeover  # one apply at a time per portal (the lock): read by the submit guards
         ctx = await self._browser.context(self.name)
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         traffic = ApplyTraffic(job.portal_job_id)
         page.on("response", traffic.on_response)
         try:

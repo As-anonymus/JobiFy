@@ -158,3 +158,97 @@ async def test_context_keeps_the_renderer_running_behind_other_windows(tmp_path,
     _patch(monkeypatch, pw, [])
     await BrowserManager(tmp_path).context("naukri")
     assert {"--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"} <= set(pw.kwargs["args"])
+
+
+class _Page:
+    def __init__(self, closed=False):
+        self.closed = closed
+
+    def is_closed(self):
+        return self.closed
+
+
+class _PageWaiter:
+    def __init__(self, ctx):
+        self._ctx = ctx
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    @property
+    def value(self):
+        async def _v():
+            return self._ctx.created[-1]
+        return _v()
+
+
+class _Cdp:
+    def __init__(self, ctx, fail):
+        self._ctx, self._fail = ctx, fail
+        self.detached = False
+
+    async def send(self, method, params=None):
+        if self._fail:
+            raise RuntimeError("cdp refused")
+        if method == "Target.getTargetInfo":
+            return {"targetInfo": {"browserContextId": "CTX1"}}
+        self._ctx.sent.append((method, params))
+        page = _Page()
+        self._ctx.created.append(page)
+        self._ctx.pages.append(page)
+
+    async def detach(self):
+        self.detached = True
+
+
+class _Ctx:
+    def __init__(self, pages, fail=False):
+        self.pages, self.fail = pages, fail
+        self.sent, self.created, self.windows, self.cdps = [], [], [], []
+
+    async def new_page(self):
+        page = _Page()
+        self.windows.append(page)
+        self.pages.append(page)
+        return page
+
+    async def new_cdp_session(self, page):
+        assert not page.is_closed()
+        cdp = _Cdp(self, self.fail)
+        self.cdps.append(cdp)
+        return cdp
+
+    def expect_page(self, timeout=None):
+        return _PageWaiter(self)
+
+
+async def test_open_page_opens_a_background_tab_not_a_window():
+    ctx = _Ctx([_Page(closed=True), _Page()])
+    page = await browser_mod.open_page(ctx)
+    assert ctx.sent == [("Target.createTarget", {"url": "about:blank", "background": True,
+                                                    "browserContextId": "CTX1"})]
+    assert page is ctx.created[0] and ctx.windows == []
+    assert ctx.cdps[0].detached
+
+
+async def test_open_page_keeps_an_anchor_window_when_none_is_open():
+    ctx = _Ctx([])
+    page = await browser_mod.open_page(ctx)
+    assert len(ctx.windows) == 1  # one window, kept open as the anchor
+    assert page is ctx.created[0] and page is not ctx.windows[0]
+
+
+async def test_open_page_falls_back_to_a_new_window_when_cdp_fails():
+    ctx = _Ctx([_Page()], fail=True)
+    page = await browser_mod.open_page(ctx)
+    assert page is ctx.windows[0]
+
+
+async def test_open_page_with_a_plain_context_uses_new_page():
+    class Plain:
+        async def new_page(self):
+            return "page"
+    assert await browser_mod.open_page(Plain()) == "page"

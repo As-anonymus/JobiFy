@@ -17,7 +17,7 @@ from playwright.async_api import Page
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from jobapp.browser import BrowserManager
+from jobapp.browser import BrowserManager, open_page
 from jobapp.locks import PortalLocks
 from jobapp.models import (AppSettings, Application, ApplicationEvent, Job, PortalSettings, PortalState, Profile,
                            ScanLog)
@@ -194,7 +194,7 @@ class LinkChecker:
 
     async def _open_and_read(self, url: str) -> tuple[str, str | None]:
         ctx = await self._browser.context(PORTAL)
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         try:
             async with asyncio.timeout(PAGE_DEADLINE_SECONDS):
                 await page.goto(url, wait_until="domcontentloaded", timeout=GOTO_TIMEOUT_MS)

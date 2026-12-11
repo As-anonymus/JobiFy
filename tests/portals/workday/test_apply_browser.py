@@ -234,6 +234,7 @@ async def context():
             ignore_default_args=["--disable-extensions", "--disable-component-extensions-with-background-pages"],
         )
         ctx = await browser.new_context()
+        await ctx.new_page()  # the anchor window the app's persistent context always has
         try:
             yield ctx
         finally:
@@ -315,7 +316,7 @@ async def test_resume_uploaded_byte_for_byte(adapter, context, resume):
                            "/en-US/search/job/India---Bangalore/Data-Scientist-III---Loyalty-Analytics_R-111579-1"
                            "/apply/autofillWithResume", "/flow/autofill", "/flow/autofill-done", "/flow/myinfo"]
     assert "/wday/cxs/expedia/jobapplication/app-1/finalize" not in site.posts
-    assert context.pages == []  # the apply page was closed
+    assert len(context.pages) == 1  # the apply page was closed; only the anchor window is left
 
 
 async def test_review_step_submits_and_sees_confirmation(adapter, context):

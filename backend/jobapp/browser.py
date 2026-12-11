@@ -1,11 +1,42 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 
-from playwright.async_api import Browser, BrowserContext, Playwright, async_playwright
+from playwright.async_api import Browser, BrowserContext, Page, Playwright, async_playwright
 
 CLOSE_TIMEOUT_SECONDS = 10
+log = logging.getLogger(__name__)
+
+
+async def open_page(ctx: BrowserContext) -> Page:
+    """A new page for automation that does not bring Chrome to the front.
+
+    ctx.new_page() opens a new window, and macOS then activates Chrome over whatever the owner is
+    using. A tab created in the background of an existing window does not (it still reports itself
+    visible and focused to the page, so sites behave the same). One window is kept open as the anchor:
+    callers close only the tabs they get here."""
+    if not hasattr(ctx, "new_cdp_session"):
+        return await ctx.new_page()  # test fakes
+    anchor = next((p for p in ctx.pages if not p.is_closed()), None)
+    if anchor is None:
+        anchor = await ctx.new_page()  # one window (Chrome comes forward once); never closed by callers
+    try:
+        cdp = await ctx.new_cdp_session(anchor)
+        try:
+            target = (await cdp.send("Target.getTargetInfo")).get("targetInfo", {})
+            params = {"url": "about:blank", "background": True}
+            if target.get("browserContextId"):
+                params["browserContextId"] = target["browserContextId"]  # this context, not Chrome's default
+            async with ctx.expect_page(timeout=10_000) as info:
+                await cdp.send("Target.createTarget", params)
+            return await info.value
+        finally:
+            await cdp.detach()
+    except Exception as e:
+        log.warning("background tab failed (%s); opening a window instead", type(e).__name__)
+        return await ctx.new_page()
 
 
 class BrowserManager:

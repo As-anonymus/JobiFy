@@ -52,6 +52,8 @@ async def context():
             ignore_default_args=["--disable-extensions", "--disable-component-extensions-with-background-pages"],
         )
         ctx = await browser.new_context()
+        # Like the app's persistent context, which always has its launch window: open_page adds tabs to it.
+        await ctx.new_page()
         try:
             yield ctx
         finally:
@@ -207,7 +209,8 @@ def adapter(ctx):
 
 
 def open_pages(ctx):
-    return [p for p in ctx.pages if not p.is_closed()]
+    """Pages still open, apart from the anchor window the fixture opened."""
+    return [p for p in ctx.pages[1:] if not p.is_closed()]
 
 
 # --- chatbot page over the drawer fixtures ---

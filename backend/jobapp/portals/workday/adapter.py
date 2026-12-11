@@ -17,7 +17,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import select
 
 from jobapp import gmail
-from jobapp.browser import BrowserManager
+from jobapp.browser import BrowserManager, open_page
 from jobapp.config import Settings, get_settings
 from jobapp.matching import ProfileSpec
 from jobapp.resume_versions import resume_for
@@ -110,7 +110,7 @@ class BrowserPageSource:
 
     async def capture(self, url: str, *, path: str, method: str) -> Captured:
         ctx = await self._browser.context("workday")
-        page = await ctx.new_page()
+        page = await open_page(ctx)
         try:
             try:
                 async with page.expect_response(
@@ -354,7 +354,7 @@ class WorkdayAdapter:
         if self._apply_page is not None:
             return await self._apply_page()
         ctx = await self._browser.context(self.name)
-        return PlaywrightApplyPage(await ctx.new_page())
+        return PlaywrightApplyPage(await open_page(ctx))
 
     async def _gmail_verification_link(self, host: str, since: datetime, timeout_s: float) -> str | None:
         import httpx
