@@ -23,7 +23,7 @@ Each source card also has its own Pause and Resume. Pausing one source leaves th
 ## Overview and Pipeline
 Overview shows four numbers: total applications, new matches in the last 7 days, recruiter replies in the last 7 days, and interviews. Each has a small trend line and a change against the week before.
 
-Pipeline shows how many applications are Applied, Interviewing, in Offer or Rejected. Tap a count to open the Tracker filtered to that group.
+Pipeline shows how many applications are Applied, Interviewing, in Offer or Rejected. Tap a count once to see what it means, and tap it again to open the Tracker filtered to that group.
 
 ## Automation and source cards
 The Automation strip shows today's numbers: scanned, matched, applied against the daily cap, mails sent, the next scan, and the last good scan. Under it, a carousel has one card per source: Naukri, Workday, LinkedIn, Company careers and LinkedIn posts.
@@ -144,7 +144,7 @@ The Answer bank stores your answers to common application questions such as noti
 Sensitive answers stay hidden until you tap them. When a portal asks a new question, you answer it once on your phone and it is saved for next time. Edits only affect future applications.
 
 ## Pacing
-Pacing is under Profile → Pacing, with a switch for Naukri, Workday and LinkedIn. You can set how often it scans (a random time between your minimum and maximum, not for LinkedIn), the gap between applications, the daily apply cap, and active hours.
+Pacing is under Profile → Settings → Pacing, with a switch for Naukri, Workday and LinkedIn. You can set how often it scans (a random time between your minimum and maximum, not for LinkedIn), the gap between applications, the daily apply cap, and active hours.
 
 Defaults are a 15 to 25 minute scan, 45 to 180 seconds between applications, 25 applications a day and 09:00 to 21:00. LinkedIn is slower on purpose: 10 a day with 5 to 15 minutes between each. The daily mail cap, 15 by default, is also here.
 
@@ -159,7 +159,7 @@ Job details has a "Tailor resume" button. The AI rewrites your resume for that j
 Saved versions appear in Profile → Resume, with a default prompt you can edit and a default version you can choose. The tailored resume is used for Workday, LinkedIn, recruiter emails and company-site Take over.
 
 ## AI connection
-Ask and resume tailoring use an AI provider, set under Profile → Connections. The provider is Google Gemini on its free tier. Choose the provider, paste your key, tap "Load models", pick a model and tap Test.
+Ask and resume tailoring use an AI provider, set under Profile → Connections. You can use Google Gemini (it has a free tier), OpenAI or xAI. Choose the provider, paste your key, tap "Load models", pick a model and tap Test.
 
 Without a connection, tailoring says to connect one and Help can only search the guide. Disconnect removes the key. Only your question and the guide (and, for a job question, its status and history) go to the AI.
 
@@ -171,7 +171,7 @@ If Gmail says "Read only — reconnect to send", tap Reconnect and approve sendi
 ## Recruiter emails
 When a job posting contains a recruiter's address, the app can email them from your Gmail with your resume attached, after you apply. This is off until you turn on the Recruiter emails switch in Profile → Connections.
 
-It also needs Gmail reconnected with permission to send. It uses your profile's email template and your first and last name from the Answer bank, and only mails the first address in the posting. It never mails the same address twice in 30 days.
+It also needs Gmail reconnected with permission to send. It uses your profile's email template and your first and last name from the Answer bank (nothing is sent until both are filled in), and only mails the first address in the posting. It never mails the same address twice in 30 days.
 
 ## Follow-up emails
 If nobody replies, the app sends one follow-up after a number of days you choose under "Follow up after" (4 by default, from 1 to 14). It goes in the same email thread, without an attachment, using an editable follow-up template.
