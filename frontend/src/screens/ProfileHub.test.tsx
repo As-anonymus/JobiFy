@@ -254,3 +254,26 @@ test("owner name loads, saves through the settings endpoint and refreshes the gr
   await waitFor(() => expect(calls).toContainEqual(["PUT", "/api/settings/app", { daily_mail_cap: 15, tailor_enabled: false, owner_name: "Adi" }]));
   expect(await screen.findByText("Name saved")).toBeInTheDocument();
 });
+
+test("gmail without send permission shows reconnect", async () => {
+  mockFetch({ ...BASE, "/api/connections": { google: true, gmail: { connected: true, can_send: false }, workday_tenants: [] } });
+  renderAt("/profile");
+  const conns = await screen.findByRole("region", { name: "Connections" });
+  expect(await within(conns).findByText("Read only — reconnect to send")).toBeInTheDocument();
+  expect(within(conns).getByRole("link", { name: "Reconnect" })).toHaveAttribute("href", "/auth/gmail/connect");
+});
+
+test("the recruiter emails switch PUTs mail_enabled", async () => {
+  const calls = mockFetch({
+    ...BASE,
+    "/api/connections": { google: true, gmail: { connected: true, can_send: true }, workday_tenants: [] },
+    "/api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false, mail_enabled: false, followup_days: 4, followup_template: "Hi again" },
+    "PUT /api/settings/app": { daily_mail_cap: 15, tailor_enabled: false, paused: false, mail_enabled: true },
+  });
+  renderAt("/profile");
+  const sw = await screen.findByRole("switch", { name: "Recruiter emails" });
+  await waitFor(() => expect(sw).toBeEnabled());
+  await userEvent.click(sw);
+  await waitFor(() => expect(calls.find(([m, p]) => m === "PUT" && p === "/api/settings/app")?.[2]).toMatchObject({ mail_enabled: true, daily_mail_cap: 15 }));
+  expect(screen.getByText("4 days")).toBeInTheDocument();
+});

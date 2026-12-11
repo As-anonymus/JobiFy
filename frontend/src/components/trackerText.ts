@@ -4,6 +4,8 @@ import type { ApplicationEvent } from "../api/types";
 const EVENT_TEXT: Record<string, string> = {
   applied: "Applied",
   mail_sent: "Mail sent",
+  followed_up: "Followed up",
+  mail_failed: "Email not sent",
   viewed: "Recruiter viewed",
   replied: "Recruiter replied",
   replied_probable: "Possible reply",

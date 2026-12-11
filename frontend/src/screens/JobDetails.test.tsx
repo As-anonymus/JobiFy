@@ -520,3 +520,29 @@ describe("JobDetails from the Tracker", () => {
     expect(button("Mark applied")).toBeInTheDocument();
   });
 });
+
+describe("recruiter email", () => {
+  const MAILED = { id: 1, application_id: 5, company: "Zeta", role: "Senior Python Engineer", to_addr: "recruiter@example.com", state: "sent" as const,
+    sent_at: "2026-12-11T10:00:00Z", followup_due_at: "2026-12-15T10:00:00Z", followup_sent_at: null, followup_state: "due" as const,
+    replied_at: null, reply_snippet: null, error: "", gmail_url: "https://mail.google.com/mail/u/0/#all/t1" };
+  const APPLIED: ApplicationDetail = { ...MATCHED, status: "applied", chips: ["applied"], job: { ...MATCHED.job, emails: ["recruiter@example.com"] } };
+
+  test("Send email shows for an applied job with an address and no mail", async () => {
+    await openDetails(APPLIED);
+    expect(button("Send email")).toBeInTheDocument();
+  });
+
+  test("hidden when mail exists, which shows its summary", async () => {
+    await openDetails({ ...APPLIED, mail: MAILED });
+    noButton("Send email");
+    expect(screen.getByText(/Sent · to recruiter@example.com/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open in Gmail" })).toHaveAttribute("href", MAILED.gmail_url);
+  });
+
+  test("a 409 shows its detail in a toast", async () => {
+    const calls = await openDetails(APPLIED, { "POST /api/applications/5/mail": [409, { detail: "An email was already queued for this job" }] });
+    await userEvent.click(button("Send email"));
+    expect(await screen.findByText("An email was already queued for this job")).toBeInTheDocument();
+    expect(posts(calls, "/api/applications/5/mail")).toHaveLength(1);
+  });
+});

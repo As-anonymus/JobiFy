@@ -7,6 +7,7 @@ export type ChipKind =
   | "applying"
   | "applied"
   | "mail_sent"
+  | "followed_up"
   | "viewed"
   | "replied"
   | "replied_probable"
@@ -56,6 +57,34 @@ export interface AppSettings {
   tailor_enabled: boolean;
   paused: boolean;
   owner_name?: string;
+  // Recruiter mail; optional so an older backend still renders.
+  mail_enabled?: boolean;
+  followup_days?: number;
+  followup_template?: string;
+}
+
+export interface Mail {
+  id: number;
+  application_id: number;
+  company: string;
+  role: string;
+  to_addr: string;
+  state: "pending" | "sent" | "replied" | "failed" | "skipped";
+  sent_at: string | null;
+  followup_due_at: string | null;
+  followup_sent_at: string | null;
+  followup_state: "none" | "due" | "sent" | "cancelled";
+  replied_at: string | null;
+  reply_snippet: string | null;
+  error: string;
+  gmail_url: string | null;
+}
+
+export type MailBucket = "waiting" | "followed_up" | "replied" | "problem";
+
+export interface MailList {
+  items: Mail[];
+  counts: Record<MailBucket | "queued", number>;
 }
 
 export interface Job {
@@ -112,6 +141,7 @@ export interface ApplicationCard {
   // Interview date (UTC ISO) and note; set while the status is interview. Optional for an older backend.
   interview_at?: string | null;
   interview_note?: string | null;
+  mail?: Mail | null;
 }
 
 export interface ApplicationEvent {
@@ -256,6 +286,6 @@ export interface Connections {
   apify?: ApifyConnection; // absent from an older backend
   ai?: { provider: "openai" | "gemini" | "xai" | null; model: string | null; connected: boolean }; // absent from an older backend
   google: boolean;
-  gmail: { connected: boolean };
+  gmail: { connected: boolean; can_send?: boolean };
   workday_tenants: { tenant: string; has_password: boolean }[];
 }

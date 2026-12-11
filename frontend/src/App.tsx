@@ -12,6 +12,7 @@ import ProfileHub from "./screens/ProfileHub";
 import Pacing from "./screens/Pacing";
 import AnswerBank from "./screens/AnswerBank";
 import ResumeVersions from "./screens/ResumeVersions";
+import MailTracker from "./screens/MailTracker";
 import Takeover from "./screens/Takeover";
 import WorkdayCompanies from "./screens/WorkdayCompanies";
 import { TabBar } from "./components/TabBar";
@@ -66,6 +67,7 @@ export function AppRoutes() {
         <Route path="/" element={<Home />} />
         <Route path="/review" element={<Review />} />
         <Route path="/tracker" element={<Tracker />} />
+        <Route path="/tracker/mail" element={<MailTracker />} />
         <Route path="/tracker/:appId" element={<JobDetailsRoute back="/tracker" backLabel="Back to Tracker" />} />
         <Route path="/job/:appId" element={<JobDetailsRoute back="/review" />} />
         <Route path="/takeover/:appId" element={<TakeoverRoute />} />

@@ -6,6 +6,7 @@ const CHIPS: Record<ChipKind, { label: string; cls: string }> = {
   applying: { label: "Applying…", cls: "c-acc" },
   applied: { label: "Applied", cls: "c-ok" },
   mail_sent: { label: "Mail sent", cls: "c-acc" },
+  followed_up: { label: "Followed up", cls: "c-acc" },
   viewed: { label: "Viewed", cls: "" },
   replied: { label: "Replied ✉", cls: "c-vio" },
   replied_probable: { label: "Replied?", cls: "c-vio" },

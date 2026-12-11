@@ -6,7 +6,7 @@ import { apiGet, apiSend } from "../api/client";
 import { relativeTime } from "../api/format";
 import { MOVED, NEXT } from "../api/status";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
-import type { ApplicationCard, ChipKind, Tracker as TrackerData } from "../api/types";
+import type { ApplicationCard, ChipKind, MailList, Tracker as TrackerData } from "../api/types";
 import { Marquee } from "../components/Marquee";
 import { Chip } from "../components/Chip";
 import { KanbanBoard, type Column } from "../components/KanbanBoard";
@@ -253,6 +253,8 @@ export default function Tracker() {
     });
   };
 
+  const mail = useQuery({ queryKey: ["mail", "counts"], queryFn: () => apiGet<MailList>("/api/mail"), retry: false });
+  const mailCount = mail.data ? mail.data.counts.waiting + mail.data.counts.followed_up : 0;
   const scroll = useScrollMemory<HTMLDivElement>(!!data);
   const items = data?.items ?? [];
   const inProgress = items.filter((c) => !isGroup(c.status));
@@ -265,6 +267,9 @@ export default function Tracker() {
     <div className={`screen tracker${board ? " board" : ""}`} ref={scroll.ref} onScroll={scroll.onScroll}>
       <div className="tr-head">
         <h2>Tracker</h2>
+        <Link to="/tracker/mail" className="pill acc">
+          Mail{mailCount ? ` ${mailCount}` : ""}
+        </Link>
         {wide && (
           <Segmented<View>
             label="View"

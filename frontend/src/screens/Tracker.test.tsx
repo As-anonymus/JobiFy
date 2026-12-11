@@ -478,3 +478,13 @@ test("the drop highlight clears when a drag is cancelled", async () => {
   fireEvent.dragStart(card, dt());
   expect(col("Interviewing")).not.toHaveClass("over");
 });
+
+test("header has a Mail pill with the waiting + followed-up count", async () => {
+  mockFetch({
+    ...ME, [LIST]: TRACKER_LIST,
+    "/api/mail": { items: [], counts: { waiting: 3, followed_up: 2, replied: 1, problem: 0, queued: 0 } },
+  });
+  renderAt("/tracker");
+  const pill = await screen.findByRole("link", { name: "Mail 5" });
+  expect(pill).toHaveAttribute("href", "/tracker/mail");
+});

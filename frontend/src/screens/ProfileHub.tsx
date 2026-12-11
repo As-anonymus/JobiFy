@@ -361,6 +361,74 @@ function AiRow({ ai }: { ai: AiConnection }) {
   );
 }
 
+/** Recruiter emails: the switch, the follow-up delay and the follow-up text. The endpoint takes the whole body. */
+function MailSettings() {
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const app = useQuery({ queryKey: ["app-settings"], queryFn: () => apiGet<AppSettings>("/api/settings/app") });
+  const [template, setTemplate] = useState("");
+  useEffect(() => {
+    if (app.data) setTemplate(app.data.followup_template ?? "");
+  }, [app.data]);
+  const save = useMutation({
+    mutationFn: (change: Partial<AppSettings>) =>
+      apiSend<AppSettings>("PUT", "/api/settings/app", {
+        daily_mail_cap: app.data?.daily_mail_cap ?? 0,
+        tailor_enabled: app.data?.tailor_enabled ?? false,
+        ...change,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["app-settings"] });
+      void qc.invalidateQueries({ queryKey: ["mail"] });
+    },
+    onError: (e) => show({ text: e instanceof Error ? e.message : "Request failed" }),
+  });
+  const a = app.data;
+  const days = a?.followup_days ?? 4;
+  const dirty = !!a && template.trim() !== (a.followup_template ?? "").trim();
+  return (
+    <>
+      <div className="set">
+        <div className="main">
+          <div className="t">Recruiter emails</div>
+          <div className="xs muted">Email the recruiter after you apply, and follow up if there is no reply.</div>
+        </div>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-label="Recruiter emails"
+          checked={a?.mail_enabled ?? false}
+          disabled={!a || save.isPending}
+          onChange={(e) => save.mutate({ mail_enabled: e.target.checked })}
+        />
+      </div>
+      <div className="set">
+        <div className="main">
+          <div className="t">Follow up after</div>
+          <div className="xs muted">{days} {days === 1 ? "day" : "days"}</div>
+        </div>
+        <div className="btns">
+          <button type="button" className="pill" aria-label="Fewer days" disabled={!a || days <= 1 || save.isPending} onClick={() => save.mutate({ followup_days: days - 1 })}>−</button>
+          <button type="button" className="pill" aria-label="More days" disabled={!a || days >= 14 || save.isPending} onClick={() => save.mutate({ followup_days: days + 1 })}>+</button>
+        </div>
+      </div>
+      <form
+        className="owner-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (dirty) save.mutate({ followup_template: template.trim() });
+        }}
+      >
+        <label className="xs muted" htmlFor="followup-template">Follow-up email</label>
+        <textarea id="followup-template" rows={5} maxLength={4000} disabled={!a} value={template} onChange={(e) => setTemplate(e.target.value)} />
+        <div className="btns">
+          <button type="submit" className="btn sec" disabled={!dirty || save.isPending}>Save follow-up</button>
+        </div>
+      </form>
+    </>
+  );
+}
+
 function ConnectionsCard() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
   const conns = useQuery({ queryKey: ["connections"], queryFn: () => apiGet<Connections>("/api/connections") });
@@ -395,6 +463,15 @@ function ConnectionsCard() {
             {conns.data.gmail.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
           </div>
           {!conns.data.gmail.connected && <ConnectGmail />}
+          {conns.data.gmail.connected && !conns.data.gmail.can_send && (
+            <div className="set">
+              <div className="main">
+                <div className="xs muted">Read only — reconnect to send</div>
+              </div>
+              <a className="pill acc" href="/auth/gmail/connect">Reconnect</a>
+            </div>
+          )}
+          {conns.data.gmail.connected && <MailSettings />}
           {conns.data.apify && <ApifyRow key={String(conns.data.apify.cap_usd)} apify={conns.data.apify} />}
           {conns.data.ai && <AiRow key={`${conns.data.ai.provider}|${conns.data.ai.model}|${conns.data.ai.connected}`} ai={conns.data.ai} />}
           <div className="set">

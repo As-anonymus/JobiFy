@@ -19,6 +19,8 @@ import { StickyBar } from "../components/StickyBar";
 import { TailorSheet } from "../components/TailorSheet";
 import { TakeoverButton } from "../components/TakeoverButton";
 import { useToast } from "../components/ToastHost";
+import { shortDate } from "../components/trackerText";
+import type { Mail } from "../api/types";
 
 /** `GET /api/resume`: the resume file the app applies with. */
 interface ResumeInfo {
@@ -85,6 +87,33 @@ function Description({ text }: { text: string }) {
         </button>
       )}
     </Section>
+  );
+}
+
+const MAIL_STATE: Record<Mail["state"], string> = {
+  pending: "Waiting to send",
+  sent: "Sent",
+  replied: "Replied",
+  failed: "Not sent",
+  skipped: "Skipped",
+};
+
+function MailSummary({ mail }: { mail: Mail }) {
+  const followUp =
+    mail.followup_state === "sent" ? "Followed up" : mail.followup_state === "due" && mail.followup_due_at ? `Follow-up ${shortDate(mail.followup_due_at)}` : null;
+  return (
+    <>
+      <div className="t-body">{MAIL_STATE[mail.state]} · to {mail.to_addr}</div>
+      {mail.sent_at && <div className="t-meta">Sent {shortDate(mail.sent_at)}</div>}
+      {followUp && <div className="t-meta">{followUp}</div>}
+      {mail.reply_snippet && <div className="t-meta">{mail.reply_snippet}</div>}
+      {mail.state === "failed" && mail.error && <div className="fail">{mail.error}</div>}
+      {mail.gmail_url && (
+        <div className="btns">
+          <a className="btn sec" href={mail.gmail_url} target="_blank" rel="noopener noreferrer">Open in Gmail</a>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -215,6 +244,15 @@ export default function JobDetails({ back, backLabel = "Back" }: {
     },
     onError: fail,
   });
+  const sendMail = useMutation({
+    mutationFn: () => apiSend<Mail>("POST", `/api/applications/${appId}/mail`),
+    onSuccess: () => {
+      refresh();
+      qc.invalidateQueries({ queryKey: ["mail"] });
+      show({ text: "Email queued" });
+    },
+    onError: fail,
+  });
   const postStatus = (status: string) => apiSend<ApplicationCard>("POST", `/api/applications/${appId}/status`, { status });
   // The Tracker's moves (NEXT), with the same toast and Undo back to the status it had.
   const setStatus = useMutation({
@@ -276,6 +314,9 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   const moves = NEXT[data.status] ?? [];
   // A CAPTCHA or verification challenge would stop a retry the same way: the owner applies on the posting.
   const challenge = isChallengeFailure(data);
+
+  // Applied (or marked applied on the company site) with an address and no email yet.
+  const canSendMail = !data.mail && (data.status === "applied" || (kind === "external" && data.status === "matched")) && job.emails.some((e) => e.trim());
 
   let bar: ReactNode = null;
   if (inReview && kind !== "invite") {
@@ -384,6 +425,15 @@ export default function JobDetails({ back, backLabel = "Back" }: {
                 </button>
               ))}
             </div>
+          )}
+        </section>
+      )}
+
+      {(data.mail || canSendMail) && (
+        <section className="card jd-sec" aria-label="Recruiter email">
+          <h3 className="t-section">Recruiter email</h3>
+          {data.mail ? <MailSummary mail={data.mail} /> : (
+            <button type="button" className="btn sec" disabled={sendMail.isPending} onClick={() => sendMail.mutate()}>Send email</button>
           )}
         </section>
       )}
