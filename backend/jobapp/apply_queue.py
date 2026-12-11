@@ -128,6 +128,7 @@ class ApplyQueue:
             job_defaults={"misfire_grace_time": None, "coalesce": True}
         )
         self._running: set[str] = set()
+        self._kick_after: set[str] = set()  # take-overs that arrived while a run was in flight
         self._applying: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
         self._failure_streak: dict[str, int] = {}
@@ -206,11 +207,17 @@ class ApplyQueue:
 
     # -- public API --------------------------------------------------------------------------
 
-    def kick(self, portal: str) -> None:
-        """Run the portal's queue now, or when the gap since the last apply has passed."""
+    def kick(self, portal: str, *, now: bool = False) -> None:
+        """Run the portal's queue now, or when the gap since the last apply has passed. `now`: a
+        take-over is waiting (it runs outside the gap): run at once, or straight after the run in flight."""
         if portal not in self._adapters:
             return
         run_at = now_utc()
+        if now:
+            if portal in self._running:
+                self._kick_after.add(portal)
+            self._schedule(portal, run_at)
+            return
         try:
             with self._session_factory() as session:
                 state = session.get(PortalState, portal)
@@ -260,6 +267,9 @@ class ApplyQueue:
         finally:
             self._running.discard(portal)
             self._tasks.discard(task)
+            if portal in self._kick_after and not self._stopping:
+                self._kick_after.discard(portal)  # a take-over arrived mid-run: pick it up now
+                self._schedule(portal, now_utc())
 
     async def _attempt(self, session: Session, portal: str) -> datetime | None:
         """Apply to at most one job. Returns when the queue should run next, or None."""

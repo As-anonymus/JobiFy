@@ -227,6 +227,18 @@ async def test_kick_schedules_at_next_apply_at_or_now(session, make_queue):
     assert q.scheduled == [("naukri", NOW), ("naukri", NOW + timedelta(seconds=90))]
 
 
+async def test_kick_now_ignores_the_gap_and_reruns_after_a_run_in_flight(session, make_queue):
+    # A take-over: the owner is waiting on the phone, so it never waits out the 5-15 min gap.
+    q = make_queue()
+    session.get(PortalState, "naukri").next_apply_at = NOW + timedelta(seconds=600)
+    session.commit()
+    q.kick("naukri", now=True)
+    assert q.scheduled == [("naukri", NOW)] and "naukri" not in q._kick_after
+    q._running.add("naukri")  # an apply is in flight: its run skips the new one, so rerun right after
+    q.kick("naukri", now=True)
+    assert "naukri" in q._kick_after
+
+
 async def test_job_applied_once_when_tapped_twice(tmp_path, at):
     # A file database, so a separate connection sees only what the worker committed.
     engine = db.make_engine(f"sqlite:///{tmp_path / 'q.db'}")

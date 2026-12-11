@@ -68,7 +68,7 @@ async def start(app_id: int, request: Request, session: Session = Depends(get_se
     session.add(ApplicationEvent(application_id=app.id, kind="takeover_queued", source="owner", at=now))
     session.commit()
     sess.arm_abandon()  # nobody ever opening the stream must not hold the portal forever
-    _kick(request, sess.portal)
+    _kick(request, sess.portal, now=True)  # a take-over never waits for the pacing gap
     return {"status": "takeover_queued"}
 
 

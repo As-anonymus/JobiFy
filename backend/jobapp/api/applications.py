@@ -107,10 +107,10 @@ def _block_invite(app: Application) -> None:
         raise HTTPException(status_code=409, detail=msg)
 
 
-def _kick(request: Request, portal: str) -> None:
+def _kick(request: Request, portal: str, *, now: bool = False) -> None:
     queue = getattr(request.app.state, "apply_queue", None)
     if queue is not None:
-        queue.kick(portal)
+        queue.kick(portal, now=now) if now else queue.kick(portal)
 
 
 @router.get("/review", response_model=ReviewOut)
