@@ -117,6 +117,22 @@ export interface Invite {
   reply_to: string | null;
 }
 
+export interface CompanyBrief {
+  key: string;
+  rating: number | null;
+  rating_count: number | null;
+  tags: string[];
+}
+
+export interface CompanyInfo extends CompanyBrief {
+  name: string;
+  rating_url: string | null;
+  auto_tags: string[];
+  user_tags: string[];
+  removed_tags: string[];
+  applications: ApplicationCard[];
+}
+
 export interface ApplicationCard {
   id: number;
   status: string;
@@ -138,6 +154,8 @@ export interface ApplicationCard {
   last_event?: ApplicationEvent | null;
   // Eligible for Take over (the backend decides); a missing value means no.
   can_takeover?: boolean;
+  // The employer's rating and tags; optional so an older backend still renders.
+  company?: CompanyBrief | null;
   linkedin_unchecked?: boolean;
   // Interview date (UTC ISO) and note; set while the status is interview. Optional for an older backend.
   interview_at?: string | null;

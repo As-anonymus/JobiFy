@@ -11,7 +11,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from jobapp import auth, db
 from jobapp.site_takeover import SiteTakeover
 from jobapp.takeover import TakeoverRegistry
-from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, mail as mail_api, connections as connections_api, help as help_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api
+from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, mail as mail_api, connections as connections_api, help as help_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api, companies as companies_api
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
@@ -124,6 +124,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(profiles.router)
     app.include_router(settings_api.router)
     app.include_router(applications.router)
+    app.include_router(companies_api.router)
     app.include_router(mail_api.router)
     app.include_router(home.router)
     app.include_router(activity_api.router)

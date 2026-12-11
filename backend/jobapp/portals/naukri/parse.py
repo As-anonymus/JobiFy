@@ -70,7 +70,26 @@ def _parse_item(item: dict) -> JobPosting | None:
         salary_text=_placeholder(item, "salary"),
         skills=skills,
         description=description,
+        **_rating(item),
     )
+
+
+def _rating(item: dict) -> dict:
+    """The AmbitionBox rating Naukri attaches to a job (ambitionBoxData), or nothing when absent/odd."""
+    box = item.get("ambitionBoxData")
+    if not isinstance(box, dict):
+        return {}
+    try:
+        rating = float(box.get("AggregateRating"))
+    except (TypeError, ValueError):
+        return {}
+    if not 0 < rating <= 5:
+        return {}
+    count = box.get("ReviewsCount")
+    count = count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else None
+    url = box.get("Url")
+    url = url.split("?", 1)[0] if isinstance(url, str) and url.startswith("https://www.ambitionbox.com/") else None
+    return {"rating": round(rating, 1), "rating_count": count, "rating_url": url}
 
 
 def parse_search_response(data: dict) -> tuple[list[JobPosting], int]:

@@ -58,6 +58,11 @@ Each job gets a score from 0 to 100 based on how many of your profile keywords a
 
 Jobs are also filtered by your location, work mode, job type, experience, company type, block words, skipped companies and minimum pay. Job details has a "Why this matches" box with the matched keywords.
 
+## Company ratings and tags
+A card shows the employer's AmbitionBox rating after the company name: green from 4.0, amber from 3.0, red below. It comes from the rating Naukri shows with its jobs, so it fills in as scans run, and a LinkedIn job at the same company shows it too. Below the title sit company tags such as Fortune 500, Global 500, India 500, Big 4, Foreign MNC, Indian MNC, Corporate, Startup or Agency (a recruiting firm posting for a client). These come from a built-in list and may be out of date.
+
+Tap the company name on a job's details to open its company page: the rating with a link to its reviews, its tags, and every job the app has there. Add your own tags, such as Dream or Avoid, or remove a wrong one. In Review, Filters has a Company group to show only some tags and "Hide ★ below" to hide low-rated companies; jobs with no rating stay.
+
 ## Job details
 Tap a job to open its details. You see the match, the status and the actions that fit it, such as Apply, Skip, Mark applied, Answer questions, Retry or Open job. Below are the recruiter email, the resume section with "Tailor resume", the skills, and a Timeline of everything that happened to the job with dates and sources.
 

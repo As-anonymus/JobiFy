@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import exists, func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from jobapp.api.schemas import (
     AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, ReviewOut, StatusIn, TrackerOut,
@@ -14,6 +14,7 @@ from jobapp.answers import Question, date_kind, record_answer, valid_date_answer
 from jobapp.auth import require_owner
 from jobapp.api.mail import mail_out
 from jobapp.chips import chips_for
+from jobapp.companies import company_summary
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, Job, Mail
 from jobapp.portals.base import (SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, is_linkedin_url,
@@ -68,6 +69,7 @@ def card(app: Application) -> ApplicationCard:
         "linkedin_unchecked": (app.job.portal == "linkedin" and is_linkedin_url(app.job.external_url)
                                and app.job.link_checked_at is None),
         "can_takeover": takeover_eligible(app) or site_takeover_eligible(app),
+        "company": company_summary(object_session(app), app.job.company),
     }, from_attributes=True)
 
 

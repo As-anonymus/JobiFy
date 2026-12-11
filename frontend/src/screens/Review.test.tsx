@@ -81,6 +81,20 @@ describe("Review", () => {
     expect(screen.getByRole("button", { name: "Filters · 2", hidden: true })).toBeInTheDocument();
   });
 
+  test("company tag and rating filters; unrated jobs stay under a rating filter", async () => {
+    const mnc = { ...CARD_92, company: { key: "acc", rating: 3.2, rating_count: 10, tags: ["Foreign MNC"] } };
+    const unrated = { ...CARD_60, company: { key: "x", rating: null, rating_count: null, tags: ["Startup"] } };
+    mockFetch({ ...base, "/api/review": rv([mnc, unrated]) });
+    renderAt("/review");
+    await card(CARD_92.job.title);
+    const sheet = await openFilters();
+    await userEvent.click(within(grp(sheet, "Company")).getByRole("button", { name: "Foreign MNC" }));
+    expect(screen.getByRole("button", { name: "Show 1 jobs" })).toBeInTheDocument();
+    await userEvent.click(within(grp(sheet, "Company")).getByRole("button", { name: "Foreign MNC" }));
+    await userEvent.click(within(grp(sheet, "Company rating")).getByRole("button", { name: "Hide ★ below 3.5" }));
+    expect(screen.getByRole("button", { name: "Show 1 jobs" })).toBeInTheDocument(); // the unrated one stays
+  });
+
   test("work mode, posted and min score combine with AND", async () => {
     const fresh = { ...CARD_92, job: { ...CARD_92.job, posted_at: ago(2), work_mode: "hybrid" } };
     const old = { ...CARD_60, job: { ...CARD_60.job, posted_at: ago(24 * 5), work_mode: "remote" } };

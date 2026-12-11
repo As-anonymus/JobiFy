@@ -39,10 +39,13 @@ interface Filters {
   place: string[];
   posted: number | null;
   score: number | null;
+  ctag: string[]; // company tags (any of)
+  rating: number | null; // hide jobs rated below this; unrated jobs stay
 }
-type MultiKey = "source" | "found" | "mode" | "place";
+type MultiKey = "source" | "found" | "mode" | "place" | "ctag";
 const POSTED_DAYS = [1, 3, 7];
 const SCORES = [60, 70, 80];
+const RATINGS = [3, 3.5, 4];
 const TOP_PLACES = 8;
 const PORTAL_LABELS: Record<string, string> = {
   naukri: "Naukri",
@@ -90,6 +93,9 @@ function matches(c: ApplicationCard, query: string, f: Filters): boolean {
     if (!f.place.some((p) => loc.includes(p.toLowerCase()))) return false;
   }
   if (f.score !== null && !(c.score >= f.score)) return false;
+  if (f.ctag.length && !(c.company?.tags ?? []).some((t) => f.ctag.includes(t))) return false;
+  const rating = c.company?.rating;
+  if (f.rating !== null && rating != null && rating < f.rating) return false;
   if (f.posted !== null && !(c.job.posted_at && Date.now() - new Date(c.job.posted_at).getTime() <= f.posted * DAY_MS)) return false;
   return true;
 }
@@ -125,6 +131,7 @@ function useReviewState() {
   const seg: Segment = SEGMENTS.find((x) => x === s) ?? "ready";
   const days = Number(params.get("posted"));
   const minScore = Number(params.get("score"));
+  const minRating = Number(params.get("rating"));
   const filters: Filters = {
     source: csv(params.get("source")),
     found: csv(params.get("found")),
@@ -132,14 +139,16 @@ function useReviewState() {
     place: csv(params.get("place")),
     posted: POSTED_DAYS.includes(days) ? days : null,
     score: SCORES.includes(minScore) ? minScore : null,
+    ctag: csv(params.get("ctag")),
+    rating: RATINGS.includes(minRating) ? minRating : null,
   };
   const setSeg = (next: Segment) => update({ seg: next === "ready" ? null : next });
   const toggle = (key: MultiKey, value: string) => {
     const cur = filters[key];
     update({ [key]: (cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value]).join(",") || null });
   };
-  const setOne = (key: "posted" | "score", value: number) => update({ [key]: filters[key] === value ? null : String(value) });
-  const clearAll = () => update({ source: null, found: null, mode: null, place: null, posted: null, score: null });
+  const setOne = (key: "posted" | "score" | "rating", value: number) => update({ [key]: filters[key] === value ? null : String(value) });
+  const clearAll = () => update({ source: null, found: null, mode: null, place: null, posted: null, score: null, ctag: null, rating: null });
   return { seg, setSeg, filters, toggle, setOne, clearAll, update };
 }
 
@@ -239,6 +248,8 @@ export default function Review() {
   for (const p of new Set(all.map((c) => c.job.portal))) if (p && !sources.includes(p)) sources.push(p);
   const founds = [...new Set(all.map((c) => c.found_label).filter(Boolean))];
   const modes = MODE_ORDER.filter((m) => all.some((c) => c.job.work_mode === m));
+  const ctags = [...new Set([...all.flatMap((c) => c.company?.tags ?? []), ...filters.ctag])].sort();
+  const anyRated = all.some((c) => c.company?.rating != null);
   // Places come from the segment on screen: the most common few, or every match for the search box.
   const allPlaces = placesByCount(lists[seg]);
   const pq = placeQuery.trim().toLowerCase();
@@ -250,6 +261,8 @@ export default function Review() {
     ...filters.place.map((v) => ({ key: `place:${v}`, label: v, remove: () => toggle("place", v) })),
     ...(filters.posted !== null ? [{ key: "posted", label: `Posted ≤ ${filters.posted}d`, remove: () => setOne("posted", filters.posted!) }] : []),
     ...(filters.score !== null ? [{ key: "score", label: `Score ${filters.score}+`, remove: () => setOne("score", filters.score!) }] : []),
+    ...filters.ctag.map((v) => ({ key: `ctag:${v}`, label: v, remove: () => toggle("ctag", v) })),
+    ...(filters.rating !== null ? [{ key: "rating", label: `Hide ★ below ${filters.rating}`, remove: () => setOne("rating", filters.rating!) }] : []),
   ];
   const shown: Lists = {
     ready: lists.ready.filter((c) => matches(c, query, filters)),
@@ -426,6 +439,20 @@ export default function Review() {
               <FilterChip key={n} on={filters.score === n} onClick={() => setOne("score", n)}>{`${n}+`}</FilterChip>
             ))}
           </div>
+          {ctags.length > 0 && (
+            <div className="fgroup" role="group" aria-label="Company">
+              {ctags.map((v) => (
+                <FilterChip key={v} on={filters.ctag.includes(v)} onClick={() => toggle("ctag", v)}>{v}</FilterChip>
+              ))}
+            </div>
+          )}
+          {(anyRated || filters.rating !== null) && (
+            <div className="fgroup" role="group" aria-label="Company rating">
+              {RATINGS.map((n) => (
+                <FilterChip key={n} on={filters.rating === n} onClick={() => setOne("rating", n)}>{`Hide ★ below ${n}`}</FilterChip>
+              ))}
+            </div>
+          )}
           <div className="btns">
             <button type="button" className="btn sec" onClick={clearAll}>Clear all</button>
             <button type="button" className="btn pri" onClick={() => setFiltersOpen(false)}>{`Show ${list.length} jobs`}</button>

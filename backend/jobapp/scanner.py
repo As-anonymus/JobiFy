@@ -11,6 +11,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .browser import BrowserManager
+from .companies import note_ratings
 from .apify import ACTORS, ApifyAuthError, ApifyCreditError, BudgetSkip
 from .ingest import absorb_invite, is_invite, already_stored, remember_seen, select_new_matches, store_match
 from . import push
@@ -166,6 +167,7 @@ async def run_scan(
         # Invites first, so the detail cap never starves them; recommendations last, so a job that
         # search also found keeps "search" as its source.
         candidates, stats = select_new_matches(session, invites + postings + reco, specs, now)
+        note_ratings(session, invites + postings + reco, now)  # free: the portal sent them with the jobs
         if invites_error is not None:
             stats["invites_error"] = invites_error
         if reco_read:

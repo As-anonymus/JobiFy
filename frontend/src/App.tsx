@@ -17,6 +17,7 @@ import ResumeVersions from "./screens/ResumeVersions";
 import MailTracker from "./screens/MailTracker";
 import Takeover from "./screens/Takeover";
 import WorkdayCompanies from "./screens/WorkdayCompanies";
+import CompanyPage from "./screens/CompanyPage";
 import { TabBar } from "./components/TabBar";
 import { Sidebar } from "./components/Sidebar";
 import { useMedia } from "./components/nav";
@@ -74,6 +75,7 @@ export function AppRoutes() {
         <Route path="/job/:appId" element={<JobDetailsRoute back="/review" />} />
         <Route path="/takeover/:appId" element={<TakeoverRoute />} />
         <Route path="/analytics" element={<Analytics />} />
+        <Route path="/company/:key" element={<CompanyPage />} />
         <Route path="/help" element={<Help />} />
         <Route path="/profile" element={<ProfileHub />} />
         <Route path="/profile/search/new" element={<ProfileEdit />} />

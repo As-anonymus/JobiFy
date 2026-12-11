@@ -8,6 +8,7 @@ import { MOVED, NEXT } from "../api/status";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
 import type { ApplicationCard, ChipKind, MailList, Tracker as TrackerData } from "../api/types";
 import { Marquee } from "../components/Marquee";
+import { RatingBadge } from "../components/CompanyBits";
 import { Chip } from "../components/Chip";
 import { KanbanBoard, type Column } from "../components/KanbanBoard";
 import { useMedia } from "../components/nav";
@@ -149,7 +150,7 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
             {card.job.company.charAt(0).toUpperCase()}
           </div>
           <div className="main">
-            <div className="tr-co"><Marquee>{card.job.company}</Marquee></div>
+            <div className="tr-co"><Marquee>{card.job.company}{card.company?.rating != null && <> <RatingBadge company={card.company} /></>}</Marquee></div>
             <div className="tr-title"><Marquee>{card.job.title}</Marquee></div>
             {chips.length > 0 && (
               <div className="tr-chips">

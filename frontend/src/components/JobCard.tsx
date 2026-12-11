@@ -2,6 +2,7 @@ import { useId, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { chipLabel, INBOX_URL } from "../api/format";
 import type { ApplicationCard } from "../api/types";
+import { CompanyTags, RatingBadge } from "./CompanyBits";
 import { Marquee } from "./Marquee";
 import { MatchRing } from "./MatchRing";
 
@@ -63,6 +64,9 @@ export function ReviewCard({ card, note, action, onMore, children }: {
     job.work_mode && chipLabel(job.work_mode),
   ].filter(Boolean).slice(0, 3) as string[];
   const meta = [job.company, job.location_text, postedAgo(job.posted_at)].filter(Boolean).join(" · ");
+  const rest = [job.location_text, postedAgo(job.posted_at)].filter(Boolean).join(" · ");
+  // With a rating, it sits right after the company name; otherwise the line is plain text.
+  const metaLine = card.company?.rating != null ? <>{job.company} <RatingBadge company={card.company} />{rest && ` · ${rest}`}</> : meta;
   const open = (e: MouseEvent) => {
     if (!(e.target as Element).closest("a, button")) navigate(to);
   };
@@ -76,10 +80,11 @@ export function ReviewCard({ card, note, action, onMore, children }: {
           </div>
           <div className="who">
             <Link id={titleId} className="jc-title" to={to}><Marquee>{job.title}</Marquee></Link>
-            <div className="t-meta jc-meta"><Marquee>{meta}</Marquee></div>
+            <div className="t-meta jc-meta"><Marquee>{metaLine}</Marquee></div>
             {job.salary_text && <div className="t-meta jc-salary">{job.salary_text}</div>}
             {note && <div className="t-meta">{note}</div>}
             {cardWarning(card) && <div className="t-meta jc-warn">{cardWarning(card)}</div>}
+            <CompanyTags company={card.company} />
             {card.matched_keywords.length > 0 && (
               <ul className="jc-tags" aria-label="Matched skills">
                 {card.matched_keywords.slice(0, 3).map((k) => <li key={k} className="chip c-acc">{k}</li>)}

@@ -15,6 +15,7 @@ import { Chip } from "../components/Chip";
 import { InterviewEditor } from "../components/InterviewEditor";
 import { InviteActions } from "../components/InviteActions";
 import { logoColor, postedAgo, postingUrl } from "../components/JobCard";
+import { CompanyTags, RatingBadge } from "../components/CompanyBits";
 import { Sheet } from "../components/Sheet";
 import { StickyBar } from "../components/StickyBar";
 import { TailorSheet } from "../components/TailorSheet";
@@ -136,10 +137,14 @@ function Header({ card }: { card: ApplicationCard }) {
         </div>
         <div className="who">
           <h2 className="t-title">{job.title}</h2>
-          <div className="t-body">{job.company}</div>
+          <div className="t-body">
+            {card.company ? <Link className="co-link" to={`/company/${encodeURIComponent(card.company.key)}`}>{job.company}</Link> : job.company}
+            {" "}<RatingBadge company={card.company} />
+          </div>
           {where && <div className="t-meta">{where}</div>}
         </div>
       </div>
+      <CompanyTags company={card.company} max={8} />
       <ul className="jd-tags" aria-label="Job tags">
         {tags.map((t, i) => <li key={i} className="chip">{t}</li>)}
         {applyKind(card) === "external" && <li className="chip c-warn">Apply on company site</li>}

@@ -416,6 +416,22 @@ class WorkdayCompany(Base):
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
 
 
+class Company(Base):
+    """What the app knows about an employer, keyed by companies.company_key: the rating a portal sent
+    with its jobs, and the owner's own tags / hidden auto tags."""
+    __tablename__ = "companies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
+    rating: Mapped[float | None] = mapped_column(default=None)
+    rating_count: Mapped[int | None] = mapped_column(default=None)
+    rating_url: Mapped[str | None] = mapped_column(default=None)
+    rating_at: Mapped[datetime | None] = _tstamp(default=None)
+    user_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    removed_tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+
 class PushSubscription(Base):
     """A browser's Web Push subscription. The endpoint and keys are secrets: never logged or returned."""
     __tablename__ = "push_subscriptions"

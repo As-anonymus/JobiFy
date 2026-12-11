@@ -44,6 +44,10 @@ class JobPosting:
     # Set by sources whose search result already names the apply link (Apify sources); their
     # fetch_details hands it on as JobDetail.external_url. None for the browser portals.
     external_url: str | None = None
+    # The employer's AmbitionBox rating as the portal shows it (Naukri), with its review count and page.
+    rating: float | None = None
+    rating_count: int | None = None
+    rating_url: str | None = None
 
 
 @dataclass(frozen=True)
