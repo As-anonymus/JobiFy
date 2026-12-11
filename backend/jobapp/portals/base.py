@@ -121,6 +121,7 @@ FOUND_VIA_LABELS = {
     "reco_preference": "Preferences match",
     "reco_similar": "You might like",
     "reco_other": "Recommended",
+    "reco_neo": "Neo picks",
     "linkedin_post": "LinkedIn post",
 }
 

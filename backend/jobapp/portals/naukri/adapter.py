@@ -5,6 +5,7 @@ import json
 import logging
 import random
 import re
+import time
 from dataclasses import replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
@@ -22,7 +23,7 @@ from jobapp.takeover import TakeoverSession, challenge_result, drive, submit_gua
 from jobapp.portals.naukri.chatbot import ApplyTraffic, Delay, PlaywrightChatbotPage, human_delay, run_chatbot
 from jobapp.portals.naukri.filters import build_search_url
 from jobapp.portals.naukri.invites import parse_invites
-from jobapp.portals.naukri.parse import parse_job_detail, parse_search_response
+from jobapp.portals.naukri.parse import parse_job_detail, parse_neo_response, parse_search_response
 from jobapp.portals.text import extract_emails
 
 if TYPE_CHECKING:
@@ -54,6 +55,13 @@ _TAB_COUNT = re.compile(r"\s*\(\s*[\d,]*\s*\)\s*$")
 
 def _is_login_wall(status: int, final_url: str) -> bool:
     return "/nlogin" in final_url or "/login" in final_url or status in (401, 403)
+
+
+NEO_INTERVAL_S = 12 * 3600  # Neo's picks are read twice a day at most
+
+
+def _is_neo(response) -> bool:
+    return S.NEO_MARKER in response.url and response.request.method == "GET"
 
 
 def _is_reco(response) -> bool:
@@ -112,6 +120,7 @@ class NaukriAdapter:
         self._rng = rng or random.Random()
         self._apply_delay = apply_delay or human_delay
         self._takeover: TakeoverSession | None = None
+        self._neo_next = 0.0  # monotonic time of the next Neo read (in memory: a restart reads it once more)
 
     async def _capture_json(self, page: Page, url: str, marker: str) -> tuple[int, dict | None, str]:
         try:
@@ -279,7 +288,39 @@ class NaukriAdapter:
             await self._close(page)
         if not read:
             raise PortalError("no recommended-jobs response received")
+        if time.monotonic() >= self._neo_next:
+            for p in await self._read_neo(ctx):
+                found.setdefault(p.portal_job_id, p)
         return list(found.values())
+
+    async def _read_neo(self, ctx) -> list[JobPosting]:
+        """Neo's suggested jobs, read from the JSON its page loads. Opens the page and nothing else: no click,
+        no message. A login wall or challenge stops the portal as elsewhere; any other failure is logged and
+        skipped until the next scan."""
+        page = await ctx.new_page()
+        try:
+            try:
+                async with page.expect_response(_is_neo, timeout=TIMEOUT_MS) as info:
+                    await page.goto(S.NEO_URL, wait_until="domcontentloaded")
+                response = await info.value
+                status = response.status
+                data = json.loads(await response.text()) if status == 200 else None
+            except (PlaywrightError, ValueError) as exc:  # includes timeouts
+                log.debug("Naukri Neo read failed: %s at %s", exc, page.url)
+                if _is_login_wall(200, page.url):
+                    raise PortalNeedsLogin("Naukri login required") from None
+                await self._raise_if_challenge(page)
+                log.warning("Naukri Neo: no jobs read (%s)", type(exc).__name__)
+                return []
+            if _is_login_wall(status, page.url):
+                raise PortalNeedsLogin("Naukri login required")
+            if not isinstance(data, dict):
+                log.warning("Naukri Neo: unreadable response (HTTP %s)", status)
+                return []
+            self._neo_next = time.monotonic() + NEO_INTERVAL_S
+            return [replace(p, found_via=S.NEO_FOUND_VIA) for p in parse_neo_response(data)]
+        finally:
+            await self._close(page)
 
     async def fetch_details(self, posting: JobPosting) -> JobDetail:
         if posting.invite is not None:

@@ -5,7 +5,7 @@ import pytest
 from helpers import load
 from jobapp.api.schemas import JobType
 from jobapp.portals.base import JobDetail, external_kind
-from jobapp.portals.naukri.parse import parse_job_detail, parse_search_response
+from jobapp.portals.naukri.parse import parse_job_detail, parse_neo_response, parse_search_response
 
 
 def test_parse_complete_item():
@@ -138,3 +138,11 @@ def test_relative_url_without_leading_slash():
 def test_experience_falls_back_to_numeric_fields():
     p = parse_search_response(_live_item(minimumExperience="3", maximumExperience="5"))[0][0]
     assert (p.exp_min, p.exp_max) == (3, 5)
+
+
+def test_parse_neo_response_skips_applied_jobs_and_other_messages():
+    postings = parse_neo_response(load("neo_agent_response.json"))
+    assert [p.portal_job_id for p in postings] == ["071025028622", "101226014861"]
+    assert postings[0].company == "Deloitte US-India Offices" and postings[0].url.startswith("https://www.naukri.com/")
+    assert parse_neo_response({"data": {"currentNode": "greeting", "data": {"nodeText": {}}}}) == []
+    assert parse_neo_response({"data": None}) == []

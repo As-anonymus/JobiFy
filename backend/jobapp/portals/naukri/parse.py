@@ -88,6 +88,25 @@ def parse_search_response(data: dict) -> tuple[list[JobPosting], int]:
     return postings, skipped
 
 
+def parse_neo_response(data: dict) -> list[JobPosting]:
+    """Jobs from a Neo agent response (data.data.jobList), skipping ones already applied to. Other agent
+    messages (greetings, questions) carry no jobList and give an empty list."""
+    try:
+        items = data["data"]["data"]["jobList"]
+    except (KeyError, TypeError):
+        return []
+    if not isinstance(items, list):
+        return []
+    out = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("isApplied") or item.get("applied"):
+            continue
+        posting = _parse_item(item)
+        if posting is not None:
+            out.append(posting)
+    return out
+
+
 def parse_job_detail(data: dict) -> JobDetail:
     d = data.get("jobDetails")
     if not isinstance(d, dict):

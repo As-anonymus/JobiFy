@@ -1,0 +1,94 @@
+{
+ "statusCode": 0,
+ "message": "Successful",
+ "data": {
+  "status": "SUCCESS",
+  "currentNode": "fetchedJobs",
+  "data": {
+   "nodeText": {
+    "templateCode": "jobListingNode_16_SE",
+    "templateData": null
+   },
+   "jobList": [
+    {
+     "title": "Data Science & Analytics Strategy- Night Shift",
+     "jobId": "071025028622",
+     "companyName": "Deloitte US-India Offices",
+     "tagsAndSkills": "Data Science,Database Administration,Machine Learning,Analytics,Python,SQL,Science,Machine",
+     "placeholders": [
+      {
+       "type": "experience",
+       "label": "2-6 Yrs"
+      },
+      {
+       "type": "salary",
+       "label": "Not disclosed"
+      },
+      {
+       "type": "location",
+       "label": "Hybrid - Hyderabad, Pune, Bengaluru"
+      }
+     ],
+     "jdURL": "/job-listings-data-science-analytics-strategy-night-shift-deloitte-us-india-offices-hyderabad-pune-bengaluru-2-to-6-years-071025028622",
+     "jobDescription": "synthesizing and presenting insights and recommendations from data<br><br>Expertise in Advanced ML & Statistical Methodologies: Experience with techniques such as Random Forest,XGBoost,SVM,Gradient Bo",
+     "createdDate": 1796906339118,
+     "isApplied": false,
+     "applied": false,
+     "companyId": 12386
+    },
+    {
+     "title": "AI Engineer",
+     "jobId": "101226014861",
+     "companyName": "Techolution",
+     "tagsAndSkills": "Distribution system,Artificial Intelligence,Languages,Microservices,Event Driven,Python,DBMS,Vector",
+     "placeholders": [
+      {
+       "type": "experience",
+       "label": "2-6 Yrs"
+      },
+      {
+       "type": "salary",
+       "label": "Not disclosed"
+      },
+      {
+       "type": "location",
+       "label": "Hyderabad"
+      }
+     ],
+     "jdURL": "/job-listings-ai-engineer-techolution-hyderabad-2-to-6-years-101226014861",
+     "jobDescription": "Troubleshoot complex issues related to AI model performance,data quality,and system reliability. Job Requirements :  . 2-6 years of experience in Artificial Intelligence Engineering or a related field",
+     "createdDate": 1796883246199,
+     "isApplied": false,
+     "applied": false,
+     "companyId": 2903148
+    },
+    {
+     "title": "Machine Learning Engineer",
+     "jobId": "101226027927",
+     "companyName": "Filuet",
+     "tagsAndSkills": "Artificial Intelligence,Semantic,Kernel,Docker,Languages,Microservices,AWS,Microsoft Azure",
+     "placeholders": [
+      {
+       "type": "experience",
+       "label": "1-6 Yrs"
+      },
+      {
+       "type": "salary",
+       "label": "30-35 Lacs PA"
+      },
+      {
+       "type": "location",
+       "label": "Hybrid - Bengaluru"
+      }
+     ],
+     "jdURL": "/job-listings-machine-learning-engineer-codersbrain-bengaluru-1-to-6-years-101226027927",
+     "jobDescription": "<p><strong>We are posting this job on behalf of our client.</strong></p>\n<p>Lead the design, development, and deployment of enterprise-grade Generative AI and Agentic AI solutions. Translate business ",
+     "createdDate": 1796903888298,
+     "isApplied": true,
+     "applied": true,
+     "companyId": 125371922
+    }
+   ]
+  }
+ }
+}

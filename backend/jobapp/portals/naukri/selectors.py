@@ -102,6 +102,12 @@ INVITE_PANE_COMPANY = "section.card-details-container .job-right-section .job-he
 # The pane's Apply button (inside the pane); posts the same apply endpoint as job pages, then the same chatbot.
 INVITE_APPLY_BUTTON = "section.card-details-container .action-panel button.apply-btn"
 
+# --- Neo, Naukri's job agent (observed live 2026-12-11). Read only: its first answer lists jobs as JSON. ---
+# Nothing on the page is clicked and nothing is typed; "Apply to all" is never used.
+NEO_URL = "https://www.naukri.com/job-apply-agent?navBarVisibility=false"
+NEO_MARKER = "/jobseeker-agent-aggregator-services/"
+NEO_FOUND_VIA = "reco_neo"
+
 # --- Recommended Jobs page (observed live 2026-12-10, docs/superpowers/specs/2026-12-10-naukri-recommended-jobs-design.md) ---
 RECO_URL = "https://www.naukri.com/mnjuser/recommendedjobs"
 # The page POSTs this on load (first tab) and on each tab click; the request body's "clusterId" names the tab.

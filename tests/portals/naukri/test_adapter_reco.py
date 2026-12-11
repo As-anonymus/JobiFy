@@ -23,6 +23,12 @@ PREFIX = {None: "10", "apply": "10", "RecoCID_recommended": "20", "profile": "30
           "similar_jobs": "50"}
 PAGE_HTML = (FIXTURES / "naukri" / "reco_page.html").read_text()
 BODY = json.loads((FIXTURES / "naukri" / "recom_jobs_profile.json").read_text())
+NEO_BODY = json.loads((FIXTURES / "naukri" / "neo_agent_response.json").read_text())
+NEO_API = "https://www.naukri.com/cloudgateway-mynaukri/jobseeker-agent-aggregator-services/v0/users/self/v2/agent-response"
+# A stand-in Neo page: like the real one, it GETs the agent response as it loads. Clicks are logged.
+NEO_HTML = ("<html><body><div class='chip'>Apply to all</div><script>"
+            "document.addEventListener('click', e => (window.__clicks = window.__clicks || []).push('neo:' + e.target.textContent));"
+            f"fetch('{NEO_API}', {{credentials: 'include'}});</script></body></html>")
 
 
 def body_for(cluster) -> dict:
@@ -39,8 +45,10 @@ def body_for(cluster) -> dict:
 class FakeReco:
     """Serves the stand-in page and recom-jobs; aborts every other request."""
 
-    def __init__(self, page_html=PAGE_HTML, abort=(), garbage=()):
+    def __init__(self, page_html=PAGE_HTML, abort=(), garbage=(), neo="ok"):
         self.page_html = page_html
+        self.neo = neo  # "ok" | "abort" | "login"
+        self.neo_reads = 0
         self.abort = set(abort)
         self.garbage = set(garbage)
         self.clusters: list = []
@@ -51,7 +59,17 @@ class FakeReco:
 
     async def handle(self, route):
         url = route.request.url
-        if url == S.RECO_URL:
+        if url == S.NEO_URL:
+            if self.neo == "login":
+                await route.fulfill(content_type="text/html", body=client_redirect(LOGIN_URL))
+            elif self.neo == "abort":
+                await route.abort()
+            else:
+                await route.fulfill(content_type="text/html", body=NEO_HTML)
+        elif S.NEO_MARKER in url:
+            self.neo_reads += 1
+            await route.fulfill(content_type="application/json", body=json.dumps(NEO_BODY))
+        elif url == S.RECO_URL:
             await route.fulfill(content_type="text/html", body=self.page_html)
         elif url == LOGIN_URL:
             await route.fulfill(content_type="text/html", body="<html><body><form>Login</form></body></html>")
@@ -95,12 +113,12 @@ async def test_reads_all_five_tabs_with_sources(context):
     recorded: list[str] = []
     postings = await read(context, site, recorded)
     assert {p.found_via for p in postings} == {"reco_apply", "reco_handpicked", "reco_profile", "reco_preference",
-                                               "reco_similar"}
+                                               "reco_similar", "reco_neo"}
     # Only the four other tab headers were clicked, once each and in page order: never a job, Apply or Save.
     assert recorded == ["tab:Handpicked for you (74)", "tab:Profile (74)", "tab:Preferences (75)",
                         "tab:You might like (73)"]
     assert site.clusters == [None, "RecoCID_recommended", "profile", "preference", "similar_jobs"]
-    assert len(postings) == len({p.portal_job_id for p in postings}) == 14  # 3 per tab, the shared job once
+    assert len(postings) == len({p.portal_job_id for p in postings}) == 16  # 3 per tab, the shared job once, 2 from Neo
     assert all(p.portal == "naukri" and p.title and p.url.startswith("https://www.naukri.com/") for p in postings)
     assert site.aborted == [] and open_pages(context) == []
 
@@ -115,7 +133,7 @@ async def test_missing_tab_response_skips_that_tab(context, how):
     site = FakeReco(abort=("profile",)) if how == "abort" else FakeReco(garbage=("profile",))
     postings = await read(context, site)
     sources = {p.found_via for p in postings}
-    assert "reco_profile" not in sources and len(sources) == 4
+    assert "reco_profile" not in sources and len(sources) == 5  # four tabs and Neo
     assert site.clusters[-2:] == ["preference", "similar_jobs"]  # the later tabs were still read
     assert open_pages(context) == []
 
@@ -157,3 +175,32 @@ async def test_page_without_tabs_and_no_response_is_an_error(context):
     with pytest.raises(PortalError):
         await read(context, site)
     assert open_pages(context) == []
+
+
+async def test_neo_picks_are_read_without_clicking_and_applied_ones_skipped(context):
+    site = FakeReco()
+    await site.install(context)
+    a = NaukriAdapter(OneContext(context))
+    neo = await a._read_neo(context)
+    assert [(p.portal_job_id, p.found_via) for p in neo] == [("071025028622", "reco_neo"), ("101226014861", "reco_neo")]
+    assert site.neo_reads == 1 and open_pages(context) == []
+
+
+async def test_neo_is_read_at_most_twice_a_day(context):
+    site = FakeReco()
+    await site.install(context)
+    a = NaukriAdapter(OneContext(context))
+    await a.discover_recommended()
+    second = await a.discover_recommended()
+    assert site.neo_reads == 1 and "reco_neo" not in {p.found_via for p in second}
+
+
+async def test_neo_failure_keeps_the_recommended_jobs(context):
+    postings = await read(context, FakeReco(neo="abort"))
+    assert "reco_neo" not in {p.found_via for p in postings} and len(postings) == 14
+    assert open_pages(context) == []
+
+
+async def test_neo_login_wall_needs_login(context):
+    with pytest.raises(PortalNeedsLogin):
+        await read(context, FakeReco(neo="login"))
