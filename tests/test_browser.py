@@ -10,7 +10,7 @@ _REAL_HIDE = browser_mod.hide_chrome
 @pytest.fixture(autouse=True)
 def _no_real_hiding(monkeypatch):
     monkeypatch.setattr(browser_mod, "hide_chrome", lambda d: False)
-    monkeypatch.setattr(browser_mod, "HIDE_DELAY_S", 0)
+    monkeypatch.setattr(browser_mod, "HIDE_DELAYS_S", (0, 0))
 
 
 class FakeCtx:
@@ -265,11 +265,13 @@ async def test_open_page_with_a_plain_context_uses_new_page():
 async def test_headed_launch_hides_that_chrome(monkeypatch, tmp_path):
     hidden = []
     monkeypatch.setattr(browser_mod, "hide_chrome", lambda d: hidden.append(d) or True)
-    monkeypatch.setattr(browser_mod, "HIDE_DELAY_S", 0)
+    monkeypatch.setattr(browser_mod, "HIDE_DELAYS_S", (0, 0))
     pw, starts = FakePw([]), []
     _patch(monkeypatch, pw, starts)
     await BrowserManager(tmp_path).context("naukri")
-    assert hidden == [tmp_path / "browser" / "naukri"]
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert hidden == [tmp_path / "browser" / "naukri"] * 2
 
 
 @pytest.mark.parametrize("kwargs", [{"headless": True}, {"fit_window": True}])
@@ -286,10 +288,12 @@ async def test_hide_failure_does_not_break_the_launch(monkeypatch, tmp_path):
     def boom(d):
         raise OSError("no osascript")
     monkeypatch.setattr(browser_mod, "hide_chrome", boom)
-    monkeypatch.setattr(browser_mod, "HIDE_DELAY_S", 0)
+    monkeypatch.setattr(browser_mod, "HIDE_DELAYS_S", (0, 0))
     pw, starts = FakePw([]), []
     _patch(monkeypatch, pw, starts)
     assert await BrowserManager(tmp_path).context("naukri") is not None
+    for _ in range(5):
+        await asyncio.sleep(0)
 
 
 def test_hide_chrome_picks_only_the_main_process_of_that_profile(monkeypatch, tmp_path):

@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.async_api import Browser, BrowserContext, Page, Playwright, async_playwright
 
 CLOSE_TIMEOUT_SECONDS = 10
-HIDE_DELAY_S = 0.5  # let the launch window appear before hiding it
+HIDE_DELAYS_S = (1.0, 2.0)  # hide after the launch window appears, and once more in case it came up late
 log = logging.getLogger(__name__)
 
 
@@ -72,6 +72,7 @@ class BrowserManager:
         self._contexts: dict[str, BrowserContext] = {}
         self._lock = asyncio.Lock()
         self._render: Browser | None = None
+        self._hiding: set[asyncio.Task] = set()
 
     async def context(self, portal: str) -> BrowserContext:
         async with self._lock:
@@ -109,12 +110,20 @@ class BrowserManager:
             if not self._headless and not self._fit_window:
                 # macOS brings a newly launched Chrome to the front; the app's own windows go out of sight.
                 # Owner-driven tools (fit_window) stay visible.
-                try:
-                    await asyncio.sleep(HIDE_DELAY_S)
-                    await asyncio.to_thread(hide_chrome, user_data_dir)
-                except Exception as e:
-                    log.warning("could not hide the %s Chrome window (%s)", portal, type(e).__name__)
+                task = asyncio.get_running_loop().create_task(self._hide_soon(portal, user_data_dir))
+                self._hiding.add(task)  # keep a reference until it finishes
+                task.add_done_callback(self._hiding.discard)
             return ctx
+
+    @staticmethod
+    async def _hide_soon(portal: str, user_data_dir: Path) -> None:
+        try:
+            for delay in HIDE_DELAYS_S:
+                await asyncio.sleep(delay)
+                found = await asyncio.to_thread(hide_chrome, user_data_dir)
+            log.info("hid the %s Chrome window: %s", portal, found)
+        except Exception as e:
+            log.warning("could not hide the %s Chrome window (%s)", portal, type(e).__name__)
 
     async def render_browser(self) -> Browser:
         """A headless Chrome with no profile, for rendering resume PDFs (separate from every portal context)."""
