@@ -8,7 +8,6 @@ import { MOVED, NEXT } from "../api/status";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
 import type { ApplicationCard, ChipKind, MailList, Tracker as TrackerData } from "../api/types";
 import { Marquee } from "../components/Marquee";
-import { HelpButton } from "../components/HelpButton";
 import { Chip } from "../components/Chip";
 import { KanbanBoard, type Column } from "../components/KanbanBoard";
 import { useMedia } from "../components/nav";
@@ -268,7 +267,6 @@ export default function Tracker() {
     <div className={`screen tracker${board ? " board" : ""}`} ref={scroll.ref} onScroll={scroll.onScroll}>
       <div className="tr-head">
         <h2>Tracker</h2>
-        <HelpButton />
         <Link to="/tracker/mail" className="pill acc">
           Mail{mailCount ? ` ${mailCount}` : ""}
         </Link>

@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { mockFetch, renderAt } from "../test/setup";
 
 const ME = { "/api/me": { email: "o@example.com" } };
@@ -48,80 +48,13 @@ test("no matches shows the hint", async () => {
   renderAt("/help");
   await screen.findByRole("button", { name: "Review" });
   await userEvent.type(screen.getByRole("searchbox", { name: "Search help" }), "zzzz");
-  expect(screen.getByText("No help matches — try Ask")).toBeInTheDocument();
+  expect(screen.getByText("No help matches — try asking in the chat")).toBeInTheDocument();
 });
 
-test("Ask shows the answer and links to its source sections", async () => {
-  const calls = mockFetch({ ...BASE, "POST /api/help/ask": { answer: "New matches wait in Review.", sources: ["review"] } });
-  renderAt("/help");
-  await screen.findByRole("button", { name: "Review" });
-  await userEvent.type(screen.getByPlaceholderText("Ask how something works…"), "Where are new jobs?");
-  await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-  expect(await screen.findByText("New matches wait in Review.")).toBeInTheDocument();
-  expect(calls.find(([m, u]) => m === "POST" && u === "/api/help/ask")![2]).toEqual({ question: "Where are new jobs?" });
-  await userEvent.click(within(screen.getByLabelText("Answer")).getByRole("link", { name: "Review" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-expanded", "true"));
-});
-
-test("the button reads Asking… while waiting", async () => {
+test("the Have a question card opens the chat", async () => {
   mockFetch(BASE);
-  const inner = globalThis.fetch;
-  let release: () => void = () => {};
-  const gate = new Promise<void>((r) => { release = r; });
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (init?.method === "POST") {
-      await gate;
-      return new Response(JSON.stringify({ answer: "ok", sources: [] }), { status: 200 });
-    }
-    return inner(input, init);
-  });
   renderAt("/help");
   await screen.findByRole("button", { name: "Review" });
-  await userEvent.type(screen.getByPlaceholderText("Ask how something works…"), "q");
-  await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-  expect(await screen.findByRole("button", { name: "Asking…" })).toBeDisabled();
-  release();
-  await screen.findByText("ok");
-});
-
-test("409 falls back to search with the question in the box", async () => {
-  mockFetch({ ...BASE, "POST /api/help/ask": [409, { detail: "Connect an AI provider in Profile › Connections" }] });
-  renderAt("/help");
-  await screen.findByRole("button", { name: "Review" });
-  await userEvent.type(screen.getByPlaceholderText("Ask how something works…"), "Tracker");
-  await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-  expect(await screen.findByText("Ask needs an AI key (Profile → Connections). Showing matching help instead.")).toBeInTheDocument();
-  expect(screen.getByRole("searchbox", { name: "Search help" })).toHaveValue("Tracker");
-  expect(screen.queryByRole("button", { name: "Pacing" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Tracker" })).toBeInTheDocument();
-});
-
-test("an error keeps the question and shows the message", async () => {
-  mockFetch({ ...BASE, "POST /api/help/ask": [502, { detail: "AI took too long" }] });
-  renderAt("/help");
-  await screen.findByRole("button", { name: "Review" });
-  const box = screen.getByPlaceholderText("Ask how something works…");
-  await userEvent.type(box, "Why?");
-  await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("AI took too long");
-  expect(box).toHaveValue("Why?");
-});
-
-test("?app shows a removable chip and sends app_id", async () => {
-  const card = { id: 7, job: { company: "Acme", title: "Data Scientist" } };
-  const calls = mockFetch({ ...BASE, "/api/applications/7": card, "POST /api/help/ask": { answer: "It failed.", sources: [] } });
-  renderAt("/help?app=7");
-  expect(await screen.findByText("About: Acme – Data Scientist")).toBeInTheDocument();
-  await userEvent.type(screen.getByPlaceholderText("Ask how something works…"), "Why?");
-  await userEvent.click(screen.getByRole("button", { name: "Ask" }));
-  await screen.findByText("It failed.");
-  expect(calls.find(([m, u]) => m === "POST" && u === "/api/help/ask")![2]).toEqual({ question: "Why?", app_id: 7 });
-  await userEvent.click(screen.getByRole("button", { name: "Remove job" }));
-  expect(screen.queryByText(/About:/)).not.toBeInTheDocument();
-});
-
-test("entry points: Profile row, and the ? button in the Review header", async () => {
-  mockFetch({ ...BASE, "/api/review": { ready: [], needs_answer: [], skipped: [] }, "/api/home": { worker: { paused: false, portals: [] }, today: {}, needs_you: [], pipeline: {}, upcoming: [] } });
-  renderAt("/review");
-  expect(await screen.findByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
+  await userEvent.click(screen.getByRole("button", { name: /Have a question/ }));
+  expect(await screen.findByRole("dialog", { name: "Ask about the app" })).toBeInTheDocument();
 });

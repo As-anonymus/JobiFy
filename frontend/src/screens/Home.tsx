@@ -17,7 +17,6 @@ import { RecommendedJobs } from "../components/RecommendedJobs";
 import { Carousel } from "../components/Carousel";
 import { SourceCard, loginText, portalName, statusOf } from "../components/SourceCard";
 import { postingUrl } from "../components/JobCard";
-import { HelpButton } from "../components/HelpButton";
 import { useToast } from "../components/ToastHost";
 
 const greeting = () => {
@@ -237,7 +236,6 @@ export default function Home() {
           <Bell size={20} aria-hidden="true" />
           {needCount > 0 && <span className="badge" aria-hidden="true">{needCount}</span>}
         </button>
-        <HelpButton />
         <button
           className={`pill ${worker.paused ? "pri" : "acc"}`}
           type="button"

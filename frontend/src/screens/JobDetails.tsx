@@ -1,3 +1,4 @@
+import { openChat } from "../components/ChatWidget";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -353,7 +354,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
     <div className="screen jd">
       {backLink}
       <Header card={data} />
-      <Link className="t-meta jd-ask" to={`/help?app=${data.id}`}>Ask about this job</Link>
+      <button type="button" className="t-meta jd-ask" onClick={() => openChat(data.id)}>Ask about this job</button>
 
       <section className="card jd-sec jd-match" aria-label="Why this matches">
         <h3 className="t-section">Why this matches</h3>

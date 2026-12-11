@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { ApiError, apiGet } from "./api/client";
 import { ToastHost } from "./components/ToastHost";
+import { ChatWidget } from "./components/ChatWidget";
 import Home from "./screens/Home";
 import Analytics from "./screens/Analytics";
 import Help from "./screens/Help";
@@ -92,6 +93,7 @@ export function AppRoutes() {
         <Route path="*" element={<Navigate replace to="/" />} />
       </Routes>
       {!wide && <TabBar />}
+      <ChatWidget />
     </div>
     </ToastHost>
   );

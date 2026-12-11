@@ -546,3 +546,13 @@ describe("recruiter email", () => {
     expect(posts(calls, "/api/applications/5/mail")).toHaveLength(1);
   });
 });
+
+test("Ask about this job opens the chat about this job", async () => {
+  const calls = await openDetails(DETAIL_FAILED, { "/api/help": { sections: [] }, "POST /api/help/ask": { answer: "a", sources: [] } });
+  await userEvent.click(screen.getByRole("button", { name: "Ask about this job" }));
+  const chat = await screen.findByRole("dialog", { name: "Ask about the app" });
+  expect(within(chat).getByText(`About: ${DETAIL_FAILED.job.company} – ${DETAIL_FAILED.job.title}`)).toBeInTheDocument();
+  await userEvent.type(within(chat).getByRole("textbox", { name: "Your question" }), "Why?{Enter}");
+  await within(chat).findByText("a");
+  expect(posts(calls, "/api/help/ask")[0][2]).toEqual({ question: "Why?", app_id: DETAIL_FAILED.id });
+});
