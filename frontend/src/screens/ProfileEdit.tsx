@@ -205,7 +205,6 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
             </div>
           );
         })}
-        <div className="xs muted">Applying arrives in the next update</div>
       </div>
       <h3>Mail</h3>
       <div className="card">
