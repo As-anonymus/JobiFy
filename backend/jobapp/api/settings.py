@@ -52,9 +52,12 @@ def put_app_settings(body: AppSettingsIn, session: Session = Depends(get_session
 
 
 @router.post("/pause", status_code=204)
-def pause(session: Session = Depends(get_session)):
+def pause(request: Request, session: Session = Depends(get_session)):
     _app_settings(session).paused = True
     session.commit()
+    scheduler = getattr(request.app.state, "scheduler", None)
+    if scheduler is not None:
+        scheduler.halt()  # a scan already running stops now, not when it finishes
     return Response(status_code=204)
 
 
@@ -111,9 +114,12 @@ def _source_state(session: Session, portal: str) -> PortalState:
 
 
 @router.post("/portals/{portal}/pause", status_code=204)
-def pause_portal(portal: str, session: Session = Depends(get_session)):
+def pause_portal(portal: str, request: Request, session: Session = Depends(get_session)):
     _source_state(session, portal).paused = True
     session.commit()
+    scheduler = getattr(request.app.state, "scheduler", None)
+    if scheduler is not None:
+        scheduler.halt(portal)
     return Response(status_code=204)
 
 

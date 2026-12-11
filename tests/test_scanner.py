@@ -1127,3 +1127,49 @@ async def test_scan_now_and_scheduled_run_respect_source_pause(engine, monkeypat
         assert hooks == []
     finally:
         sched.shutdown()
+
+
+async def test_pause_stops_a_running_scan_at_once(engine, monkeypatch):
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_scan(*a, **k):
+        started.set()
+        await release.wait()  # a long scan, never released
+        return {}
+
+    sched = _sched(engine, monkeypatch)
+    monkeypatch.setattr(scanner, "run_scan", slow_scan)
+    sched._scheduler.start()
+    try:
+        run = asyncio.create_task(sched._run("naukri"))
+        await asyncio.wait_for(started.wait(), 2)
+        assert sched.is_scanning("naukri")
+        sched.halt()
+        await asyncio.wait_for(run, 2)  # ends without raising
+        assert not sched.is_scanning("naukri") and "naukri" not in sched._running
+        assert not run.cancelled() and run.exception() is None
+    finally:
+        sched.shutdown()
+
+
+async def test_halt_of_another_portal_leaves_the_scan_running(engine, monkeypatch):
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_scan(*a, **k):
+        started.set()
+        await release.wait()
+        return {}
+
+    sched = _sched(engine, monkeypatch)
+    monkeypatch.setattr(scanner, "run_scan", slow_scan)
+    sched._scheduler.start()
+    try:
+        run = asyncio.create_task(sched._run("naukri"))
+        await asyncio.wait_for(started.wait(), 2)
+        sched.halt("workday")
+        await asyncio.sleep(0.05)
+        assert sched.is_scanning("naukri")
+        release.set()
+        await asyncio.wait_for(run, 2)
+    finally:
+        sched.shutdown()

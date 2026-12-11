@@ -49,27 +49,39 @@ export function Carousel({ children, className, speed = 22 }: { children: ReactN
       }
       el.style.transform = `translateX(${-off.current}px)`;
     };
-    const down = () => { held = true; };
-    const up = () => { held = false; resumeAt = performance.now() + RESUME_MS; };
-    const enter = () => { hovered = true; };
-    const leave = () => { hovered = false; };
+    // A touch holds it only while the finger is down: iOS also fires mouse and focus events on a tap, and those
+    // would never be undone, freezing the loop until the next tap elsewhere. Hover counts for a real mouse only,
+    // focus only for the keyboard.
+    const down = (e: PointerEvent) => { if (e.isPrimary) held = true; };
+    const up = () => {
+      if (!held) return;
+      held = false;
+      resumeAt = performance.now() + RESUME_MS;
+    };
+    const enter = (e: PointerEvent) => { if (e.pointerType === "mouse") hovered = true; };
+    const leave = (e: PointerEvent) => { if (e.pointerType === "mouse") hovered = false; };
+    const focusIn = (e: FocusEvent) => {
+      const t = e.target as Element | null;
+      if (t && typeof t.matches === "function" && t.matches(":focus-visible")) hovered = true;
+    };
+    const focusOut = () => { hovered = false; };
     wrap.addEventListener("pointerdown", down);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
-    wrap.addEventListener("mouseenter", enter);
-    wrap.addEventListener("mouseleave", leave);
-    wrap.addEventListener("focusin", down);
-    wrap.addEventListener("focusout", up);
+    wrap.addEventListener("pointerenter", enter);
+    wrap.addEventListener("pointerleave", leave);
+    wrap.addEventListener("focusin", focusIn);
+    wrap.addEventListener("focusout", focusOut);
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
       wrap.removeEventListener("pointerdown", down);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
-      wrap.removeEventListener("mouseenter", enter);
-      wrap.removeEventListener("mouseleave", leave);
-      wrap.removeEventListener("focusin", down);
-      wrap.removeEventListener("focusout", up);
+      wrap.removeEventListener("pointerenter", enter);
+      wrap.removeEventListener("pointerleave", leave);
+      wrap.removeEventListener("focusin", focusIn);
+      wrap.removeEventListener("focusout", focusOut);
     };
   }, [n, speed]);
 

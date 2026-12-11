@@ -284,6 +284,8 @@ class ScanScheduler:
         self._running: set[str] = set()
         self._scanning: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
+        self._current: dict[str, asyncio.Task] = {}  # portal -> its running scan
+        self._halted: set[str] = set()  # scans stopped by a pause
         self._stopping = False
 
     def start(self) -> None:
@@ -325,6 +327,14 @@ class ScanScheduler:
             if pending:
                 log.error("scans did not stop within %s s", STOP_TIMEOUT_SECONDS)
 
+    def halt(self, portal: str | None = None) -> None:
+        """Stop the running scan of `portal` (all portals when None) at once, because it was paused. Jobs the
+        scan had not stored yet are dropped; the next scan after Resume finds them again."""
+        for name, task in list(self._current.items()):
+            if (portal is None or name == portal) and name in self._scanning and not task.done():
+                self._halted.add(name)
+                task.cancel()
+
     def is_scanning(self, portal: str) -> bool:
         """True while a scan holds the portal (not while it waits for an apply to finish)."""
         return portal in self._scanning
@@ -364,6 +374,7 @@ class ScanScheduler:
         self._running.add(portal)
         task = asyncio.current_task()
         self._tasks.add(task)
+        self._current[portal] = task
         session = None
         scanned = False
         try:
@@ -381,6 +392,14 @@ class ScanScheduler:
                                      handoff_can_apply=supports_apply(self._adapters.get("workday"))),
                             timeout=self._scan_timeout,
                         )
+                except asyncio.CancelledError:
+                    if portal not in self._halted:
+                        raise  # shutdown
+                    self._halted.discard(portal)
+                    task.uncancel()
+                    log.info("scan of %s stopped: paused", portal)
+                    if session is not None:
+                        session.rollback()
                 except TimeoutError:
                     log.error("scan of %s timed out after %ss", portal, self._scan_timeout)
                     await self._recover_from_hang(session, portal)
@@ -409,6 +428,8 @@ class ScanScheduler:
         finally:
             self._running.discard(portal)
             self._tasks.discard(task)
+            if self._current.get(portal) is task:
+                del self._current[portal]
             if session is not None:
                 session.close()
 
