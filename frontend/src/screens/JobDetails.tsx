@@ -27,6 +27,7 @@ interface ResumeInfo {
 
 /** Statuses the Review flow acts on; any other shows the status chips and the timeline. */
 const REVIEW = ["matched", "needs_answer"];
+const TAILOR_STATUSES: string[] = ["matched", "queued", "needs_answer", "failed"];
 /** Past this many lines (or characters, where the page cannot measure) the description starts collapsed. */
 const DESC_LINES = 6;
 const DESC_CHARS = 360;
@@ -392,9 +393,12 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       {/* An invite's description is its message, already shown with the invite actions. */}
       {description && !(data.invite && description === data.invite.message) && <Description text={description} />}
 
-      <section className="card jd-sec" aria-label="Resume">
-        <button type="button" className="btn sec" onClick={() => setTailoring(true)}>Tailor resume</button>
-      </section>
+      {/* Only before applying: once sent, a tailored resume can no longer be used for this job. */}
+      {TAILOR_STATUSES.includes(data.status) && (
+        <section className="card jd-sec" aria-label="Resume">
+          <button type="button" className="btn sec" onClick={() => setTailoring(true)}>Tailor resume</button>
+        </section>
+      )}
 
       {job.skills.length > 0 && (
         <Section title="Skills">

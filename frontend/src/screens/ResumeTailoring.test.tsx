@@ -108,3 +108,11 @@ test("prompt editor saves and resets the default prompt", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Reset" }));
   await waitFor(() => expect(calls).toContainEqual(["PUT", "/api/resume/prompt", { prompt: null }]));
 });
+
+
+test("an applied job does not offer Tailor resume", async () => {
+  mockFetch(jobRoutes({ "/api/applications/1": { ...DETAIL, status: "applied" } }));
+  renderAt("/job/1");
+  await screen.findByText(DETAIL.job.title);
+  expect(screen.queryByRole("button", { name: "Tailor resume" })).not.toBeInTheDocument();
+});
