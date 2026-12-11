@@ -2,12 +2,34 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import subprocess
+import sys
 from pathlib import Path
 
 from playwright.async_api import Browser, BrowserContext, Page, Playwright, async_playwright
 
 CLOSE_TIMEOUT_SECONDS = 10
+HIDE_DELAY_S = 0.5  # let the launch window appear before hiding it
 log = logging.getLogger(__name__)
+
+
+def hide_chrome(user_data_dir: Path) -> bool:
+    """Hide the automation Chrome running on this profile (macOS), handing the screen back to whatever
+    the owner was using. Only that Chrome process: the owner's own Chrome is a separate process and is
+    left alone. Hidden windows keep rendering (the launch flags keep occluded windows running)."""
+    if sys.platform != "darwin":
+        return False
+    flag = f"--user-data-dir={user_data_dir}"
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
+    for line in out.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        args = cmd.split(" ")
+        if flag in args and not any(a.startswith("--type=") for a in args) and pid.isdigit():
+            script = (f'ObjC.import("AppKit"); var a = $.NSRunningApplication'
+                      f'.runningApplicationWithProcessIdentifier({int(pid)}); if (a) a.hide;')
+            subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=5)
+            return True
+    return False
 
 
 async def open_page(ctx: BrowserContext) -> Page:
@@ -84,6 +106,14 @@ class BrowserManager:
             # call relaunches instead of handing out a dead context.
             ctx.on("close", lambda _: self._forget(portal, ctx))
             self._contexts[portal] = ctx
+            if not self._headless and not self._fit_window:
+                # macOS brings a newly launched Chrome to the front; the app's own windows go out of sight.
+                # Owner-driven tools (fit_window) stay visible.
+                try:
+                    await asyncio.sleep(HIDE_DELAY_S)
+                    await asyncio.to_thread(hide_chrome, user_data_dir)
+                except Exception as e:
+                    log.warning("could not hide the %s Chrome window (%s)", portal, type(e).__name__)
             return ctx
 
     async def render_browser(self) -> Browser:

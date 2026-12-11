@@ -4,6 +4,14 @@ import asyncio
 import jobapp.browser as browser_mod
 from jobapp.browser import BrowserManager
 
+_REAL_HIDE = browser_mod.hide_chrome
+
+
+@pytest.fixture(autouse=True)
+def _no_real_hiding(monkeypatch):
+    monkeypatch.setattr(browser_mod, "hide_chrome", lambda d: False)
+    monkeypatch.setattr(browser_mod, "HIDE_DELAY_S", 0)
+
 
 class FakeCtx:
     def __init__(self, fail=False, hang=False):
@@ -252,3 +260,53 @@ async def test_open_page_with_a_plain_context_uses_new_page():
         async def new_page(self):
             return "page"
     assert await browser_mod.open_page(Plain()) == "page"
+
+
+async def test_headed_launch_hides_that_chrome(monkeypatch, tmp_path):
+    hidden = []
+    monkeypatch.setattr(browser_mod, "hide_chrome", lambda d: hidden.append(d) or True)
+    monkeypatch.setattr(browser_mod, "HIDE_DELAY_S", 0)
+    pw, starts = FakePw([]), []
+    _patch(monkeypatch, pw, starts)
+    await BrowserManager(tmp_path).context("naukri")
+    assert hidden == [tmp_path / "browser" / "naukri"]
+
+
+@pytest.mark.parametrize("kwargs", [{"headless": True}, {"fit_window": True}])
+async def test_headless_and_owner_tools_are_not_hidden(monkeypatch, tmp_path, kwargs):
+    hidden = []
+    monkeypatch.setattr(browser_mod, "hide_chrome", lambda d: hidden.append(d) or True)
+    pw, starts = FakePw([]), []
+    _patch(monkeypatch, pw, starts)
+    await BrowserManager(tmp_path, **kwargs).context("naukri")
+    assert hidden == []
+
+
+async def test_hide_failure_does_not_break_the_launch(monkeypatch, tmp_path):
+    def boom(d):
+        raise OSError("no osascript")
+    monkeypatch.setattr(browser_mod, "hide_chrome", boom)
+    monkeypatch.setattr(browser_mod, "HIDE_DELAY_S", 0)
+    pw, starts = FakePw([]), []
+    _patch(monkeypatch, pw, starts)
+    assert await BrowserManager(tmp_path).context("naukri") is not None
+
+
+def test_hide_chrome_picks_only_the_main_process_of_that_profile(monkeypatch, tmp_path):
+    d = tmp_path / "browser" / "naukri"
+    ps = (f" 10 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir={d}2 --x\n"
+          f" 11 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper --type=renderer --user-data-dir={d}\n"
+          f" 12 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --flag --user-data-dir={d} --remote-debugging-pipe\n")
+    calls = []
+
+    class Done:
+        def __init__(self, out=""):
+            self.stdout = out
+
+    def run(args, **k):
+        calls.append(args)
+        return Done(ps) if args[0] == "ps" else Done()
+    monkeypatch.setattr(browser_mod.subprocess, "run", run)
+    monkeypatch.setattr(browser_mod.sys, "platform", "darwin")
+    assert _REAL_HIDE(d) is True
+    assert calls[1][:3] == ["osascript", "-l", "JavaScript"] and "WithProcessIdentifier(12)" in calls[1][4]
