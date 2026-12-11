@@ -367,9 +367,11 @@ function MailSettings() {
   const { show } = useToast();
   const app = useQuery({ queryKey: ["app-settings"], queryFn: () => apiGet<AppSettings>("/api/settings/app") });
   const [template, setTemplate] = useState("");
+  const savedTemplate = app.data?.followup_template;
   useEffect(() => {
-    if (app.data) setTemplate(app.data.followup_template ?? "");
-  }, [app.data]);
+    // Only a change to the saved template resets the box: a refetch or a toggle save keeps unsaved edits.
+    if (savedTemplate !== undefined) setTemplate(savedTemplate ?? "");
+  }, [savedTemplate]);
   const save = useMutation({
     mutationFn: (change: Partial<AppSettings>) =>
       apiSend<AppSettings>("PUT", "/api/settings/app", {
