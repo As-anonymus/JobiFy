@@ -585,26 +585,22 @@ a.card:active { transform: scale(.97); }
 .pipe-key[aria-pressed=true] { background: var(--accent-soft); }
 .pipe-key em { font-style: normal; color: var(--muted); }
 
-/* Automation strip: tiles drift slowly left in an endless loop; touch or hover pauses it. */
-.ov { overflow: hidden; padding: var(--space-3) 0;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
-          mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
-.ov-track { display: flex; width: max-content; gap: var(--space-2);
-  animation: ov-loop calc(var(--n, 7) * 5s) linear infinite; }
-.ov:hover .ov-track, .ov:active .ov-track, .ov:focus-within .ov-track { animation-play-state: paused; }
-.ov .stat { flex: none; width: 136px; padding: 10px 12px; border-radius: 12px; background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--line); }
-.ov-copy b::before, .ov-copy span::before { content: attr(data-t); }
-@keyframes ov-loop { from { transform: translateX(0); } to { transform: translateX(calc(-50% - var(--space-2) / 2)); } }
-@media (prefers-reduced-motion: reduce) {
-  .ov { -webkit-mask-image: none; mask-image: none; }
-  .ov-track { animation: none; flex-wrap: wrap; width: auto; }
-  .ov-copy { display: none; }
-}
+.ov { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-3) var(--space-2); }
+@media (min-width: 600px) { .ov { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 900px) { .ov { grid-template-columns: repeat(6, 1fr); } }
 .stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .stat b { font-size: 16px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat span { font-size: 12px; line-height: 16px; color: var(--muted); }
-.sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-2); }
+/* Sources: cards drift slowly left in an endless loop (Carousel); touch, hover or focus pauses it. */
+.carousel { overflow: hidden; margin: 0 calc(-1 * var(--space-2)); padding: 2px var(--space-2);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+          mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+.sources { display: flex; gap: var(--space-2); width: max-content; will-change: transform; }
+.sources > * { flex: none; width: min(280px, 78vw); }
+.carousel .src { animation: none; } /* a card moved to the end must not replay its entrance */
+@media (prefers-reduced-motion: reduce) {
+  .carousel { overflow-x: auto; -webkit-mask-image: none; mask-image: none; }
+}
 .src { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: 0; }
 .src-head { display: flex; align-items: center; gap: 12px; margin-bottom: var(--space-1); }
 .src-head .main { flex: 1; min-width: 0; }
