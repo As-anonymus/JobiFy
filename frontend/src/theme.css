@@ -721,3 +721,14 @@ a.fr:hover { background: var(--surface2); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
 .ver-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+/* Help */
+.help-btn { flex: none; width: 36px; height: 36px; font-size: 16px; }
+.home-head .help-btn { margin-right: var(--space-2); }
+.jd-ask { display: inline-block; margin: 0 0 var(--space-2); color: var(--accent); }
+.help-ask textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.help-about { display: inline-flex; align-items: center; gap: 6px; margin-bottom: var(--space-2); }
+.help-about button { all: unset; cursor: pointer; padding: 0 4px; }
+.help-answer { margin-top: var(--space-2); }
+.help-sec { margin-top: var(--space-2); }
+.help-sec p { margin: var(--space-2) 0 0; }

@@ -8,6 +8,7 @@ import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { postingUrl, ReviewCard } from "../components/JobCard";
 import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
+import { HelpButton } from "../components/HelpButton";
 import { InviteActions } from "../components/InviteActions";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
@@ -306,7 +307,10 @@ export default function Review() {
 
   return (
     <div className="screen review" ref={scroll.ref} onScroll={scroll.onScroll}>
-      <h2>Review</h2>
+      <div className="tr-head">
+        <h2>Review</h2>
+        <HelpButton />
+      </div>
       <div className="searchbox">
         <input
           type="search"

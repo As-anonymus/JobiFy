@@ -1,0 +1,254 @@
+# Help guide
+
+## How the app works
+The app runs on your Mac and you control it from your phone. It looks for jobs, matches them to your search profiles, and puts the good ones in Review. Some jobs it applies to for you, some wait for your tap, and some need you to answer a question or finish the application yourself.
+
+Everything happens inside its own Chrome windows on the Mac, signed in as you. If something is stuck, Home shows it under "Needs you". The five tabs along the bottom are Home, Review, Tracker, Analytics and Profile.
+
+## Home
+Home is your dashboard. At the top you see a greeting, whether the app is Running, Scanning or Paused, and when it last synced. Below that are "Needs you", Overview, Pipeline, Automation, Upcoming (interviews), Live activity and Recommended jobs.
+
+The bell shows how many things need you and jumps to that list. Sections like Upcoming and Live activity can be collapsed. Home refreshes by itself, faster while a scan or apply is running.
+
+## Needs you
+This list on Home holds everything that is waiting for you. You may see a "Logged out" card for a portal where you need to sign in again on the Mac, an "Apify token" card when a job source has no working token, a "Needs answer" card with an Answer button, and a "Failed" card with Retry or Open.
+
+Tap "I've logged in again" once you have signed in on the Mac and the app carries on. When the list is empty it says "All caught up".
+
+## Pause and Resume
+The Pause button at the top of Home stops everything at once. A scan that is running stops straight away, and nothing new is scanned or applied until you press Resume. Resume also clears a portal that was stopped after repeated errors, but not a login wall, which needs you to sign in.
+
+Each source card also has its own Pause and Resume. Pausing one source leaves the others running. The global Pause always wins.
+
+## Overview and Pipeline
+Overview shows four numbers: total applications, new matches in the last 7 days, recruiter replies in the last 7 days, and interviews. Each has a small trend line and a change against the week before.
+
+Pipeline shows how many applications are Applied, Interviewing, in Offer or Rejected. Tap a count to open the Tracker filtered to that group.
+
+## Automation and source cards
+The Automation strip shows today's numbers: scanned, matched, applied against the daily cap, mails sent, the next scan, and the last good scan. Under it, a carousel has one card per source: Naukri, Workday, LinkedIn, Company careers and LinkedIn posts.
+
+Each card shows its health (Online, Paused, or a problem), the daily apply cap for sources that apply, how many jobs are queued, and the last and next scan. Naukri and Workday have a "Scan now" button. The Apify-based sources scan on their own schedule.
+
+## Upcoming interviews
+When you mark a job as Interview you can add a date, time and a note (a round, link or interviewer) on the job's details page and tap "Save interview". Home then lists it under Upcoming, soonest first, up to five. The time you enter is your local time. Once the time has passed, the interview drops off the list.
+
+## Review
+Review is where new matches wait for you. Search by title, company or skill, and use the filter button for source, found via, work mode, place, how recently posted, and minimum score. The three tabs at the top are New, Needs answer and Skipped.
+
+Each card shows the company, location, match ring, salary, matched skills and tags. Tap a card to open its details. The three-dot button opens more actions such as Skip.
+
+## Apply, Skip and Mark applied
+On a Review card the paper-plane button queues the job to apply on the Mac. The three-dot menu has Skip, a link to the posting, and for company-site jobs "Mark applied" and Take over.
+
+Skip moves the job to the Skipped tab and shows an Undo. Mark applied is for jobs you applied to yourself. After you tap Apply, the job is queued and a message tells you whether it will go now or wait for active hours, the daily cap or a resume after Pause.
+
+## New, Needs answer and Skipped
+New holds matches that are ready to apply to. Needs answer holds jobs where the portal asked a question the app could not answer from your Answer bank. Skipped holds jobs you skipped, with a note of when.
+
+In Needs answer, tap "Answer questions" and answer one question per step. Your answers are saved to the Answer bank, and the job is queued again. Restoring a skipped job puts it back where it came from.
+
+## Review card warnings
+Some LinkedIn cards carry a warning line. "Easy Apply not confirmed yet — may open the company site" means the app has not yet checked whether the job can be applied to inside LinkedIn. It may turn out to be a company-site job.
+
+"Sent back: not Easy Apply — apply on the company site" means the app tried, found no Easy Apply, and returned the job to Review. You get a "Sent back to Review" notification when that happens. Apply on the company site yourself, or use Take over.
+
+## Match score
+Each job gets a score from 0 to 100 based on how many of your profile keywords appear in the title and description. The match ring on the card shows it. Jobs under your profile's minimum score are dropped and never reach Review.
+
+Jobs are also filtered by your location, work mode, job type, experience, company type, block words, skipped companies and minimum pay. Job details has a "Why this matches" box with the matched keywords.
+
+## Job details
+Tap a job to open its details. You see the match, the status and the actions that fit it, such as Apply, Skip, Mark applied, Answer questions, Retry or Open job. Below are the recruiter email, the resume section with "Tailor resume", the skills, and a Timeline of everything that happened to the job with dates and sources.
+
+On a job that applied, "Set status" lets you move it to Interview, Rejected or Offer. "Ask about this job" opens Help with the job attached.
+
+## Tracker
+The Tracker lists every job you have applied to, grouped as In progress, Applied, Interviewing, Offer and Rejected. Search by company or role, and use the chips All, Replied, Interview and Failed.
+
+On a wide screen you can switch between Board and List. Swipe a card left, or press and hold it, to change its status. The Mail button at the top opens the recruiter mail tracker. Tap a card to see its timeline.
+
+## Changing a status
+Only you set Interview, Rejected and Offer. Swipe a Tracker card left, or press and hold, to open "Change status". From Applied you can pick Interview, Rejected or Offer. From Interview you can pick Offer or Rejected. From Offer or Rejected you can go "Back to applied".
+
+A message confirms the move and offers Undo. Moving a job to Interview, Rejected or Offer also cancels any follow-up email that was still waiting.
+
+## Statuses and chips
+Chips on a card show where a job is. Queued and Applying mean it is waiting or being applied to now. Applied means it went through. Mail sent and Followed up are the recruiter emails. Viewed means the recruiter looked at your application. "Replied ✉" means a recruiter replied. "Replied?" means a possible reply.
+
+Interview, Offer and Rejected are set by you. Failed means the apply did not finish. "Take over queued" and "Taking over" show a Take over in progress.
+
+## Timeline events
+Job details lists events in plain words: Applied, Mail sent, Followed up, "Email not sent", "Recruiter viewed", "Recruiter replied", "Possible reply", "Apply failed", Queued, "Queued again", "Answers sent", "Needs answers", "Recruiter invite", Restored, and "Back to Review". Status changes you make show as "Marked Interview" and so on.
+
+Each line says where it came from, such as Naukri, LinkedIn, Workday or Gmail, and when.
+
+## Naukri
+Naukri is the main source. Every 15 to 25 minutes (inside active hours) the app searches Naukri for each of your profile's keywords, reads your recruiter invites, and sometimes reads Naukri's recommendations. It signs in using its own Chrome window, so you log in on the Mac once.
+
+If your Naukri login expires, Home shows "Logged out". Log in on the Mac, then tap "I've logged in again". The app applies through Naukri's Apply button and answers its questions from your Answer bank.
+
+## Naukri recommendations and Neo picks
+The app reads Naukri's Recommended Jobs tabs at most once every two hours. Each job shows where it came from: Search, Based on applies, Handpicked, Profile match, Preferences match, "You might like", Recommended, or Neo picks.
+
+Neo picks are read at most twice a day. A job found twice keeps its first source. These jobs go through the same filters and score as search results. A failed recommendation read never stops your normal search.
+
+## Naukri invites
+Recruiters can invite you on Naukri. The app reads your invites on each scan and filters them only by your hard rules: block words, skipped companies, location and minimum pay. The keyword score and posting age do not apply.
+
+Invites carry an "Invite" label. Some can be applied to directly, some link to a form, and some ask you to reply by email. Open form or send the details yourself, then tap "Mark applied". The app never fills a recruiter's form for you.
+
+## Company-site jobs
+Some jobs send you to the company's own careers page. Cards for these show "Apply on company site" and the Naukri to company site label. If that page is a Workday site, the app hands the job to its Workday applier instead.
+
+For any other site you apply yourself: open the link, or use Take over to drive the page from your phone. Afterwards tap "I submitted it" in Take over, or "Mark applied" on the job.
+
+## Workday
+Workday is the careers system many big companies use. The app watches a list of Workday company sites, applies through them, and creates the account on a company's site the first time you apply there. The account password is kept safe on the Mac.
+
+Verification emails are read from your Gmail automatically, which needs Gmail connected. By default Workday jobs wait in Review for your tap rather than applying on their own. If a CAPTCHA appears, the job stops as Failed so you can finish it.
+
+## Workday companies
+Under Profile, "Workday companies" lists the careers sites the app watches. Tap to add one by pasting its careers-site address, for example one ending in myworkdayjobs.com, and give it a name. You can delete a company too.
+
+Companies are also added automatically when the app sees a real Workday link on a Naukri or LinkedIn job. The app never guesses addresses. Each company shows when it was last scanned.
+
+## LinkedIn Easy Apply
+LinkedIn jobs found through the Apify source can be applied to inside LinkedIn with Easy Apply, using the app's own signed-in Chrome window. It keeps your contact details, picks your resume, answers questions from the Answer bank and submits.
+
+If it hits a question it cannot answer, the job goes to Needs answer. If it meets a CAPTCHA, a security check or a login page, it stops and Home shows LinkedIn as logged out. The app never tries to get around a check.
+
+## LinkedIn link check
+Many LinkedIn jobs have no Easy Apply and instead lead to the company's site. Once a day the app opens up to 20 of your matched LinkedIn jobs, one page at a time, and reads where the Apply button leads. It only runs inside LinkedIn's active hours and never at the same time as Easy Apply.
+
+A Workday link puts that company on the Workday list and routes the job there. Other links become company-site jobs. A CAPTCHA or security check stops the check for the day.
+
+## Apify job sources
+Three sources run through Apify, a service with a free monthly credit: LinkedIn jobs, Company careers, and LinkedIn posts, where recruiters write that they are hiring. You paste your Apify token under Profile → Connections.
+
+The app keeps its spending under a monthly cap, 4.50 dollars by default and never above 5. When the cap is reached, these sources pause until next month. Jobs from them go through the same matching and show their own labels.
+
+## Search profiles
+A search profile says what you are looking for: keywords, block words, locations, skipped companies, work mode, job type, company type, experience range, how recently posted (default 3 days), minimum pay in LPA, and a minimum score.
+
+Open Profile → Search profiles to add or edit one. You can have several. If a job matches more than one profile, it uses the best score. Archived profiles stop searching.
+
+## Auto-apply
+Each profile has an Auto-apply switch: apply without review when all answers exist. Below it you can override it per portal with a three-way choice. Workday starts as off, so Workday jobs wait for you.
+
+With auto-apply on and every answer known, a job is queued straight away. If a question is unknown, the job goes to Needs answer instead of being skipped. With it off, matches wait in Review for your tap.
+
+## Answer bank
+The Answer bank stores your answers to common application questions such as notice period, current and expected pay, experience and work authorization. Open it from Profile. Each entry has a label, an answer, aliases (other ways the question is worded), a kind and a Sensitive switch.
+
+Sensitive answers stay hidden until you tap them. When a portal asks a new question, you answer it once on your phone and it is saved for next time. Edits only affect future applications.
+
+## Pacing
+Pacing is under Profile → Pacing, with a switch for Naukri, Workday and LinkedIn. You can set how often it scans (a random time between your minimum and maximum, not for LinkedIn), the gap between applications, the daily apply cap, and active hours.
+
+Defaults are a 15 to 25 minute scan, 45 to 180 seconds between applications, 25 applications a day and 09:00 to 21:00. LinkedIn is slower on purpose: 10 a day with 5 to 15 minutes between each. The daily mail cap, 15 by default, is also here.
+
+## Daily caps and active hours
+Each portal has a daily apply cap and active hours. Outside active hours nothing scans or applies. Once the cap is reached, queued jobs wait for the next day and a message says so.
+
+These limits keep activity looking like a person and protect your accounts. When three applies in a row fail for a portal-level reason, the app stops that portal and Home shows an error until you press Resume.
+
+## Resume versions and tailoring
+Job details has a "Tailor resume" button. The AI rewrites your resume for that job, never inventing experience, and you see a preview, a list of changed bullets and any warnings under "Check these". Choose "Save as version" or Discard. It usually takes 10 to 40 seconds.
+
+Saved versions appear in Profile → Resume, with a default prompt you can edit and a default version you can choose. The tailored resume is used for Workday, LinkedIn, recruiter emails and company-site Take over.
+
+## AI connection
+Ask and resume tailoring use an AI provider, set under Profile → Connections. The provider is Google Gemini on its free tier. Choose the provider, paste your key, tap "Load models", pick a model and tap Test.
+
+Without a connection, tailoring says to connect one and Help can only search the guide. Disconnect removes the key. Only your question and the guide (and, for a job question, its status and history) go to the AI.
+
+## Connections
+Profile → Connections gathers everything the app signs into. Google sign-in lets you open the app. Gmail lets the app read Workday verification emails, and send recruiter emails once reconnected with permission to send. Workday accounts lists the companies where the app made an account. Apify and the AI provider are here too.
+
+If Gmail says "Read only — reconnect to send", tap Reconnect and approve sending.
+
+## Recruiter emails
+When a job posting contains a recruiter's address, the app can email them from your Gmail with your resume attached, after you apply. This is off until you turn on the Recruiter emails switch in Profile → Connections.
+
+It also needs Gmail reconnected with permission to send. It uses your profile's email template and your first and last name from the Answer bank, and only mails the first address in the posting. It never mails the same address twice in 30 days.
+
+## Follow-up emails
+If nobody replies, the app sends one follow-up after a number of days you choose under "Follow up after" (4 by default, from 1 to 14). It goes in the same email thread, without an attachment, using an editable follow-up template.
+
+It is cancelled if the recruiter replies, or if you move the job to Interview, Rejected or Offer. Only one follow-up is ever sent.
+
+## Email limits and timing
+Recruiter mail only goes out on weekdays between 09:00 and 19:00 local time, and not while the app is paused. The daily mail cap is 15, counting first emails and follow-ups together. You can change it in Pacing.
+
+Jobs you applied to before turning emails on are not mailed automatically. On a job's details page, "Send email" sends one for an applied job that has an address and no mail yet.
+
+## Mail tracker
+Open it with the Mail button on the Tracker. It sorts each email into Waiting, Followed up, Replied and Problems. Each card shows the company, the date, and a line such as the reply preview, with "Open in Gmail".
+
+Problems covers emails not sent, bounced addresses, and "May have been sent — check Gmail". The app checks Gmail for replies every five to ten minutes. If emails are off, the screen says so.
+
+## Take over
+Take over lets you finish a stuck application from your phone. The Mac opens the job's page and streams it to you. You tap to click, drag to scroll and use the keyboard button to type.
+
+Use it when a job is in Needs answer or Failed on Naukri, Workday or LinkedIn, or for company-site jobs. Tap "Take over" on the job. Only one session runs at a time. Typed text is never saved or logged, and a session ends after 15 minutes without input.
+
+## Take over on Naukri, LinkedIn and Workday
+Start Take over from a job that needs an answer or failed. The stream starts as soon as the Mac is free. It stays on that portal's own website; if the page leaves it, the stream blanks and ignores your taps.
+
+When finished, tap "I'm done". The Mac checks the page for a confirmation and marks the job. If no confirmation is seen it says so, so check the portal. Cancel leaves the job as it was.
+
+## Take over on company sites
+For "Apply on company site" jobs, Take over opens the company page in a separate Chrome window, so accounts you create stay signed in. You do all the clicking and typing. The app never fills or submits anything there.
+
+When the site asks for a file, your resume is attached automatically, the tailored one if you made it. If the page moves to another website, you see "This page left the company site" and an Allow button. When you are done, tap "I submitted it" and confirm. The job becomes Applied. Cancel puts it back in Review.
+
+## CAPTCHA and verification
+The app never solves a CAPTCHA, one-time code or security check, and never hides that it is automated. When one appears the apply stops and the job shows Failed with a note that a verification needs you.
+
+Open the job and use Take over to complete the check yourself. A portal-wide challenge pauses that portal and shows "Logged out" on Home until you sign in again on the Mac.
+
+## Hidden Chrome windows
+The app uses its own Chrome windows, one per portal, kept separate from your normal Chrome. They open as background tabs so they do not steal your screen, and they hide themselves a moment after launch. They keep working while hidden.
+
+If you need to sign in, do it in that window on the Mac. The windows are never shared between Naukri, LinkedIn, Workday and company sites.
+
+## Notifications
+Turn on phone notifications under Profile → Settings with the Enable button; Send test checks it works. On iPhone, add the app to your Home Screen first and open it from there.
+
+You are notified when jobs need answers, a portal needs a login, applications are sent, a job is sent back to Review, and recruiters reply. Several of the same kind within ten minutes are combined. Nothing is sent before 09:00 or after 21:00.
+
+## Analytics
+Analytics shows how the search is going over the last 4 or 12 weeks: applications per week, recruiter replies per week, and reply rate, interview conversion and offer rate with changes against the previous period.
+
+A "By source" table shows found, matched, applied, replies and interviews for each source. It is empty until there is something to count.
+
+## Why didn't my job apply?
+Open the job and look at its status and Timeline. Common reasons: you have not tapped Apply and auto-apply is off; the job is queued and waiting for active hours, the daily cap, the gap between applications, or Resume after a Pause; the portal is logged out or stopped after errors; or a question needs an answer.
+
+Failed jobs show the reason on the card. Retry, or open the job and use Take over.
+
+## Why am I not asked questions?
+The app only asks when a portal needs an answer your Answer bank does not have. If every question matches a saved answer, the job applies without asking. Questions are matched by wording and aliases, so a similar question is answered automatically.
+
+If you expected a question, check the Answer bank for an existing entry. A needed answer that is blank counts as unknown and will be asked.
+
+## Why is it still in Review?
+A job stays in Review until you act or auto-apply sends it. Reasons it is still there: auto-apply is off for that profile or portal (Workday starts off); it needs an answer (see Needs answer); it is a company-site job that you must apply to yourself; it came from a recruiter invite that wants a form or an email; or it was sent back from LinkedIn.
+
+Tap the card to see what it needs.
+
+## Why did a job disappear?
+A job leaves Review when you skip it, mark it applied, or apply to it. Skipped jobs sit in the Skipped tab and can be restored. Applied jobs move to the Tracker.
+
+A job is never shown twice: the same job found by several searches or sources, and the same company and role on different portals, count as one. Jobs below your minimum score or matching a block word never reach Review.
+
+## What the app never does
+The app never sends your answers, resume or emails anywhere except the portal you are applying to and, for resume tailoring and Ask, your AI provider. It never solves CAPTCHAs, never disguises its browser, and never changes your Naukri profile or resume.
+
+It never fills recruiter forms or company-site forms for you. Everything stays on your Mac, and the phone connects only to you, never to anyone else.
+
+## Using Help and Ask
+Search the guide with the box at the top of Help. Each section opens when you tap it. Type a question in the Ask box and tap Ask for a short answer based on this guide, with links to the sections it used.
+
+Ask never takes actions for you. Opened from a job, it can also look at that job's status and history, but never your answers, resume or emails. Without an AI connection, Ask shows matching help instead.

@@ -4,6 +4,7 @@ import { ApiError, apiGet } from "./api/client";
 import { ToastHost } from "./components/ToastHost";
 import Home from "./screens/Home";
 import Analytics from "./screens/Analytics";
+import Help from "./screens/Help";
 import Review from "./screens/Review";
 import Tracker from "./screens/Tracker";
 import JobDetails from "./screens/JobDetails";
@@ -72,6 +73,7 @@ export function AppRoutes() {
         <Route path="/job/:appId" element={<JobDetailsRoute back="/review" />} />
         <Route path="/takeover/:appId" element={<TakeoverRoute />} />
         <Route path="/analytics" element={<Analytics />} />
+        <Route path="/help" element={<Help />} />
         <Route path="/profile" element={<ProfileHub />} />
         <Route path="/profile/search/new" element={<ProfileEdit />} />
         <Route path="/profile/search/:id" element={<ProfileEdit />} />

@@ -353,6 +353,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
     <div className="screen jd">
       {backLink}
       <Header card={data} />
+      <Link className="t-meta jd-ask" to={`/help?app=${data.id}`}>Ask about this job</Link>
 
       <section className="card jd-sec jd-match" aria-label="Why this matches">
         <h3 className="t-section">Why this matches</h3>
