@@ -61,7 +61,7 @@ Jobs are also filtered by your location, work mode, job type, experience, compan
 ## Job details
 Tap a job to open its details. You see the match, the status and the actions that fit it, such as Apply, Skip, Mark applied, Answer questions, Retry or Open job. Below are the recruiter email, the resume section with "Tailor resume", the skills, and a Timeline of everything that happened to the job with dates and sources.
 
-On a job that applied, "Set status" lets you move it to Interview, Rejected or Offer. "Ask about this job" opens Help with the job attached.
+On a job that applied, "Set status" lets you move it to Interview, Rejected or Offer. "Ask about this job" opens the chat with the job attached.
 
 ## Tracker
 The Tracker lists every job you have applied to, grouped as In progress, Applied, Interviewing, Offer and Rejected. Search by company or role, and use the chips All, Replied, Interview and Failed.
@@ -249,6 +249,6 @@ The app never sends your answers, resume or emails anywhere except the portal yo
 It never fills recruiter forms or company-site forms for you. Everything stays on your Mac, and the phone connects only to you, never to anyone else.
 
 ## Using Help and Ask
-Search the guide with the box at the top of Help. Each section opens when you tap it. Type a question in the Ask box and tap Ask for a short answer based on this guide, with links to the sections it used.
+Ask is the round chat bubble in the bottom-right corner of every screen (except Take over). Tap it, type a question or tap a suggested one, and press Enter or the arrow for a short answer based on this guide, with links to the sections it used. The conversation stays while the app is open; close it with × or Escape. The book icon in the chat, or Profile → Help & questions, opens the Help guide, where you can search all sections and tap one to open it.
 
-Ask never takes actions for you. Opened from a job, it can also look at that job's status and history, but never your answers, resume or emails. Without an AI connection, Ask shows matching help instead.
+Ask never takes actions for you. On a job's page, or opened from "Ask about this job", it can also look at that job's status and history, but never your answers, resume or emails. The job shows as a chip above the box; tap × to ask without it. Without an AI connection, Ask suggests matching help sections instead.
