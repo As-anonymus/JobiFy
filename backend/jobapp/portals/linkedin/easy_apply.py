@@ -281,7 +281,9 @@ async def _apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, compan
     for attempt in range(OPEN_TRIES):
         if attempt and await page.locator(DIALOG).first.is_visible():
             break  # the previous click opened it late
-        await button.click(timeout=CLICK_MS)
+        # no_wait_after: the click can start a slow navigation (seen live: a 5 s timeout after
+        # "click action done"); the dialog wait below decides whether it opened.
+        await button.click(timeout=CLICK_MS, no_wait_after=True)
         try:
             await page.locator(DIALOG).first.wait_for(state="visible", timeout=DIALOG_MS // OPEN_TRIES)
             break
