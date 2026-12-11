@@ -44,6 +44,9 @@ class _Worker:
     def kick(self, portal):
         pass
 
+    def halt(self, portal=None):
+        pass
+
     async def stop(self):
         pass
 
