@@ -169,6 +169,9 @@ class Mail(Base):
     message_id: Mapped[str | None] = mapped_column(default=None)  # RFC Message-ID of the first mail
     queued_at: Mapped[datetime] = _tstamp(default=now_utc)
     sent_at: Mapped[datetime | None] = _tstamp(default=None)
+    # Committed just before the Gmail call: set without a result means a crash may have sent it.
+    send_started_at: Mapped[datetime | None] = _tstamp(default=None)
+    followup_started_at: Mapped[datetime | None] = _tstamp(default=None)
     followup_due_at: Mapped[datetime | None] = _tstamp(default=None)
     followup_sent_at: Mapped[datetime | None] = _tstamp(default=None)
     followup_state: Mapped[str] = mapped_column(default="none")  # none | due | sent | cancelled

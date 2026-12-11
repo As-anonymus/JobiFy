@@ -42,12 +42,19 @@ PASS_SLEEP_SECONDS = (300, 600)
 SEND_GAP_SECONDS = (20, 60)
 CLOSED_STATUSES = ("interview", "rejected", "offer")
 STOP_TIMEOUT_SECONDS = 15
+BOUNCED = "Bounced \u2014 address not reachable"
+MAYBE_SENT = "May have been sent \u2014 check Gmail"
+
+
+class _RateLimited(Exception):
+    """Gmail answered 429: stop this pass and try again at the next one."""
 SNIPPET_MAX = 200
 
 
 def render(template: str, job: Job, app: Application, name: str) -> str:
     """Fill {role}, {company} and {name}; any other {placeholder} is left as written."""
-    values = {"role": job.title, "company": job.company, "name": name}
+    values = {"role": job.title, "company": job.company, "name": name,
+              "matched_skills": ", ".join(str(k) for k in (app.matched_keywords or []))}
     out = template
     for key, value in values.items():
         out = out.replace("{" + key + "}", value or "")
@@ -67,7 +74,8 @@ def compose(*, to_addr: str, from_addr: str, name: str, subject: str, body: str,
         msg["References"] = in_reply_to
     msg.set_content(body)
     if attachment is not None:
-        ctype = mimetypes.guess_type(attachment.name)[0] or "application/octet-stream"
+        ctype = "application/pdf" if attachment.suffix.lower() in ("", ".pdf") else (
+            mimetypes.guess_type(attachment.name)[0] or "application/octet-stream")
         maintype, subtype = ctype.split("/", 1)
         msg.add_attachment(attachment.read_bytes(), maintype=maintype, subtype=subtype, filename=attachment.name)
     return msg
@@ -117,7 +125,7 @@ def bucket(mail: Mail) -> str:
     """The tracker bucket a mail belongs to."""
     if mail.state == "replied":
         return "replied"
-    if mail.state in ("failed", "skipped") or (mail.state == "pending" and mail.error):
+    if mail.state in ("failed", "skipped") or (mail.state in ("pending", "sent") and mail.error):
         return "problem"
     if mail.state == "pending":
         return "queued"
@@ -196,11 +204,14 @@ class MailWorker:
         except GmailNotConnected:
             client = None
         stats["cancelled"] = self._cancel_followups()
+        self._park_interrupted()
         if client is None:
             return stats
         try:
             stats["sent"] = await self._send_pending(client)
             stats["followups"] = await self._send_followups(client)
+        except _RateLimited:
+            pass
         except (GmailNotConnected, GmailSendForbidden) as exc:
             if isinstance(exc, GmailSendForbidden):
                 with self._session_factory() as session:
@@ -224,9 +235,11 @@ class MailWorker:
                 messages = await client.thread(thread_id)
             except httpx.HTTPError:
                 continue  # this thread is unreadable right now; the next pass tries again
-            replies = [m for m in sorted(messages, key=lambda m: m["internal_date"])
-                       if not _is_own(m["from"], own)]
+            others = [m for m in sorted(messages, key=lambda m: m["internal_date"]) if not _is_own(m["from"], own)]
+            replies = [m for m in others if not _is_bounce(m["from"])]
             if not replies:
+                if others:
+                    self._mark_bounced(mail_id, now)
                 continue
             first = replies[0]
             with self._session_factory() as session:
@@ -240,9 +253,35 @@ class MailWorker:
                 _event(session, mail.application_id, "replied", mail.reply_snippet, now)
                 company, role = mail.application.job.company, mail.application.job.title
                 session.commit()
-            push.notify("reply", "Recruiter replied", f"{company} - {role}", "/tracker/mail")
+            try:
+                push.notify("reply", "Recruiter replied", f"{company} - {role}", "/tracker/mail")
+            except Exception:
+                log.warning("reply push failed")
             found += 1
         return found
+
+    def _mark_bounced(self, mail_id: int, now: datetime) -> None:
+        with self._session_factory() as session:
+            mail = session.get(Mail, mail_id)
+            if mail is None or mail.state != "sent":
+                return
+            mail.state, mail.error = "failed", BOUNCED
+            if mail.followup_state == "due":
+                mail.followup_state = "cancelled"
+            _event(session, mail.application_id, "mail_failed", BOUNCED, now)
+            session.commit()
+
+    def _park_interrupted(self) -> None:
+        """A send that was started but never recorded may have gone out: never re-send it blindly."""
+        with self._session_factory() as session:
+            for mail in session.scalars(select(Mail).where(Mail.state == "pending",
+                                                           Mail.send_started_at.is_not(None))):
+                mail.state, mail.error = "failed", MAYBE_SENT
+                _event(session, mail.application_id, "mail_failed", MAYBE_SENT, self._clock())
+            for mail in session.scalars(select(Mail).where(Mail.state == "sent", Mail.followup_state == "due",
+                                                           Mail.followup_started_at.is_not(None))):
+                mail.followup_state, mail.error = "cancelled", MAYBE_SENT
+            session.commit()
 
     def _cancel_followups(self) -> int:
         with self._session_factory() as session:
@@ -303,22 +342,29 @@ class MailWorker:
         message = compose(to_addr=mail.to_addr, from_addr=from_addr, name=name,
                           subject=SUBJECT.format(role=job.title, name=name),
                           body=render(template, job, app, name), attachment=path)
+        mail.send_started_at = now
+        session.commit()  # before Gmail is called: a crash after the send is then detectable
         try:
             gmail_id, thread_id = await client.send(bytes(message), None)
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code >= 500:
-                mail.error = "Gmail is unavailable; will retry"
-            else:
-                mail.state, mail.error = "failed", f"Gmail rejected the message ({exc.response.status_code})"
+            mail.send_started_at = None  # Gmail answered with an error: nothing was sent
+            code = exc.response.status_code
+            if code == 400:
+                mail.state, mail.error = "failed", "Gmail rejected the message (400)"
                 _event(session, app.id, "mail_failed", mail.error, now)
+            else:
+                mail.error = "Gmail is busy or unavailable; will retry"
             session.commit()
+            if code == 429:
+                raise _RateLimited() from None
             return False
         except httpx.TransportError:
-            mail.error = "Could not reach Gmail; will retry"
+            mail.send_started_at, mail.error = None, "Could not reach Gmail; will retry"
             session.commit()
             return False
-        except GmailSendForbidden:
-            session.rollback()
+        except (GmailSendForbidden, GmailNotConnected):
+            mail.send_started_at = None
+            session.commit()
             raise
         due = now + timedelta(days=(session.get(AppSettings, 1).followup_days or 4))
         mail.state, mail.error, mail.subject = "sent", "", message["Subject"]
@@ -364,11 +410,20 @@ class MailWorker:
         message = compose(to_addr=mail.to_addr, from_addr=await client.profile_email(), name=name,
                           subject="Re: " + mail.subject.removeprefix("Re: "), body=body,
                           in_reply_to=mail.message_id)
+        mail.followup_started_at = now
+        session.commit()  # before Gmail is called, as for the first mail
         try:
             await client.send(bytes(message), mail.thread_id)
-        except httpx.HTTPError:
-            session.rollback()
+        except httpx.HTTPError as exc:
+            mail.followup_started_at = None
+            session.commit()
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
+                raise _RateLimited() from None
             return False  # stays due; the next pass tries again
+        except (GmailSendForbidden, GmailNotConnected):
+            mail.followup_started_at = None
+            session.commit()
+            raise
         mail.followup_state, mail.followup_sent_at = "sent", now
         _event(session, app.id, "followed_up", mail.to_addr, now)
         session.commit()
@@ -378,3 +433,9 @@ class MailWorker:
 def _is_own(from_header: str, own: str) -> bool:
     addrs = [a.lower() for _, a in getaddresses([from_header]) if a]
     return bool(own) and own in addrs
+
+
+def _is_bounce(from_header: str) -> bool:
+    if "mail delivery subsystem" in from_header.lower():
+        return True
+    return any(a.lower().split("@")[0] in ("mailer-daemon", "postmaster") for _, a in getaddresses([from_header]) if a)

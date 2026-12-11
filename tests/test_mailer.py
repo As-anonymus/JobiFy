@@ -331,3 +331,79 @@ async def test_blank_owner_name_sends_nothing(world):
 
 def test_default_followup_has_placeholders():
     assert "{role}" in DEFAULT_FOLLOWUP and "{company}" in DEFAULT_FOLLOWUP and "{name}" in DEFAULT_FOLLOWUP
+
+
+async def test_bounce_is_not_a_reply(world):
+    mail = await sent_mail(world)
+    world.gmail.threads[mail.thread_id] = [
+        {"from": "Mail Delivery Subsystem <mailer-daemon@googlemail.com>", "snippet": "not found", "at": MON}]
+    stats = await world.worker().run_once()
+    assert stats["replies"] == 0 and world.pushes == []
+    m = fresh(world, Mail, mail.id)
+    assert (m.state, m.followup_state, m.error) == ("failed", "cancelled", mailer.BOUNCED)
+    assert mailer.bucket(m) == "problem"
+    assert [e.kind for e in world.session.scalars(select(ApplicationEvent))][-1] == "mail_failed"
+    postmaster = await sent_mail_again(world)
+    world.gmail.threads[postmaster.thread_id] = [{"from": "postmaster@x.test", "snippet": "x", "at": MON}]
+    await world.worker().run_once()
+    assert fresh(world, Mail, postmaster.id).state == "failed"
+
+
+async def sent_mail_again(world):
+    mail = queued(world, world.app(emails=("z@x.test",), company="Z"))
+    await world.worker().run_once()
+    return fresh(world, Mail, mail.id)
+
+
+@pytest.mark.parametrize("status,state,error", [(400, "failed", True), (500, "pending", True),
+                                               (408, "pending", True), (429, "pending", True)])
+async def test_gmail_error_statuses(world, status, state, error):
+    a = queued(world, world.app())
+    b = queued(world, world.app(emails=("b@x.test",), company="B"))
+    world.gmail.send_status = status
+    await world.worker().run_once()
+    ma, mb = fresh(world, Mail, a.id), fresh(world, Mail, b.id)
+    assert ma.state == state and bool(ma.error) == error and ma.send_started_at is None
+    if status == 429:
+        assert mb.state == "pending" and mb.error == ""  # the pass stopped after the first 429
+    if state == "pending":
+        world.gmail.send_status = 200
+        await world.worker().run_once()
+        assert fresh(world, Mail, a.id).state == "sent"  # retried next pass
+
+
+async def test_401_leaves_mail_pending(world):
+    mail = queued(world, world.app())
+    world.gmail.send_status = 401
+    await world.worker().run_once()
+    m = fresh(world, Mail, mail.id)
+    assert m.state == "pending" and m.error == "" and m.send_started_at is None
+
+
+def test_render_matched_skills(world):
+    app = world.app()
+    app.matched_keywords = ["python", "sql"]
+    assert render("Skills: {matched_skills}", app.job, app, "N") == "Skills: python, sql"
+    app.matched_keywords = []
+    assert render("Skills: {matched_skills}", app.job, app, "N") == "Skills: "
+
+
+async def test_interrupted_send_is_parked_not_resent(world):
+    mail = queued(world, world.app())
+    mail.send_started_at = MON
+    world.session.commit()
+    await world.worker().run_once()
+    m = fresh(world, Mail, mail.id)
+    assert (m.state, m.error) == ("failed", mailer.MAYBE_SENT) and world.gmail.sent == []
+    assert mailer.bucket(m) == "problem"
+
+
+async def test_interrupted_followup_is_parked_not_resent(world):
+    mail = await sent_mail(world)
+    mail.followup_started_at = MON + timedelta(days=4)
+    world.session.commit()
+    world.clock.now = MON + timedelta(days=4)
+    await world.worker().run_once()
+    m = fresh(world, Mail, mail.id)
+    assert (m.followup_state, m.error) == ("cancelled", mailer.MAYBE_SENT) and len(world.gmail.sent) == 1
+    assert mailer.bucket(m) == "problem"
