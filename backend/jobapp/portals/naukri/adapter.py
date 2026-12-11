@@ -17,6 +17,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from jobapp.browser import BrowserManager, open_page
 from jobapp.matching import ProfileSpec
+from jobapp.portals.closed import CLOSED_REASON, page_says_closed
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalChallenge, PortalError, PortalNeedsLogin
 from jobapp.portals.naukri import selectors as S
 from jobapp.takeover import TakeoverSession, challenge_result, drive, submit_guard
@@ -418,6 +419,8 @@ class NaukriAdapter:
             return ApplyResult("failed", reason="Redirects to company site")
         if state == "missing":
             await self._raise_if_challenge(page)
+            if await page_says_closed(page):
+                return ApplyResult("failed", reason=CLOSED_REASON, closed=True)
             return ApplyResult("failed", reason="Apply button not found")
         if state == "other":
             return ApplyResult("failed", reason=f"Apply button says '{text}'")

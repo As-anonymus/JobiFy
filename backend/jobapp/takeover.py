@@ -657,8 +657,8 @@ async def drive(session: TakeoverSession, page, result: ApplyResult, *,
     A second stop is not handed over again (loop guard). Cancel and timeout (a dropped phone ends as a
     cancel) are also checked for a confirmation: if there is one it is applied; otherwise `result`
     comes back unchanged (the queue then restores the previous status without recording an outcome)."""
-    if result.outcome == "applied" or result.external_url:
-        return result
+    if result.outcome == "applied" or result.external_url or result.closed:
+        return result  # (a closed job has nothing for the owner to do)
     outcome = await session.hand_over(page)
     if outcome in ("cancel", "timeout"):
         # The owner may have finished on the page and left without "I'm done" (the dropped socket

@@ -22,6 +22,7 @@ from jobapp.locks import PortalLocks
 from jobapp.models import (AppSettings, Application, ApplicationEvent, Job, PortalSettings, PortalState, Profile,
                            ScanLog)
 from jobapp.pacing import is_active
+from jobapp.portals.closed import CLOSED_REASON, page_says_closed
 from jobapp.portals.base import (LINKEDIN_NEEDS_LOGIN_MESSAGE, PortalNeedsLogin, external_kind, is_linkedin_url)
 from jobapp.portals.linkedin.easy_apply import (EASY_APPLY, EXTERNAL_APPLY, PAGE_MS, raise_if_challenge,
                                                 unwrap_link)
@@ -42,7 +43,7 @@ STOP_TIMEOUT_SECONDS = 15
 
 
 async def read_apply_link(page: Page) -> tuple[str, str | None]:
-    """("easy", None), ("external", unwrapped link) or ("none", None) for an opened job page. Raises
+    """("easy", None), ("external", unwrapped link), ("closed", None) or ("none", None) for an opened job page. Raises
     PortalNeedsLogin on a checkpoint, authwall, login page or CAPTCHA."""
     await raise_if_challenge(page)
     try:
@@ -56,6 +57,8 @@ async def read_apply_link(page: Page) -> tuple[str, str | None]:
     href = await link.get_attribute("href") if await link.count() else None
     if href:
         return "external", unwrap_link(href)
+    if await page_says_closed(page):
+        return "closed", None
     return "none", None
 
 
@@ -215,6 +218,12 @@ class LinkChecker:
         stats["checked"] += 1
         if kind == "easy":
             stats["easy"] += 1
+        elif kind == "closed":
+            stats["closed"] = stats.get("closed", 0) + 1
+            if app.status in ("matched", "queued"):
+                app.status, app.last_error, app.updated_at = "skipped", CLOSED_REASON, now
+                session.add(ApplicationEvent(application_id=app.id, kind="skipped", source="linkedin_links",
+                                             detail=CLOSED_REASON, at=now))
         elif kind in ("none", "failed") or is_linkedin_url(link):
             stats["failed"] = stats.get("failed", 0) + 1  # unreadable page: left as is, not retried today
         elif external_kind(link) == "workday":

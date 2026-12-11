@@ -184,6 +184,18 @@ async def test_linkcheck_other_link_becomes_company_site(session, fx, make):
     assert ApplyQueue.queued_count(session, "linkedin") == 0 and not session.scalars(select(WorkdayCompany)).all()
 
 
+async def test_linkcheck_closed_job_is_skipped(session, fx, make):
+    from jobapp.portals.closed import CLOSED_REASON
+
+    app = make("1", status="queued")
+    fx.pages[link("1")] = ("<body><main><h1>Data Scientist</h1><span>No longer accepting applications</span></main></body>", link("1"))
+    stats = await checker(session, fx).run_once()
+    assert stats["closed"] == 1 and stats["checked"] == 1
+    session.expire_all()
+    app = session.get(Application, app.id)
+    assert app.status == "skipped" and app.last_error == CLOSED_REASON
+
+
 async def test_linkcheck_daily_cap_and_hours(session, fx, make, monkeypatch):
     apps = [make(str(n)) for n in range(1, 5)]
     for n, a in enumerate(apps):  # job 4 is the newest

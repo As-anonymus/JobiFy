@@ -95,6 +95,8 @@ class ApplyResult:
     # A failed result that found the job has no Easy Apply: where its Apply button leads. The queue
     # moves the job to that site (Workday: the Workday queue; anything else: a company-site job).
     external_url: str | None = None
+    # A failed result that found the employer closed the job: the queue skips it (portals/closed.py).
+    closed: bool = False
 
 
 class ApplyingAdapter(PortalAdapter, Protocol):

@@ -17,6 +17,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
 from jobapp.answers import AnswerBank, Question
+from jobapp.portals.closed import CLOSED_REASON, page_says_closed
 from jobapp.takeover import TakeoverSession, challenge_result, drive, submit_guard
 from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, SUBMIT_UNCONFIRMED, ApplyResult, PortalChallenge, PortalNeedsLogin
 
@@ -245,6 +246,8 @@ async def _apply_on_page(page: Page, bank: AnswerBank, resume_path: Path, compan
         href = await link.get_attribute("href") if await link.count() else None
         if href:
             return ApplyResult("failed", reason="Not Easy Apply", external_url=unwrap_link(href))
+        if await page_says_closed(page):
+            return ApplyResult("failed", reason=CLOSED_REASON, closed=True)
         return ApplyResult("failed", reason="Apply button not found")
     # The button is drawn before LinkedIn's scripts wire it up, so an early click can do nothing: retry.
     for attempt in range(OPEN_TRIES):

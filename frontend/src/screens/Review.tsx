@@ -360,7 +360,7 @@ export default function Review() {
           <ReviewCard
             key={c.id}
             card={c}
-            note={seg === "skipped" ? `Skipped · ${relativeTime(c.updated_at)} ago` : undefined}
+            note={seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago` : undefined}
             action={seg === "ready" ? quickAction(c) : null}
             onMore={c.status !== "skipped" || postingUrl(c) ? () => setMenuFor(c.id) : undefined}
           >

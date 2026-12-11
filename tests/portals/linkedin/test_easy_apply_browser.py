@@ -468,3 +468,10 @@ async def test_preticked_consent_without_an_exact_answer_is_needs_answer(page, r
     result = await run(page, answers, resume)
     assert result.outcome == "needs_answer"
     assert [q.text for q in result.questions] == ["I agree to the terms"]
+
+
+async def test_closed_job_page_is_reported_closed(page, resume, monkeypatch):
+    monkeypatch.setattr(easy_apply, "PAGE_MS", 300)
+    await page.set_content("<main><h1>Job</h1><p>No longer accepting applications</p></main>")
+    result = await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
+    assert result.outcome == "failed" and result.closed and result.reason.startswith("Job closed")

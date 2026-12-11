@@ -198,6 +198,15 @@ describe("Review", () => {
     expect(screen.queryByText(/Old apply error/)).toBeNull();
   });
 
+  test("a job the employer closed says so in Skipped", async () => {
+    const sk = { ...CARD_92, status: "skipped", updated_at: ago(2), last_error: "Job closed — no longer accepting applications" };
+    mockFetch({ ...base, "/api/review": rv([], [], [sk]) });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: "Skipped 1" }));
+    const c = await card(CARD_92.job.title);
+    expect(within(c).getByText("Closed by the employer · 2h ago")).toBeInTheDocument();
+  });
+
   test("undoing a needs-answer skip puts it back in Needs answer", async () => {
     let review = rv([], [CARD_NEEDS_ANSWER]);
     const calls = mockFetch({

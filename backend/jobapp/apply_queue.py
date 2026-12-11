@@ -460,6 +460,9 @@ class ApplyQueue:
                 app.last_error = result.reason  # e.g. "Finished by hand, but no confirmation was seen"
             if not handed:
                 self._save_html(app.id, result.page_html, now)
+        elif result.closed:
+            app.status, app.last_error = "skipped", result.reason  # off Review's lists; never retried
+            kind, detail = "skipped", result.reason
         elif result.external_url:
             kind, detail = self._hand_off(session, app, result.external_url)
         else:

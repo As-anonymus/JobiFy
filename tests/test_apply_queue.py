@@ -685,6 +685,20 @@ async def test_external_result_hands_workday_to_workday_queue(session, make_appl
     assert session.get(PortalState, "linkedin").health == "ok"
 
 
+async def test_closed_job_is_skipped_not_failed(session, make_application, tmp_path, at):
+    from jobapp.portals.closed import CLOSED_REASON
+
+    app = _li_app(make_application)
+    session.commit()
+    li = FakeApplyAdapter([ApplyResult("failed", reason=CLOSED_REASON, closed=True)], name="linkedin")
+    q = _li_queue(session, tmp_path, li, FakeApplyAdapter(name="workday"))
+    await q._run("linkedin")
+    session.expire_all()
+    app = session.get(Application, app.id)
+    assert app.status == "skipped" and app.last_error == CLOSED_REASON
+    assert [e.kind for e in app.events][-1] == "skipped"
+
+
 async def test_external_result_other_becomes_company_site(session, make_application, tmp_path, at):
     app = _li_app(make_application)
     session.commit()
