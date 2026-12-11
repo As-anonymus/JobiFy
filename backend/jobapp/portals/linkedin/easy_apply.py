@@ -158,12 +158,40 @@ SIGNATURE_JS = """
 
 ERROR_JS = """
 (dlg) => {
-  const bad = [...dlg.querySelectorAll('[aria-invalid="true"], [role="alert"]')].map(e => e.getAttribute('aria-label') || e.textContent);
+  // A toast ("Resume uploaded successfully") is a role=alert inside the dialog too: not an error.
+  const toast = (e) => !!e.closest('section')?.querySelector('[data-testid="toasts-title"]') || /success/i.test(e.textContent || '');
+  const bad = [...dlg.querySelectorAll('[aria-invalid="true"], [role="alert"]')].filter(e => !toast(e))
+    .map(e => e.getAttribute('aria-label') || e.textContent);
   const t = (dlg.innerText || '').replace(/\\s+/g, ' ');
   const m = t.match(/(invalid input|please enter[^.]*|enter a (valid|decimal)[^.]*|make a selection[^.]*|required)/i);
   return (bad.join(' ').trim() || (m ? m[0] : '')).slice(0, 200);
 }
 """
+
+
+# Fields LinkedIn rejected after Next: the field's question (aria-label or label) and the message shown
+# with it, found by walking up from each field to the nearest box holding that field alone.
+INVALID_JS = """
+(dlg) => {
+  const MSG = /(invalid input|please enter[^.]*|enter a (?:valid|decimal|whole)[^.]*)/i;
+  const out = [];
+  for (const f of dlg.querySelectorAll('input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not([type=file]), textarea')) {
+    let box = f.parentElement;
+    for (let i = 0; i < 4 && box && box !== dlg; i++, box = box.parentElement) {
+      if (box.querySelectorAll('input, textarea, select').length > 1) break;
+      const m = (box.innerText || '').match(MSG);
+      if (m) {
+        const id = f.id && dlg.querySelector(`label[for="${CSS.escape(f.id)}"]`);
+        const label = (f.getAttribute('aria-label') || (id && id.innerText) || '').replace(/\\s+/g, ' ').replace(/\\*$/, '').trim();
+        if (label) out.push({label, msg: m[0]});
+        break;
+      }
+    }
+  }
+  return out;
+}
+"""
+NUMERIC_MSG = re.compile(r"invalid input|decimal|whole number|number", re.I)
 
 
 @dataclass
@@ -325,6 +353,11 @@ async def run_dialog(page: Page, bank: AnswerBank, resume_path: Path, company: s
         await advance.first.click(timeout=CLICK_MS)
         if not await _changed(page, before):
             await raise_if_challenge(page, check_text=True)  # a CAPTCHA overlay is the owner's, not a failed job
+            rejected = await _rejected_questions(page)
+            if rejected:  # a saved answer LinkedIn will not take (e.g. "1 Month" in a number box): ask the owner
+                return await stop(dlg, ApplyResult("needs_answer", questions=rejected,
+                                                   reason="LinkedIn did not accept the saved answer",
+                                                   used_entry_ids=tuple(plan.used)))
             problem = await _error_text(page)
             return await stop(dlg, ApplyResult(
                 "failed", reason="Easy Apply step did not advance" + (f": {problem}" if problem else ""),
@@ -344,6 +377,15 @@ async def _changed(page: Page, before: str) -> bool:
             return True  # the dialog was replaced under us: it moved
         await asyncio.sleep(0.15)
     return False
+
+
+async def _rejected_questions(page: Page) -> tuple[Question, ...]:
+    try:
+        found = await page.locator(DIALOG).first.evaluate(INVALID_JS)
+    except PlaywrightError:
+        return ()
+    return tuple(Question(f["label"], "number" if NUMERIC_MSG.search(f["msg"]) else "text", ())
+                 for f in found if f.get("label"))
 
 
 async def _error_text(page: Page) -> str:

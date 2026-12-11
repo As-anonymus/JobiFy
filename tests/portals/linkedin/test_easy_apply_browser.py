@@ -475,3 +475,18 @@ async def test_closed_job_page_is_reported_closed(page, resume, monkeypatch):
     await page.set_content("<main><h1>Job</h1><p>No longer accepting applications</p></main>")
     result = await easy_apply.apply_on_page(page, bank(), resume, "Example Corp")
     assert result.outcome == "failed" and result.closed and result.reason.startswith("Job closed")
+
+
+async def test_a_rejected_saved_answer_is_asked_again_and_toasts_are_not_errors(page):
+    # Seen live (ARA Resources): "1 Month" in a number-only box, with a "Resume uploaded" toast in the dialog.
+    await page.set_content("""<dialog open>
+      <div><label for="np">What is your notice period ?*</label>
+        <div><input id="np" aria-label="What is your notice period ?" type="text" value="1 Month">
+        <div><span>Invalid input</span></div></div></div>
+      <div><input aria-label="What is your current CTC ?" type="text" value="23"></div>
+      <section><h2 data-testid="toasts-title">1 notification</h2><div role="alert"><p>Resume uploaded successfully</p></div></section>
+    </dialog>""")
+    qs = await easy_apply._rejected_questions(page)
+    assert [(q.text, q.kind) for q in qs] == [("What is your notice period ?", "number")]
+    assert "Resume uploaded" not in await easy_apply._error_text(page)
+    assert "Invalid input" in await easy_apply._error_text(page)
