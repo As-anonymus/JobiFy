@@ -2,6 +2,7 @@ import { useId, type MouseEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { chipLabel, INBOX_URL } from "../api/format";
 import type { ApplicationCard } from "../api/types";
+import { Marquee } from "./Marquee";
 import { MatchRing } from "./MatchRing";
 
 const LOGO_COLORS = ["#0ea5e9", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6366f1"];
@@ -64,8 +65,8 @@ export function ReviewCard({ card, note, action, onMore, children }: {
             {job.company.charAt(0).toUpperCase()}
           </div>
           <div className="who">
-            <Link id={titleId} className="jc-title" to={to}>{job.title}</Link>
-            <div className="t-meta">{meta}</div>
+            <Link id={titleId} className="jc-title" to={to}><Marquee>{job.title}</Marquee></Link>
+            <div className="t-meta jc-meta"><Marquee>{meta}</Marquee></div>
             {job.salary_text && <div className="t-meta jc-salary">{job.salary_text}</div>}
             {note && <div className="t-meta">{note}</div>}
             {card.matched_keywords.length > 0 && (

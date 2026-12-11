@@ -1,3 +1,4 @@
+import type React from "react";
 import { relativeTime } from "../api/format";
 import type { PortalHealth } from "../api/types";
 
@@ -29,14 +30,24 @@ export function AutomationOverview({ status, scanned, matched, applied, cap, mai
     ["Next scan", nextScan],
     ["Last successful scan", lastSynced ? `${relativeTime(lastSynced)} ago` : "—"],
   ];
+  // A slow, endless left-moving loop: the second copy draws its text from data attributes (CSS),
+  // so each figure is in the page text and the accessible tree once.
   return (
-    <div className="card ov">
-      {stats.map(([k, v]) => (
-        <div className="stat" key={k}>
-          <b>{v}</b>
-          <span>{k}</span>
-        </div>
-      ))}
+    <div className="card ov" style={{ "--n": stats.length } as React.CSSProperties}>
+      <div className="ov-track">
+        {stats.map(([k, v]) => (
+          <div className="stat" key={k}>
+            <b>{v}</b>
+            <span>{k}</span>
+          </div>
+        ))}
+        {stats.map(([k, v]) => (
+          <div className="stat ov-copy" key={`copy-${k}`} aria-hidden="true">
+            <b data-t={v} />
+            <span data-t={k} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

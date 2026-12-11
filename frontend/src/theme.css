@@ -528,15 +528,16 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 .ft { overflow: hidden; }
 .cu::before { content: attr(data-v); }
 
-/* Entrances: cards fade up in 35ms steps, the first 8 only. "backwards" keeps hover and press transforms working afterwards. */
-.home > section, .jc, .rec-card, .src, .tr-swipe, .metrics > * { animation: page-in var(--dur) var(--ease) backwards; }
-.home > section:nth-of-type(2), .jc:nth-of-type(2), .rec > :nth-child(2), .sources > :nth-child(2), .tr-group > :nth-child(3), .metrics > :nth-child(2) { animation-delay: 35ms; }
-.home > section:nth-of-type(3), .jc:nth-of-type(3), .rec > :nth-child(3), .sources > :nth-child(3), .tr-group > :nth-child(4), .metrics > :nth-child(3) { animation-delay: 70ms; }
-.home > section:nth-of-type(4), .jc:nth-of-type(4), .sources > :nth-child(4), .tr-group > :nth-child(5), .metrics > :nth-child(4) { animation-delay: 105ms; }
-.home > section:nth-of-type(5), .jc:nth-of-type(5), .sources > :nth-child(5), .tr-group > :nth-child(6) { animation-delay: 140ms; }
-.home > section:nth-of-type(6), .jc:nth-of-type(6), .sources > :nth-child(6), .tr-group > :nth-child(7) { animation-delay: 175ms; }
-.home > section:nth-of-type(7), .jc:nth-of-type(7), .sources > :nth-child(7), .tr-group > :nth-child(8) { animation-delay: 210ms; }
-.home > section:nth-of-type(n+8), .jc:nth-of-type(n+8), .sources > :nth-child(n+8), .tr-group > :nth-child(n+9) { animation-delay: 245ms; }
+/* Entrances: cards rise in 70ms steps, the first 8 only. "backwards" keeps hover and press transforms working afterwards. */
+.home > section, .jc, .rec-card, .src, .tr-swipe, .metrics > * { animation: card-in 460ms cubic-bezier(.2,.8,.2,1) backwards; }
+@keyframes card-in { from { opacity: 0; transform: translateY(18px) scale(.97); } to { opacity: 1; transform: none; } }
+.home > section:nth-of-type(2), .jc:nth-of-type(2), .rec > :nth-child(2), .sources > :nth-child(2), .tr-group > :nth-child(3), .metrics > :nth-child(2) { animation-delay: 70ms; }
+.home > section:nth-of-type(3), .jc:nth-of-type(3), .rec > :nth-child(3), .sources > :nth-child(3), .tr-group > :nth-child(4), .metrics > :nth-child(3) { animation-delay: 140ms; }
+.home > section:nth-of-type(4), .jc:nth-of-type(4), .sources > :nth-child(4), .tr-group > :nth-child(5), .metrics > :nth-child(4) { animation-delay: 210ms; }
+.home > section:nth-of-type(5), .jc:nth-of-type(5), .sources > :nth-child(5), .tr-group > :nth-child(6) { animation-delay: 280ms; }
+.home > section:nth-of-type(6), .jc:nth-of-type(6), .sources > :nth-child(6), .tr-group > :nth-child(7) { animation-delay: 350ms; }
+.home > section:nth-of-type(7), .jc:nth-of-type(7), .sources > :nth-child(7), .tr-group > :nth-child(8) { animation-delay: 420ms; }
+.home > section:nth-of-type(n+8), .jc:nth-of-type(n+8), .sources > :nth-child(n+8), .tr-group > :nth-child(n+9) { animation-delay: 490ms; }
 a.card:active { transform: scale(.97); }
 @keyframes ring-draw { from { stroke-dasharray: 0 113.1; } }
 
@@ -584,9 +585,22 @@ a.card:active { transform: scale(.97); }
 .pipe-key[aria-pressed=true] { background: var(--accent-soft); }
 .pipe-key em { font-style: normal; color: var(--muted); }
 
-.ov { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-3) var(--space-2); }
-@media (min-width: 600px) { .ov { grid-template-columns: repeat(3, 1fr); } }
-@media (min-width: 900px) { .ov { grid-template-columns: repeat(6, 1fr); } }
+/* Automation strip: tiles drift slowly left in an endless loop; touch or hover pauses it. */
+.ov { overflow: hidden; padding: var(--space-3) 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+          mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+.ov-track { display: flex; width: max-content; gap: var(--space-2);
+  animation: ov-loop calc(var(--n, 7) * 5s) linear infinite; }
+.ov:hover .ov-track, .ov:active .ov-track, .ov:focus-within .ov-track { animation-play-state: paused; }
+.ov .stat { flex: none; width: 136px; padding: 10px 12px; border-radius: 12px; background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line); }
+.ov-copy b::before, .ov-copy span::before { content: attr(data-t); }
+@keyframes ov-loop { from { transform: translateX(0); } to { transform: translateX(calc(-50% - var(--space-2) / 2)); } }
+@media (prefers-reduced-motion: reduce) {
+  .ov { -webkit-mask-image: none; mask-image: none; }
+  .ov-track { animation: none; flex-wrap: wrap; width: auto; }
+  .ov-copy { display: none; }
+}
 .stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .stat b { font-size: 16px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stat span { font-size: 12px; line-height: 16px; color: var(--muted); }
