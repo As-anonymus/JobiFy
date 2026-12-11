@@ -128,7 +128,7 @@ describe("Take over screen", () => {
       sock().push({ type: "state", state: "offhost", host: "sso.other.org", site: true, can_allow: true });
       expect(await screen.findByText("This page left the company site (sso.other.org)")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Allow" }));
-      expect(sock().sent).toEqual([{ type: "allow" }]);
+      expect(sock().sent).toEqual([{ type: "allow", host: "sso.other.org" }]);
     });
 
     test("a portal session's off-host page has no Allow", async () => {

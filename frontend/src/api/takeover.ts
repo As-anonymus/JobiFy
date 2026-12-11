@@ -17,7 +17,7 @@ export type ClientMessage =
   | { type: "text"; text: string }
   | { type: "key"; key: SpecialKey }
   | { type: "wheel"; x: number; y: number; dy: number }
-  | { type: "allow" };
+  | { type: "allow"; host: string };
 
 /** Same origin, `ws(s)://<host>/api/takeover/{id}/stream`; the session cookie authenticates. */
 export function streamUrl(appId: string | number, loc: Pick<Location, "protocol" | "host"> = window.location): string {

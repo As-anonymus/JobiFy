@@ -70,8 +70,16 @@ class SiteTakeover:
         try:
             with self._session_factory() as session:
                 status = self._record(session, app_id, outcome)
-        except Exception:
-            log.exception("recording the site take over %s failed", app_id)
+        except Exception as e:
+            log.error("recording the site take over %s failed (%s)", app_id, type(e).__name__)
+            try:  # never leave it in `takeover`: the phone is told matched
+                with self._session_factory() as session:
+                    app = session.get(Application, app_id)
+                    if app is not None and app.status == "takeover":
+                        app.status, app.priority, app.updated_at = "matched", False, now_utc()
+                        session.commit()
+            except Exception as e2:
+                log.error("restoring site take over %s failed (%s)", app_id, type(e2).__name__)
         self._registry.drop(app_id)
         return status
 

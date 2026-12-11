@@ -77,6 +77,14 @@ def test_site_hosts_parent_domain_and_public_suffix():
     assert "tcs.co.in" in tcs and "co.in" not in tcs
     assert site_hosts("https://acme.com/x") == {"acme.com"}
     assert site_hosts("not a url") == set()
+    assert site_hosts("https://acme.co.jp/x") == {"acme.co.jp"}
+    assert site_hosts("https://a.com.sg/x") == {"a.com.sg"}
+    assert site_hosts("https://x.org.uk/x") == {"x.org.uk"}
+    assert site_hosts("https://x.github.io/x") == {"x.github.io"}
+    assert site_hosts("https://recruit.nic.in/x") == {"recruit.nic.in"}
+    assert site_hosts("https://jobs.acme.co.jp/x") == {"jobs.acme.co.jp", "acme.co.jp"}
+    assert site_hosts("https://a.b.github.io/x") == {"a.b.github.io"}
+    assert site_hosts("http://10.1.2.3/") == {"10.1.2.3"}
 
 
 def test_ats_domains_allowed_on_site_session():
@@ -135,7 +143,10 @@ async def test_site_offhost_blocks_input_until_allow():
     page.url = "https://sso.other.org/login"  # a redirect the page made by itself
     await sess.handle_input({"type": "tap", "x": 10, "y": 10})
     assert not page.cdp.methods("Input.dispatchMouseEvent")
-    await sess.handle_input({"type": "allow"})
+    await sess.handle_input({"type": "allow"})  # no host: ignored
+    await sess.handle_input({"type": "allow", "host": "other.example"})  # not the host shown: ignored
+    assert sess.state == "offhost" and "sso.other.org" not in sess.allowed_hosts
+    await sess.handle_input({"type": "allow", "host": "SSO.other.org"})
     assert sess.state == "live" and "sso.other.org" in sess.allowed_hosts
     await sess.handle_input({"type": "tap", "x": 10, "y": 10})
     assert page.cdp.methods("Input.dispatchMouseEvent")
@@ -154,11 +165,27 @@ async def test_allow_ignored_for_portal_sessions():
     await task
 
 
+async def test_allow_after_a_redirect_is_ignored():
+    sess = _sess()
+    page = SitePage(JOB_URL)
+    task = await _live(sess, page)
+    page.url = "https://accounts.google.com/x"
+    await sess.handle_input({"type": "tap", "x": 1, "y": 1})
+    page.url = "https://attacker.example/"  # the page moved on before the tap on Allow landed
+    await sess.handle_input({"type": "allow", "host": "accounts.google.com"})
+    assert "attacker.example" not in sess.allowed_hosts and sess.state == "offhost"
+    page.url = "chrome://settings"
+    await sess.handle_input({"type": "allow", "host": "settings"})
+    assert "settings" not in sess.allowed_hosts
+    sess.done()
+    await task
+
+
 async def test_allow_ignored_when_not_offhost():
     sess = _sess()
     page = SitePage(JOB_URL)
     task = await _live(sess, page)
-    await sess.handle_input({"type": "allow"})
+    await sess.handle_input({"type": "allow", "host": "jobs.example.com"})
     assert sess.allowed_hosts == site_hosts(JOB_URL)
     sess.done()
     await task
@@ -323,6 +350,18 @@ async def test_browser_failure_returns_to_matched(session, make_application, eng
     st = SiteTakeover(lambda: Session(engine), Broken(), reg)
     app, sess = _start(make_application, session, reg)
     await asyncio.wait_for(st.run(app.id, sess), 5)
+    assert _row(session, app.id).status == "matched" and reg.live() is None
+
+
+async def test_record_failure_still_leaves_takeover(session, make_application, runner, monkeypatch):
+    page = SitePage()
+    st, reg = runner(page)
+    app, sess = _start(make_application, session, reg)
+    monkeypatch.setattr(SiteTakeover, "_record", staticmethod(lambda *a: (_ for _ in ()).throw(RuntimeError("db"))))
+    task = asyncio.create_task(st.run(app.id, sess))
+    await _handed(sess)
+    sess.done()
+    await asyncio.wait_for(task, 5)
     assert _row(session, app.id).status == "matched" and reg.live() is None
 
 

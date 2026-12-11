@@ -23,6 +23,7 @@ type Phase = "connecting" | "waiting" | "live" | "offhost" | "ended" | "dropped"
 
 const ENDED_TEXT: Record<string, string> = {
   done: "Finished. The Mac checked the page.",
+  site_done: "Marked as applied.",
   cancel: "Take over cancelled.",
   timeout: "Take over ended after 15 minutes without input.",
   restart: "Take over ended because the app restarted.",
@@ -143,7 +144,7 @@ export default function Takeover() {
 
   /** Lets the page's current site through for this session (company-site take over only). */
   const allow = () => {
-    if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ type: "allow" } satisfies ClientMessage));
+    if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ type: "allow", host } satisfies ClientMessage));
   };
 
   const point = (clientX: number, clientY: number) => {
@@ -275,7 +276,7 @@ export default function Takeover() {
       <div className="screen to">
         <EmptyState
           icon={MonitorCheck}
-          title={ENDED_TEXT[ended.reason] ?? "Take over ended."}
+          title={ENDED_TEXT[site && ended.reason === "done" ? "site_done" : ended.reason] ?? "Take over ended."}
           hint={ended.status ? `Status: ${ended.status}` : undefined}
           action={{ label: "Back to the job", to: `/tracker/${appId}` }}
         />

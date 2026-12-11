@@ -40,6 +40,11 @@ SITE_ATS_DOMAINS: tuple[str, ...] = (
     "teamtailor.com", "personio.de", "personio.com")
 PUBLIC_SUFFIXES = frozenset({"co.in", "co.uk", "com.au", "org.in", "net.in", "ac.in", "gov.in",
                              "com", "in", "org", "net"})
+SECOND_LEVEL = frozenset({"co", "com", "org", "net", "ac", "gov", "edu", "gen", "firm", "ind", "nic", "res",
+                          "ltd", "plc", "or", "ne", "go"})
+SHARED_HOSTING = ("github.io", "gitlab.io", "herokuapp.com", "vercel.app", "netlify.app", "pages.dev", "web.app",
+                  "firebaseapp.com", "azurewebsites.net", "cloudfront.net", "amazonaws.com", "blogspot.com",
+                  "wordpress.com", "wixsite.com", "notion.site")
 RESUME_ATTACHED = "Resume attached"
 RESUME_MISSING = "Resume file not found"
 
@@ -78,9 +83,13 @@ def site_hosts(url: str) -> set[str]:
         return set()
     hosts = {host}
     labels = host.split(".")
-    if len(labels) >= 3:
+    if all(l.isdigit() for l in labels) or ":" in host:
+        return hosts  # an IP address has no parent domain
+    need = 4 if len(labels[-1]) == 2 and labels[-2] in SECOND_LEVEL else 3
+    if len(labels) >= need:
         parent = ".".join(labels[1:])
-        if parent not in PUBLIC_SUFFIXES:
+        shared = any(parent == d or parent.endswith("." + d) for d in SHARED_HOSTING)
+        if parent not in PUBLIC_SUFFIXES and not shared:
             hosts.add(parent)
     return hosts
 
@@ -537,7 +546,7 @@ class TakeoverSession:
         self._check_host()  # the pump only ticks at 2 fps: never trust a stale state for input
         cdp = self._cdp
         if isinstance(msg, dict) and msg.get("type") == "allow":
-            self._allow_current()
+            self._allow_current(msg.get("host"))
             return
         if cdp is None or self.state == "offhost" or not isinstance(msg, dict):
             return
@@ -547,15 +556,19 @@ class TakeoverSession:
         except Exception as e:  # never log the message: it may hold what the owner typed
             log.warning("take over %s: input relay failed (%s)", self.app_id, type(e).__name__)
 
-    def _allow_current(self) -> None:
-        """The owner lets the page's current site through for this session (site sessions, when offhost)."""
+    def _allow_current(self, shown: object = None) -> None:
+        """The owner lets the site they were shown through (site sessions, offhost). Ignored unless the
+        page is still on that exact http(s) host: a redirect since the tap must not be allowed."""
         if not self.site or self.state != "offhost" or self._current is None:
             return
+        if not isinstance(shown, str) or not shown:
+            return
         try:
-            host = host_of(self._current.url)
+            url = self._current.url
         except Exception:
             return
-        if host:
+        host = host_of(url)
+        if urlparse(url).scheme in ("http", "https") and host and host == shown.strip().lower():
             self.allowed_hosts.add(host)
             self._check_host()
 
