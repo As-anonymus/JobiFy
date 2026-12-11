@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from jobapp.portals.text import exp_from_text
 from jobapp.portals.base import JobPosting
 from jobapp.salary import parse_ctc_lpa
 
@@ -92,14 +93,31 @@ def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     return any(loc != "remote" and any(_has_word(text, name) for name in _city_names(loc)) for loc in lowered)
 
 
+def posting_experience(posting: JobPosting) -> tuple[int | None, int | None]:
+    """The job's experience range: the portal's own, raised to what the description asks for when
+    that is higher (LinkedIn and careers pages give no range at all; some Naukri ranges understate)."""
+    lo, hi = posting.exp_min, posting.exp_max
+    d_lo, d_hi = exp_from_text(posting.description)
+    if d_lo is None:
+        return lo, hi
+    if lo is None and hi is None:
+        return d_lo, d_hi
+    if lo is None or d_lo > lo:  # the description asks for more: its range stands
+        if d_hi is not None:
+            return d_lo, d_hi
+        return d_lo, hi if hi is not None and hi >= d_lo else None
+    return lo, hi
+
+
 def _experience_ok(posting: JobPosting, profile: ProfileSpec) -> bool:
-    if posting.exp_min is None and posting.exp_max is None:
-        return True
     if profile.exp_min is None and profile.exp_max is None:
         return True
+    lo, hi = posting_experience(posting)
+    if lo is None and hi is None:
+        return True
     # A missing bound on either side is open-ended.
-    p_lo = posting.exp_min if posting.exp_min is not None else float("-inf")
-    p_hi = posting.exp_max if posting.exp_max is not None else float("inf")
+    p_lo = lo if lo is not None else float("-inf")
+    p_hi = hi if hi is not None else float("inf")
     f_lo = profile.exp_min if profile.exp_min is not None else float("-inf")
     f_hi = profile.exp_max if profile.exp_max is not None else float("inf")
     return p_lo <= f_hi and f_lo <= p_hi

@@ -56,6 +56,48 @@ def parse_exp_range(label: str) -> tuple[int | None, int | None]:
     return (None, None)
 
 
+_YRS = r"(?:years?|yrs?)"
+_DASH = r"(?:-|\u2013|\u2014|to)"
+# "Experience: 6-12 Years", "Experience - 10-14 Years", "experience of 5+ years"
+_EXP_LABEL_RE = re.compile(
+    rf"\bexp(?:erience)?\b[^.\n\d]{{0,25}}?(\d{{1,4}})\s*(\+|{_DASH}\s*(\d{{1,2}}))?\s*\+?\s*{_YRS}\b", re.I)
+# "10+ years of experience", "4 to 27 years experience", "6-8 years of relevant work experience"
+_YRS_EXP_RE = re.compile(
+    rf"(\d{{1,4}})\s*(\+|{_DASH}\s*(\d{{1,2}}))?\s*\+?\s*{_YRS}\b(?:\s+[\w-]+){{0,3}}?\s+(?:experience|exp)\b", re.I)
+
+
+def _lost_dash(digits: str) -> tuple[int, int] | None:
+    """A lone experience figure above 20 is a range whose dash was lost ("68" → 6-8, "1014" → 10-14):
+    the split with the largest lower bound that still reads as a range."""
+    best = None
+    for k in range(1, len(digits)):
+        lo, hi = int(digits[:k]), int(digits[k:])
+        if digits[k] != "0" and lo < hi <= 40 and lo <= 20:
+            best = (lo, hi)
+    return best
+
+
+def exp_from_text(text: str) -> tuple[int | None, int | None]:
+    """The overall experience a description asks for, when it says so plainly: a labelled
+    "Experience: 6-12 years", else the first "N+ / N-M years ... experience". (None, None) otherwise.
+    Numbers must sit next to "years" and "experience", so "25+ years of history" never counts. A lone
+    figure above 20 ("68 years") is read as a range with its dash lost (6-8); "25+" stays 25+."""
+    for rx in (_EXP_LABEL_RE, _YRS_EXP_RE):
+        m = rx.search(text or "")
+        if m:
+            lo = int(m.group(1))
+            hi = int(m.group(3)) if m.group(3) else None
+            if lo > 20 and m.group(2) is None:  # owner's rule: a lone figure above 20 lost its dash
+                split = _lost_dash(m.group(1))
+                if split is None:
+                    continue
+                return split
+            if lo > 40 or (hi is not None and (hi < lo or hi > 50)):
+                continue
+            return lo, hi
+    return None, None
+
+
 def parse_work_mode(location_label: str) -> str | None:
     s = (location_label or "").lower()
     if "hybrid" in s:

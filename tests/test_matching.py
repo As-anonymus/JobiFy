@@ -81,6 +81,31 @@ def test_experience_overlap_passes():
     assert evaluate(posting(exp_min=4, exp_max=8), spec(exp_min=2, exp_max=5), NOW) is not None
 
 
+def test_experience_read_from_the_description_when_the_portal_gives_none():
+    # Seen live: LinkedIn jobs carry no range; ARA's description says "Experience - 10-14 Years".
+    p = posting(exp_min=None, exp_max=None, description="Python LLM. Location : Pune Experience - 10-14 Years Notice")
+    assert evaluate(p, spec(exp_min=2, exp_max=6), NOW) is None
+    p = posting(exp_min=None, exp_max=None, description="Python LLM. 4+ years of experience building ML systems")
+    assert evaluate(p, spec(exp_min=2, exp_max=6), NOW) is not None
+
+
+def test_description_raises_an_understated_portal_minimum():
+    p = posting(exp_min=1, exp_max=6, description="Python LLM. Experience: 8-10 years in analytics")
+    assert evaluate(p, spec(exp_min=2, exp_max=6), NOW) is None
+
+
+def test_unrelated_years_in_a_description_are_ignored():
+    from jobapp.portals.text import exp_from_text
+
+    assert exp_from_text("We have 25+ years of history. Experience with Python.") == (None, None)
+    # a lone figure above 20 lost its dash (seen live on TE Connectivity: "68 years of experience")
+    assert exp_from_text("Desired profile: 68 years of experience") == (6, 8)
+    assert exp_from_text("Experience: 1014 years") == (10, 14)
+    assert exp_from_text("Experience: 812 yrs") == (8, 12)
+    assert exp_from_text("25+ years of experience") == (25, None)
+    assert exp_from_text("for 4 to 27 years experience across levels") == (4, 27)
+
+
 def test_below_min_score_rejected():
     assert evaluate(posting(title="Analyst", skills=(), description=""), spec(), NOW) is None
 
