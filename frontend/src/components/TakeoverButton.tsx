@@ -9,7 +9,7 @@ export const canTakeover = (c: Pick<ApplicationCard, "can_takeover">): boolean =
 
 /** Asks the Mac to take over this application, then opens the live view. A 409 (another session is live,
  * or the application isn't eligible) shows the server's reason and stays put. */
-export function TakeoverButton({ card, className = "btn sec" }: { card: ApplicationCard; className?: string }) {
+export function TakeoverButton({ card, className = "btn sec", label = "Take over" }: { card: ApplicationCard; className?: string; label?: string }) {
   const navigate = useNavigate();
   const { show } = useToast();
   const start = useMutation({
@@ -20,7 +20,7 @@ export function TakeoverButton({ card, className = "btn sec" }: { card: Applicat
   if (!canTakeover(card)) return null;
   return (
     <button type="button" className={className} disabled={start.isPending} onClick={() => start.mutate()}>
-      Take over
+      {label}
     </button>
   );
 }

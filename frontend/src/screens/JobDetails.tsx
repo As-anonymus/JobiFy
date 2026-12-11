@@ -341,6 +341,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       bar = (
         <>
           {posting && <a className="btn pri" href={posting} target="_blank" rel="noopener noreferrer">{siteLabel(posting)}</a>}
+          <TakeoverButton card={data} />
           <button type="button" className="btn sec" disabled={busy} onClick={() => markApplied.mutate()}>Mark applied</button>
           <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
         </>

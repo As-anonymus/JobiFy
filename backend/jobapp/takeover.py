@@ -12,6 +12,7 @@ import contextlib
 import logging
 import math
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Awaitable, Literal
 from urllib.parse import urlparse
 
@@ -28,6 +29,19 @@ ALLOWED_DOMAINS: dict[str, tuple[str, ...]] = {
     "workday": ("myworkdayjobs.com", "myworkday.com", "workday.com"),
     "linkedin": ("linkedin.com",),
 }
+
+# Company-site take over: hiring platforms always allowed (subdomains included), plus the job's own site.
+SITE_PORTAL = "sites"
+SITE_ATS_DOMAINS: tuple[str, ...] = (
+    "greenhouse.io", "lever.co", "smartrecruiters.com", "icims.com", "successfactors.com", "successfactors.eu",
+    "sapsf.com", "taleo.net", "oraclecloud.com", "darwinbox.in", "darwinbox.com", "myworkdayjobs.com",
+    "myworkday.com", "ashbyhq.com", "workable.com", "bamboohr.com", "jobvite.com", "zohorecruit.com",
+    "zohorecruit.in", "freshteam.com", "keka.com", "phenompeople.com", "avature.net", "recruitee.com",
+    "teamtailor.com", "personio.de", "personio.com")
+PUBLIC_SUFFIXES = frozenset({"co.in", "co.uk", "com.au", "org.in", "net.in", "ac.in", "gov.in",
+                             "com", "in", "org", "net"})
+RESUME_ATTACHED = "Resume attached"
+RESUME_MISSING = "Resume file not found"
 
 IDLE_TIMEOUT_S = 15 * 60
 IDLE_WARNING_S = 13 * 60
@@ -57,13 +71,44 @@ def host_of(url: str) -> str:
     return (urlparse(url or "").hostname or "").lower()
 
 
-def host_allowed(portal: str, url: str) -> bool:
+def site_hosts(url: str) -> set[str]:
+    """The job link's host and, with three or more labels and a non-public-suffix parent, that parent domain."""
+    host = host_of(url)
+    if not host:
+        return set()
+    hosts = {host}
+    labels = host.split(".")
+    if len(labels) >= 3:
+        parent = ".".join(labels[1:])
+        if parent not in PUBLIC_SUFFIXES:
+            hosts.add(parent)
+    return hosts
+
+
+def host_allowed(portal: str, url: str, extra: frozenset[str] | set[str] = frozenset()) -> bool:
+    """`extra`: further domains (each with its subdomains), e.g. a site session's own hosts."""
     if (url or "").strip() in ("", "about:blank"):
         return True
     if urlparse(url).scheme not in ("http", "https"):
         return False
     host = host_of(url)
-    return any(host == d or host.endswith("." + d) for d in ALLOWED_DOMAINS.get(portal, ()))
+    domains = (*ALLOWED_DOMAINS.get(portal, ()), *(SITE_ATS_DOMAINS if portal == SITE_PORTAL else ()), *extra)
+    return any(host == d or host.endswith("." + d) for d in domains)
+
+
+def site_takeover_eligible(app) -> bool:
+    """A matched company-site job (Naukri, LinkedIn, careers, posts): never LinkedIn's own pages, never a
+    form or mail invite."""
+    job = app.job
+    if app.status != "matched" or getattr(job, "external_kind", None) != "other":
+        return False
+    if getattr(job, "invite_kind", None) in ("form", "mail"):
+        return False
+    url = job.external_url or ""
+    if urlparse(url).scheme not in ("http", "https"):
+        return False
+    host = host_of(url)
+    return bool(host) and not (host == "linkedin.com" or host.endswith(".linkedin.com"))
 
 
 def takeover_eligible(app) -> bool:
@@ -80,8 +125,11 @@ class TakeoverSession:
     def __init__(self, app_id: int, portal: str, *, prior_status: str = "needs_answer",
                  idle_timeout: float = IDLE_TIMEOUT_S, warn_after: float = IDLE_WARNING_S,
                  fps: float = FPS, grace: float = GRACE_S,
-                 on_abandon: Callable[[], None] | None = None) -> None:
+                 on_abandon: Callable[[], None] | None = None, site: bool = False,
+                 allowed_hosts: set[str] | None = None, resume_path: Path | None = None) -> None:
         self.app_id, self.portal, self.prior_status = app_id, portal, prior_status
+        self.site, self.resume_path = site, resume_path
+        self.allowed_hosts: set[str] = set(allowed_hosts or ())  # a site session's own hosts + owner-allowed ones
         self.idle_timeout, self.warn_after, self.fps, self.grace = idle_timeout, warn_after, fps, grace
         self.on_abandon = on_abandon
         self.state: str = "waiting"
@@ -108,6 +156,7 @@ class TakeoverSession:
         self._tasks: set[asyncio.Task] = set()
         self._grace_task: asyncio.Task | None = None
         self._ctx_listener = None
+        self._chooser_pages: list[Any] = []
 
     # -- adapter side ------------------------------------------------------------------------------
 
@@ -152,6 +201,8 @@ class TakeoverSession:
             except Exception:
                 log.warning("take over %s: could not set the viewport", self.app_id)
             await self._start_stream(page)
+            if self.site:
+                self._listen_chooser(page)
             self._ctx_listener = self._on_popup
             try:
                 page.context.on("page", self._ctx_listener)
@@ -167,6 +218,12 @@ class TakeoverSession:
                     page.context.remove_listener("page", self._ctx_listener)
                 except Exception:
                     pass
+            for pg in self._chooser_pages:
+                try:
+                    pg.remove_listener("filechooser", self._on_filechooser)
+                except Exception:
+                    pass
+            self._chooser_pages.clear()
             if original:
                 try:
                     await page.set_viewport_size(original)
@@ -283,8 +340,13 @@ class TakeoverSession:
 
     def _state_msg(self) -> dict:
         msg: dict = {"type": "state", "state": self.state}
-        if self.state == "offhost" and self.host:
-            msg["host"] = self.host
+        if self.site:
+            msg["site"] = True
+        if self.state == "offhost":
+            if self.host:
+                msg["host"] = self.host
+            if self.site:
+                msg["can_allow"] = True
         return msg
 
     def _frame_msg(self) -> dict:
@@ -313,7 +375,10 @@ class TakeoverSession:
         self.ended = True
         self.reason = reason or self.reason or "done"
         self.state = "ended"
-        self._publish({"type": "state", "state": "ended", "reason": self.reason, "status": status})
+        ended = {"type": "state", "state": "ended", "reason": self.reason, "status": status}
+        if self.site:
+            ended["site"] = True
+        self._publish(ended)
         if self._grace_task is not None:
             self._grace_task.cancel()
         for t in list(self._tasks):
@@ -350,12 +415,42 @@ class TakeoverSession:
             url = page.url
         except Exception:
             return
-        if host_allowed(self.portal, url):
+        if self._url_ok(url):
             if self.state == "offhost":
                 self._fresh = True
                 self._set_state("live")
         else:
             self._set_state("offhost", host_of(url) or "another site")
+
+    def _url_ok(self, url: str) -> bool:
+        return host_allowed(self.portal, url, self.allowed_hosts) or (
+            self.site and host_allowed(SITE_PORTAL, url, self.allowed_hosts))
+
+    # -- resume on a file chooser (site sessions) ----------------------------------------------------
+
+    def _listen_chooser(self, page) -> None:
+        try:
+            page.on("filechooser", self._on_filechooser)
+            self._chooser_pages.append(page)
+        except Exception:
+            log.debug("take over %s: could not listen for file choosers", self.app_id)
+
+    def _on_filechooser(self, chooser) -> None:
+        self._spawn(self._attach_resume(chooser))
+
+    async def _attach_resume(self, chooser) -> None:
+        """The page itself asked for a file: give it the resume, byte for byte, but only on an allowed host."""
+        try:
+            if not self._url_ok(chooser.page.url):
+                return
+            path = self.resume_path
+            if path is None or not Path(path).is_file():
+                self._publish({"type": "notice", "text": RESUME_MISSING})
+                return
+            await chooser.set_files(path)
+            self._publish({"type": "notice", "text": RESUME_ATTACHED})
+        except Exception as e:
+            log.warning("take over %s: attaching the resume failed (%s)", self.app_id, type(e).__name__)
 
     # -- CDP -----------------------------------------------------------------------------------------
 
@@ -404,6 +499,8 @@ class TakeoverSession:
     def _on_popup(self, popup) -> None:
         if popup is self._page:
             return
+        if self.site:
+            self._listen_chooser(popup)  # some sites open their upload in a new window
         self._spawn(self._vet_popup(popup))
 
     async def _vet_popup(self, popup) -> None:
@@ -412,7 +509,7 @@ class TakeoverSession:
         except Exception:
             pass
         try:
-            if not host_allowed(self.portal, popup.url):
+            if not self.site and not self._url_ok(popup.url):
                 await popup.close()
                 return
             await self._follow(popup)
@@ -439,6 +536,9 @@ class TakeoverSession:
         self.touch()
         self._check_host()  # the pump only ticks at 2 fps: never trust a stale state for input
         cdp = self._cdp
+        if isinstance(msg, dict) and msg.get("type") == "allow":
+            self._allow_current()
+            return
         if cdp is None or self.state == "offhost" or not isinstance(msg, dict):
             return
         try:
@@ -446,6 +546,18 @@ class TakeoverSession:
                 await cdp.send(method, params)
         except Exception as e:  # never log the message: it may hold what the owner typed
             log.warning("take over %s: input relay failed (%s)", self.app_id, type(e).__name__)
+
+    def _allow_current(self) -> None:
+        """The owner lets the page's current site through for this session (site sessions, when offhost)."""
+        if not self.site or self.state != "offhost" or self._current is None:
+            return
+        try:
+            host = host_of(self._current.url)
+        except Exception:
+            return
+        if host:
+            self.allowed_hosts.add(host)
+            self._check_host()
 
     @staticmethod
     def _num(v) -> float | None:

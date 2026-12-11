@@ -444,6 +444,9 @@ export default function Review() {
             {menuCard.status !== "skipped" && applyKind(menuCard) === "external" && (
               <button type="button" className="btn sec" onClick={() => run(menuCard.id, "mark-applied")}>Mark applied</button>
             )}
+            {menuCard.status !== "skipped" && applyKind(menuCard) === "external" && (
+              <TakeoverButton card={menuCard} label="Take over (remote browser)" />
+            )}
           </div>
         )}
       </Sheet>

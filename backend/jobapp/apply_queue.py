@@ -197,7 +197,9 @@ class ApplyQueue:
             # A take-over cannot outlive the process (its page and session are gone): back to the owner.
             for app in session.scalars(select(Application).where(
                     Application.status.in_(("takeover", "takeover_queued")))).all():
-                app.status, app.updated_at = "needs_answer", now
+                # A company-site take over (never queued, status "takeover") goes back to Review as matched.
+                site = app.status == "takeover" and app.job.external_kind == "other"
+                app.status, app.updated_at = ("matched" if site else "needs_answer"), now
                 session.add(ApplicationEvent(application_id=app.id, kind="takeover_ended", source="system",
                                              detail=TAKEOVER_RESTART, at=now))
             session.commit()

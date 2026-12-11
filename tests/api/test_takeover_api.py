@@ -141,3 +141,48 @@ def test_ws_reconnect_after_the_end_reports_the_real_reason(client, make_applica
     session.commit()
     with _ws(client, a.id) as ws:
         assert ws.receive_json() == {"type": "state", "state": "ended", "reason": "done", "status": "applied"}
+
+
+# -- company-site take over ------------------------------------------------------------------------------
+
+
+class _StubSite:
+    def __init__(self):
+        self.runs = []
+
+    async def run(self, app_id, sess):
+        self.runs.append((app_id, sess))
+
+
+def _site_app(make_application, session):
+    a = make_application(status="matched")
+    a.job.external_kind, a.job.external_url = "other", "https://jobs.example.com/apply/1"
+    session.commit()
+    return a
+
+
+def test_site_start_sets_takeover_and_starts_the_runner(owner_client, make_application, session):
+    stub = owner_client.app.state.site_takeover = _StubSite()
+    a = _site_app(make_application, session)
+    card = owner_client.get(f"/api/applications/{a.id}").json()
+    assert card["can_takeover"] is True
+    r = owner_client.post(f"/api/applications/{a.id}/takeover")
+    assert r.status_code == 202 and r.json() == {"status": "takeover"}
+    row = _db(session, a.id)
+    assert row.status == "takeover" and "takeover_queued" in [e.kind for e in row.events]
+    (app_id, sess), = stub.runs
+    assert app_id == a.id and sess.site and sess.portal == "sites"
+    assert "jobs.example.com" in sess.allowed_hosts and sess.resume_path is not None
+    assert owner_client.post(f"/api/applications/{a.id}/takeover").status_code == 409
+
+
+def test_site_start_refuses_linkedin_and_form_invites(owner_client, make_application, session):
+    owner_client.app.state.site_takeover = _StubSite()
+    a = _site_app(make_application, session)
+    a.job.external_url = "https://www.linkedin.com/jobs/view/1"
+    session.commit()
+    assert owner_client.post(f"/api/applications/{a.id}/takeover").status_code == 409
+    b = _site_app(make_application, session)
+    b.job.invite_kind = "form"
+    session.commit()
+    assert owner_client.post(f"/api/applications/{b.id}/takeover").status_code == 409

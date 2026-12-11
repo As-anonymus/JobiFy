@@ -4,7 +4,8 @@ export type TakeoverState = "waiting" | "live" | "offhost" | "warning" | "ended"
 export type EndReason = "done" | "cancel" | "timeout" | "restart";
 
 export type ServerMessage =
-  | { type: "state"; state: TakeoverState; host?: string; reason?: EndReason | string; status?: string }
+  | { type: "state"; state: TakeoverState; host?: string; reason?: EndReason | string; status?: string; site?: boolean; can_allow?: boolean }
+  | { type: "notice"; text: string }
   | { type: "frame"; data: string; w: number; h: number };
 
 export const SPECIAL_KEYS = ["Enter", "Backspace", "Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"] as const;
@@ -15,7 +16,8 @@ export type ClientMessage =
   | { type: "tap"; x: number; y: number }
   | { type: "text"; text: string }
   | { type: "key"; key: SpecialKey }
-  | { type: "wheel"; x: number; y: number; dy: number };
+  | { type: "wheel"; x: number; y: number; dy: number }
+  | { type: "allow" };
 
 /** Same origin, `ws(s)://<host>/api/takeover/{id}/stream`; the session cookie authenticates. */
 export function streamUrl(appId: string | number, loc: Pick<Location, "protocol" | "host"> = window.location): string {

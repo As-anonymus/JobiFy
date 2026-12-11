@@ -15,7 +15,9 @@ from jobapp.auth import require_owner
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent
 from jobapp.portals.base import apply_portal
-from jobapp.takeover import TakeoverRegistry, TakeoverSession, takeover_eligible
+from jobapp.resume_versions import resume_for
+from jobapp.takeover import (SITE_PORTAL, TakeoverRegistry, TakeoverSession, site_hosts, site_takeover_eligible,
+                             takeover_eligible)
 from jobapp.timeutil import now_utc
 
 log = logging.getLogger(__name__)
@@ -49,12 +51,15 @@ def _cancel_waiting(engine, registry: TakeoverRegistry, app_id: int, reason: str
 @router.post("/applications/{app_id}/takeover", status_code=202, dependencies=[Depends(require_owner)])
 async def start(app_id: int, request: Request, session: Session = Depends(get_session)) -> dict:
     app = _get(session, app_id)
-    if not takeover_eligible(app):
+    site = site_takeover_eligible(app)
+    if not site and not takeover_eligible(app):
         raise HTTPException(status_code=409, detail="Take over isn't available for this application")
     registry: TakeoverRegistry = request.app.state.takeovers
     if registry.live() is not None:
         raise HTTPException(status_code=409, detail="Another take over is already live")
     engine = request.app.state.engine
+    if site:
+        return _start_site(request, session, app, registry, engine)
     sess = TakeoverSession(app.id, apply_portal(app.job), prior_status=app.status,
                            on_abandon=lambda: _cancel_waiting(engine, registry, app_id, "cancel"))
     registry.add(sess)
@@ -65,6 +70,23 @@ async def start(app_id: int, request: Request, session: Session = Depends(get_se
     sess.arm_abandon()  # nobody ever opening the stream must not hold the portal forever
     _kick(request, sess.portal)
     return {"status": "takeover_queued"}
+
+
+def _start_site(request: Request, session: Session, app: Application, registry: TakeoverRegistry, engine) -> dict:
+    """A company-site job: no apply queue, no adapter. The page opens at once and the owner drives it."""
+    app_id = app.id
+    sess = TakeoverSession(app_id, SITE_PORTAL, prior_status=app.status, site=True,
+                           allowed_hosts=site_hosts(app.job.external_url or ""),
+                           resume_path=resume_for(session, app.job_id, request.app.state.settings),
+                           on_abandon=lambda: _cancel_waiting(engine, registry, app_id, "cancel"))
+    registry.add(sess)
+    now = now_utc()
+    app.status, app.priority, app.updated_at = "takeover", True, now
+    session.add(ApplicationEvent(application_id=app_id, kind="takeover_queued", source="owner", at=now))
+    session.commit()
+    sess.arm_abandon()
+    asyncio.get_running_loop().create_task(request.app.state.site_takeover.run(app_id, sess))
+    return {"status": "takeover"}
 
 
 @router.post("/takeover/{app_id}/done", status_code=204, dependencies=[Depends(require_owner)])

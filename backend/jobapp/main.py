@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
+from jobapp.site_takeover import SiteTakeover
 from jobapp.takeover import TakeoverRegistry
 from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, mail as mail_api, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api
 from jobapp.apify import ApifyClient
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.scheduler = None
     app.state.apply_queue = None
     app.state.takeovers = TakeoverRegistry()
+    app.state.site_takeover = SiteTakeover(lambda: Session(engine), browser, app.state.takeovers)
     app.state.link_checker = None
     app.state.mail_worker = None
     app.state.browser = browser

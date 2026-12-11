@@ -13,6 +13,7 @@ import {
   type ServerMessage,
   type View,
 } from "../api/takeover";
+import { Sheet } from "../components/Sheet";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { Skeleton } from "../components/Skeleton";
@@ -40,6 +41,9 @@ export default function Takeover() {
   const [phase, setPhase] = useState<Phase>("connecting");
   const [warning, setWarning] = useState(false);
   const [host, setHost] = useState("");
+  const [site, setSite] = useState(false);
+  const [canAllow, setCanAllow] = useState(false);
+  const [confirmDone, setConfirmDone] = useState(false);
   const [ended, setEnded] = useState<{ reason: string; status?: string } | null>(null);
   const [frameSrc, setFrameSrc] = useState("");
   const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
@@ -94,7 +98,12 @@ export default function Takeover() {
         setFrameSrc(`data:image/jpeg;base64,${m.data}`);
         return;
       }
+      if (m.type === "notice") {
+        show({ text: m.text });
+        return;
+      }
       if (m.type !== "state") return;
+      if (m.site) setSite(true);
       if (m.state === "ended") return finish(m.reason ?? "done", m.status);
       if (m.state === "warning") {
         setWarning(true);
@@ -102,7 +111,10 @@ export default function Takeover() {
         return;
       }
       setWarning(false);
-      if (m.state === "offhost") setHost(m.host ?? "");
+      if (m.state === "offhost") {
+        setHost(m.host ?? "");
+        setCanAllow(m.can_allow === true);
+      }
       changePhase(m.state);
     };
     sock.onclose = () => {
@@ -118,7 +130,7 @@ export default function Takeover() {
       sock.close();
       if (ws.current === sock) ws.current = null;
     };
-  }, [appId, attempt, finish]);
+  }, [appId, attempt, finish, show]);
 
   const live = phase === "live" || phase === "offhost";
 
@@ -127,6 +139,11 @@ export default function Takeover() {
     if (phaseRef.current !== "live" || ws.current?.readyState !== WebSocket.OPEN) return;
     ws.current.send(JSON.stringify(m));
     setWarning(false);
+  };
+
+  /** Lets the page's current site through for this session (company-site take over only). */
+  const allow = () => {
+    if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ type: "allow" } satisfies ClientMessage));
   };
 
   const point = (clientX: number, clientY: number) => {
@@ -245,8 +262,8 @@ export default function Takeover() {
         </button>
       )}
       {live && (
-        <button type="button" className="btn pri" disabled={finishing !== null || phase !== "live"} onClick={() => end("done")}>
-          I'm done
+        <button type="button" className="btn pri" disabled={finishing !== null || phase !== "live"} onClick={() => (site ? setConfirmDone(true) : end("done"))}>
+          {site ? "I submitted it" : "I'm done"}
         </button>
       )}
       <button type="button" className="btn sec" disabled={finishing !== null} onClick={() => end("cancel")}>Cancel</button>
@@ -311,7 +328,14 @@ export default function Takeover() {
         )}
         {phase === "offhost" && (
           <div className="to-off" role="status">
-            This step is on {host}. Finish on the laptop or Cancel.
+            {canAllow ? (
+              <>
+                <p>This page left the company site ({host})</p>
+                <button type="button" className="btn sec" onClick={allow}>Allow</button>
+              </>
+            ) : (
+              <>This step is on {host}. Finish on the laptop or Cancel.</>
+            )}
           </div>
         )}
       </div>
@@ -335,6 +359,12 @@ export default function Takeover() {
         }}
       />
       {buttons}
+      <Sheet open={confirmDone} onClose={() => setConfirmDone(false)} title="Mark this job as applied?">
+        <div className="btns">
+          <button type="button" className="btn pri" onClick={() => { setConfirmDone(false); void end("done"); }}>Yes, mark applied</button>
+          <button type="button" className="btn sec" onClick={() => setConfirmDone(false)}>Not yet</button>
+        </div>
+      </Sheet>
     </div>
   );
 }

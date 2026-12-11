@@ -18,7 +18,7 @@ from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, Job, Mail
 from jobapp.portals.base import (SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, is_linkedin_url,
                                  portal_label)
-from jobapp.takeover import takeover_eligible
+from jobapp.takeover import site_takeover_eligible, takeover_eligible
 from jobapp.timeutil import local_tz, now_utc
 
 router = APIRouter(prefix="/api", tags=["applications"], dependencies=[Depends(require_owner)])
@@ -67,7 +67,7 @@ def card(app: Application) -> ApplicationCard:
         "mail": mail_out(app.mail) if app.mail is not None else None,
         "linkedin_unchecked": (app.job.portal == "linkedin" and is_linkedin_url(app.job.external_url)
                                and app.job.link_checked_at is None),
-        "can_takeover": takeover_eligible(app),
+        "can_takeover": takeover_eligible(app) or site_takeover_eligible(app),
     }, from_attributes=True)
 
 

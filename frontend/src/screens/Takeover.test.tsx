@@ -119,6 +119,46 @@ describe("Take over screen", () => {
     expect(screen.getByText("Status: applied")).toBeInTheDocument();
   });
 
+  describe("company site", () => {
+    const siteLive = () => { sock().push({ type: "state", state: "live", site: true }); frame(); };
+
+    test("an off-site page shows its host and Allow, which sends allow", async () => {
+      await open();
+      siteLive();
+      sock().push({ type: "state", state: "offhost", host: "sso.other.org", site: true, can_allow: true });
+      expect(await screen.findByText("This page left the company site (sso.other.org)")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+      expect(sock().sent).toEqual([{ type: "allow" }]);
+    });
+
+    test("a portal session's off-host page has no Allow", async () => {
+      await open();
+      live();
+      sock().push({ type: "state", state: "offhost", host: "evil.example" });
+      expect(await screen.findByText(/Finish on the laptop or Cancel/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+    });
+
+    test("a notice message shows as a toast", async () => {
+      await open();
+      siteLive();
+      sock().push({ type: "notice", text: "Resume attached" });
+      expect(await screen.findByText("Resume attached")).toBeInTheDocument();
+    });
+
+    test("I submitted it asks first and calls done only on Yes", async () => {
+      const calls = await open({ "POST /api/takeover/7/done": 204 });
+      siteLive();
+      await userEvent.click(await screen.findByRole("button", { name: "I submitted it" }));
+      expect(await screen.findByText("Mark this job as applied?")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Not yet" }));
+      expect(calls).not.toContainEqual(["POST", "/api/takeover/7/done"]);
+      await userEvent.click(screen.getByRole("button", { name: "I submitted it" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Yes, mark applied" }));
+      await waitFor(() => expect(calls).toContainEqual(["POST", "/api/takeover/7/done"]));
+    });
+  });
+
   test("Cancel while live calls cancel", async () => {
     const calls = await open({ "POST /api/takeover/7/cancel": 204 });
     live();

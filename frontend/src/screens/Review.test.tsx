@@ -387,6 +387,23 @@ describe("Review", () => {
       await waitFor(() => expect(screen.queryByRole("article", { name: ext.job.title })).toBeNull());
     });
 
+    test("an external card with can_takeover offers Take over (remote browser) in its menu", async () => {
+      const ext = { ...CARD_60, can_takeover: true, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } };
+      const calls = mockFetch({ ...base, "/api/review": rv([ext]), [`POST /api/applications/${ext.id}/takeover`]: { status: "takeover" } });
+      renderAt("/review");
+      const sheet = await openMenu(ext.job.title);
+      await userEvent.click(within(sheet).getByRole("button", { name: "Take over (remote browser)" }));
+      await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/${ext.id}/takeover`]));
+    });
+
+    test("an external card without can_takeover has no Take over", async () => {
+      const ext = { ...CARD_60, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } };
+      mockFetch({ ...base, "/api/review": rv([ext]) });
+      renderAt("/review");
+      const sheet = await openMenu(ext.job.title);
+      expect(within(sheet).queryByRole("button", { name: /Take over/ })).toBeNull();
+    });
+
     test("a form invite has no Apply", async () => {
       const inv = { ...CARD_92, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
       mockFetch({ ...base, "/api/review": rv([inv]) });
