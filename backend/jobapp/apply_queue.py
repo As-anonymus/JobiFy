@@ -456,8 +456,8 @@ class ApplyQueue:
             app.pending_questions = [{"text": q.text, "kind": q.kind, "options": list(q.options)}
                                      for q in result.questions]
             kind, detail = "needs_answer", result.questions[0].text if result.questions else result.reason
-            if result.reason and not result.questions:
-                app.last_error = result.reason  # e.g. "Finished by hand, but no confirmation was seen"
+            # e.g. "Finished by hand, but no confirmation was seen"; never an earlier attempt's error
+            app.last_error = result.reason
             if not handed:
                 self._save_html(app.id, result.page_html, now)
         elif result.closed:
