@@ -205,6 +205,15 @@ def test_question_from_turn_with_options():
     assert question_from_turn(turn).kind == "multi"
 
 
+def test_question_with_only_a_skip_chip_is_typed():
+    # Seen live (Coforge): an optional text question offers a "Skip" chip next to the typing box.
+    turn = {"speechResponse": [{"response": "How many years of experience do you have in RAG?", "type": "text"}],
+            "input": {"type": "text"}, "options": [{"id": "s", "label": "Skip"}]}
+    assert question_from_turn(turn) == Question("How many years of experience do you have in RAG?", "text", ())
+    turn = {**turn, "input": {"type": "radio"}, "options": [{"label": "Yes"}, {"label": "No"}, {"label": "Skip"}]}
+    assert question_from_turn(turn) == Question("How many years of experience do you have in RAG?", "choice", ("Yes", "No"))
+
+
 def test_traffic_instant_and_committed():
     t = ApplyTraffic("041226011455")
     t.record("apply", 200, body("apply_instant.json"))
@@ -277,6 +286,16 @@ def test_traffic_unanswered_questions():
     assert t.unanswered_questions() == (SQL, AWS)
     t.record("respond", 200, body("respond_q3.json"))
     assert t.unanswered_questions() == (AWS,)
+
+
+def test_unanswered_questions_leave_out_optional_and_profile_filled_entries():
+    t = ApplyTraffic("021226023317")
+    data = body("apply_chatbot.json")
+    q = data["jobs"][0]["questionnaire"] if isinstance(data.get("jobs"), list) else data["jobs"]["questionnaire"]
+    q[1]["isMandatory"] = False                 # SQL: optional
+    q[2]["profileFieldName"] = "currentCtc"     # AWS: filled from the profile
+    t.record("apply", 200, data)
+    assert t.unanswered_questions() == (PY,)
 
 
 def test_questionnaire_options_fall_back_to_dddata_and_metadata():

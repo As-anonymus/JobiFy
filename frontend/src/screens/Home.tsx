@@ -109,6 +109,16 @@ export default function Home() {
   const { show } = useToast();
   const toast = (text: string) => show({ text });
   const needsRef = useRef<HTMLElement>(null);
+  const bellRef = useRef<HTMLDivElement>(null);
+  const [bellOpen, setBellOpen] = useState(false);
+  useEffect(() => {
+    if (!bellOpen) return;
+    const onDown = (e: PointerEvent) => { if (!bellRef.current?.contains(e.target as Node)) setBellOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setBellOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); window.removeEventListener("keydown", onKey); };
+  }, [bellOpen]);
   const [watch, setWatch] = useState<Record<string, Watch>>({});
   const { data, isError, error, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["home"],
@@ -227,15 +237,44 @@ export default function Home() {
             <span>{data.last_synced_at ? `Last synced ${relativeTime(data.last_synced_at)} ago` : "Not synced yet"}</span>
           </div>
         </div>
-        <button
-          type="button"
-          className="icon-btn bell"
-          aria-label={needCount > 0 ? `${needCount} need you` : "Nothing needs you"}
-          onClick={() => needsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
-        >
-          <Bell size={20} aria-hidden="true" />
-          {needCount > 0 && <span className="badge" aria-hidden="true">{needCount}</span>}
-        </button>
+        <div className="bell-wrap" ref={bellRef}>
+          <button
+            type="button"
+            className="icon-btn bell"
+            aria-label={needCount > 0 ? `${needCount} need you` : "Nothing needs you"}
+            aria-expanded={bellOpen}
+            aria-haspopup="true"
+            onClick={() => setBellOpen((o) => !o)}
+          >
+            <Bell size={20} aria-hidden="true" />
+            {needCount > 0 && <span className="badge" aria-hidden="true">{needCount}</span>}
+          </button>
+          {bellOpen && (
+            <div className="bell-pop" role="menu" aria-label="Needs you">
+              <div className="bell-pop-h">Needs you</div>
+              {needCount === 0 && <p className="bell-empty">All caught up — nothing needs you.</p>}
+              {loggedOut.map((p) => (
+                <button key={`login-${p.portal}`} type="button" role="menuitem" className="bell-item"
+                  onClick={() => { setBellOpen(false); needsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); }}>
+                  <span className="chip c-bad">Logged out</span>
+                  <span className="bell-t">{portalName(p.portal)}</span>
+                </button>
+              ))}
+              {needsToken.map((p) => (
+                <Link key={`token-${p.portal}`} role="menuitem" className="bell-item" to="/profile" onClick={() => setBellOpen(false)}>
+                  <span className="chip c-warn">Apify token</span>
+                  <span className="bell-t">{portalName(p.portal)}</span>
+                </Link>
+              ))}
+              {needs_you.map((c) => (
+                <Link key={c.id} role="menuitem" className="bell-item" to={`/job/${c.id}`} onClick={() => setBellOpen(false)}>
+                  <span className={`chip ${c.status === "failed" ? "c-bad" : "c-acc"}`}>{c.status === "failed" ? "Failed" : "Needs answer"}</span>
+                  <span className="bell-t">{c.job.title}<span className="bell-s">{c.job.company}</span></span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
         <button
           className={`pill ${worker.paused ? "pri" : "acc"}`}
           type="button"

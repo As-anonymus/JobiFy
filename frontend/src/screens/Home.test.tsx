@@ -595,15 +595,21 @@ describe("Home dashboard", () => {
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
   });
 
-  test("the bell shows how many need you and scrolls to Needs you", async () => {
-    const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
+  test("the bell opens a list of what needs you; an entry opens that job", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...full, needs_you: [CARD_NEEDS_ANSWER, CARD_92] } });
     renderAt("/");
     const bell = await screen.findByRole("button", { name: "2 need you" });
     await userEvent.click(bell);
-    expect(scroll).toHaveBeenCalledOnce();
-    expect(scroll.mock.contexts[0]).toBe(screen.getByRole("region", { name: "Needs you" }));
+    const menu = screen.getByRole("menu", { name: "Needs you" });
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveAttribute("href", `/job/${CARD_NEEDS_ANSWER.id}`);
+    expect(items[0]).toHaveTextContent(CARD_NEEDS_ANSWER.job.title);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await userEvent.click(bell);
+    await userEvent.click(within(screen.getByRole("menu")).getAllByRole("menuitem")[0]);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   test("the header shows the subtitle, the scanning state and when it last synced", async () => {

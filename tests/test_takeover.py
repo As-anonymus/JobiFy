@@ -303,6 +303,29 @@ async def test_drive_cancel_returns_the_original_result():
     assert result is NEEDS and calls["resume"] == 0
 
 
+async def test_drive_cancel_with_a_confirmation_is_applied():
+    # The owner finished on the page and left without "I'm done" (the dropped socket became a cancel).
+    for action in ("cancel",):
+        result, calls, sess = await _run_drive(NEEDS, action, confirmed=True)
+        assert result.outcome == "applied" and calls["resume"] == 0 and sess.reason == "done"
+
+
+async def test_drive_cancel_when_the_check_fails_stays_a_cancel():
+    sess = _session()
+    page = FakePage()
+
+    async def boom():
+        raise RuntimeError("page closed")
+
+    drv = asyncio.create_task(drive(sess, page, NEEDS, confirmed=boom, resume=None))
+    for _ in range(50):
+        await asyncio.sleep(0.005)
+        if page.cdp.methods("Page.startScreencast"):
+            break
+    sess.cancel()
+    assert await asyncio.wait_for(drv, 2) is NEEDS
+
+
 async def test_drive_skips_applied_and_external_links():
     sess = _session()
     for r in (ApplyResult("applied"), ApplyResult("failed", reason="x", external_url="https://x.com")):

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import html
 import random
+import logging
 import re
 from dataclasses import dataclass, replace
 from typing import Awaitable, Callable, Literal, Protocol
@@ -51,6 +52,8 @@ async def human_delay() -> None:
 
 
 # --- JSON parsing ---
+
+log = logging.getLogger(__name__)
 
 def clean_text(s: str) -> str:
     s = html.unescape(re.sub(r"<[^>]+>", " ", s or ""))
@@ -116,12 +119,19 @@ def question_from_turn(turn: dict) -> Question | None:
     lines = [clean_text(s.get("response", "")) for s in turn.get("speechResponse") or []
              if isinstance(s, dict) and s.get("type", "text") == "text"]
     lines = [line for line in lines if line]
-    options = _options(turn.get("options"))
+    offered = _options(turn.get("options"))
     inp = turn.get("input")
-    if not lines or (not inp and not options):
+    if not lines or (not inp and not offered):
         return None
+    # An optional question offers a "Skip" chip beside the typing box: that chip is not an answer
+    # choice, and a question whose only option is Skip is typed (seen live: "years of experience in RAG").
+    options = tuple(o for o in offered if not _is_skip(o))
     type_key = _key(inp.get("type")) if isinstance(inp, dict) else ""
     return Question(lines[-1], _kind(type_key, options), options)
+
+
+def _is_skip(label: str) -> bool:
+    return _key(label) in ("skip", "skipthisquestion", "skipquestion")
 
 
 def question_from_item(item: dict) -> Question:
@@ -264,8 +274,21 @@ class ApplyTraffic:
         for data in (turn.get("applyData") or {}).values():
             if isinstance(data, dict):
                 answered.update(str(k) for k in (data.get("answers") or {}))
+        # Shapes only (never question text or values), to check _will_ask against what the bot asks.
+        log.info("naukri questionnaire: %s", [(str(i.get("questionType")), i.get("isMandatory"), bool(i.get("prefillData")),
+                                                 bool(i.get("profileFieldName"))) for i in items if isinstance(i, dict)])
         return tuple(question_from_item(i) for i in items
-                     if isinstance(i, dict) and str(i.get("questionId")) not in answered)
+                     if isinstance(i, dict) and str(i.get("questionId")) not in answered and _will_ask(i))
+
+
+def _will_ask(item: dict) -> bool:
+    """Whether the bot is likely to ask this questionnaire entry. Optional ones (isMandatory false)
+    and ones Naukri fills from the profile (prefillData / profileFieldName, e.g. CTC) are often never
+    asked (seen live: CTC listed but not asked), so they are not put to the owner up front; if the
+    bot does ask one later, it comes back as its own question."""
+    if item.get("isMandatory") is False:
+        return False
+    return not (item.get("prefillData") or item.get("profileFieldName"))
 
 
 # --- Driving the chatbot ---

@@ -654,11 +654,23 @@ async def drive(session: TakeoverSession, page, result: ApplyResult, *,
       * a stuck question resumes the adapter's loop once (typed values stay on the page);
       * a failure or challenge is only checked for a confirmation, never resumed; without one the
         application goes to the owner as needs_answer with a note.
-    A second stop is not handed over again (loop guard); cancel and timeout return `result` unchanged
-    (the queue then restores the previous status without recording an outcome)."""
+    A second stop is not handed over again (loop guard). Cancel and timeout (a dropped phone ends as a
+    cancel) are also checked for a confirmation: if there is one it is applied; otherwise `result`
+    comes back unchanged (the queue then restores the previous status without recording an outcome)."""
     if result.outcome == "applied" or result.external_url:
         return result
     outcome = await session.hand_over(page)
+    if outcome in ("cancel", "timeout"):
+        # The owner may have finished on the page and left without "I'm done" (the dropped socket
+        # becomes a cancel): a confirmation still means it was applied, so record that, not a cancel.
+        try:
+            applied = await confirmed()
+        except Exception:  # the page may be gone; then it stays a cancel
+            applied = False
+        if not applied:
+            return result
+        session.reason = "done"
+        return ApplyResult("applied", used_entry_ids=result.used_entry_ids)
     if outcome != "done":
         return result
     if await confirmed():
