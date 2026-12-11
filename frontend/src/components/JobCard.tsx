@@ -22,6 +22,16 @@ export function postedAgo(iso: string | null): string | null {
   return `${Math.floor(mins / (60 * 24))}d ago`;
 }
 
+const NOT_EASY_APPLY = "Not Easy Apply \u2014 apply on the company site";
+
+/** Why a Review card needs a second look: sent back from LinkedIn, or not yet known to be Easy Apply. */
+function cardWarning(card: ApplicationCard): string | null {
+  if (card.status !== "matched") return null;
+  if (card.last_error === NOT_EASY_APPLY) return "Sent back: not Easy Apply — apply on the company site";
+  if (card.linkedin_unchecked) return "Easy Apply not confirmed yet — may open the company site";
+  return null;
+}
+
 /** Where the posting lives: the company site, else the portal's page; null for an invite whose only
  * address is the shared Naukri inbox (not a job page). */
 export function postingUrl(card: ApplicationCard): string | null {
@@ -69,6 +79,7 @@ export function ReviewCard({ card, note, action, onMore, children }: {
             <div className="t-meta jc-meta"><Marquee>{meta}</Marquee></div>
             {job.salary_text && <div className="t-meta jc-salary">{job.salary_text}</div>}
             {note && <div className="t-meta">{note}</div>}
+            {cardWarning(card) && <div className="t-meta jc-warn">{cardWarning(card)}</div>}
             {card.matched_keywords.length > 0 && (
               <ul className="jc-tags" aria-label="Matched skills">
                 {card.matched_keywords.slice(0, 3).map((k) => <li key={k} className="chip c-acc">{k}</li>)}

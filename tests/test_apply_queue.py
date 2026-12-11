@@ -781,3 +781,16 @@ async def test_hand_off_queues_recruiter_mail(session, make_application, make_qu
     await make_queue(FakeApplyAdapter([result]))._run("naukri")
     session.expire_all()
     assert session.scalar(select(Mail).where(Mail.application_id == app.id)) is not None
+
+
+async def test_sent_back_to_review_notifies(session, make_application, tmp_path, at, monkeypatch):
+    from jobapp import push
+    calls = []
+    monkeypatch.setattr(push, "notify", lambda *a, **k: calls.append(a))
+    app = _li_app(make_application)
+    session.commit()
+    url = "https://jobs.example.com/job/1"
+    li = FakeApplyAdapter([ApplyResult("failed", reason="Not Easy Apply", external_url=url)], name="linkedin")
+    await _li_queue(session, tmp_path, li)._run("linkedin")
+    assert [c[0] for c in calls] == ["sent_back"]
+    assert calls[0][1] == "Sent back to Review" and "company site" in calls[0][2] and calls[0][3] == "/review"

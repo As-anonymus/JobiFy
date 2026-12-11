@@ -234,6 +234,7 @@ class ApplicationCard(BaseModel):
     interview_at: datetime | None = None
     interview_note: str | None = None
     mail: MailOut | None = None
+    linkedin_unchecked: bool = False  # a LinkedIn job not yet checked: it may turn out to apply on a company site
     can_takeover: bool = False  # Take over is offered: needs_answer / failed on a portal with an adapter
 
 

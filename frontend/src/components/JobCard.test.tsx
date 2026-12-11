@@ -34,6 +34,21 @@ describe("ReviewCard", () => {
     expect(within(within(card).getByRole("list", { name: "Matched skills" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["python", "fastapi", "sql"]);
   });
 
+  test("says when a job was sent back because it is not Easy Apply", () => {
+    renderCard({ ...CARD_92, status: "matched", last_error: "Not Easy Apply \u2014 apply on the company site" });
+    expect(screen.getByText("Sent back: not Easy Apply — apply on the company site")).toBeInTheDocument();
+  });
+
+  test("warns that an unchecked LinkedIn job may apply on the company site", () => {
+    renderCard({ ...CARD_92, status: "matched", linkedin_unchecked: true });
+    expect(screen.getByText("Easy Apply not confirmed yet — may open the company site")).toBeInTheDocument();
+  });
+
+  test("shows no warning on an ordinary card", () => {
+    renderCard(CARD_92);
+    expect(screen.queryByText(/Sent back|not confirmed/)).not.toBeInTheDocument();
+  });
+
   test("shows up to 3 tags: portal, source and work mode", () => {
     renderCard(CARD_92);
     expect(tags()).toEqual(["Naukri", "Search", "Hybrid"]);

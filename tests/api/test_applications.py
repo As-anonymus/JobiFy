@@ -506,3 +506,18 @@ def test_apply_refuses_retry_after_unconfirmed_submit(owner_client, make_applica
     r = owner_client.post(f"/api/applications/{a.id}/apply")
     assert r.status_code == 409 and "Applied jobs" in r.json()["detail"]
     assert q.kicked == []
+
+
+def test_card_flags_unchecked_linkedin_easy_apply(owner_client, make_application, session):
+    from datetime import datetime, timezone
+    unchecked, checked, company = (make_application(status="matched") for _ in range(3))
+    for app in (unchecked, checked, company):
+        app.job.portal, app.job.external_kind = "linkedin", "other"
+        app.job.external_url = "https://www.linkedin.com/jobs/view/1"
+    checked.job.link_checked_at = datetime(2026, 12, 11, tzinfo=timezone.utc)
+    company.job.external_url = "https://careers.example.com/j/1"
+    session.commit()
+    ready = {c["id"]: c for c in owner_client.get("/api/review").json()["ready"]}
+    assert ready[unchecked.id]["linkedin_unchecked"] is True
+    assert ready[checked.id]["linkedin_unchecked"] is False
+    assert ready[company.id]["linkedin_unchecked"] is False

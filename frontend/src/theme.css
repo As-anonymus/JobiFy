@@ -643,6 +643,7 @@ a.fr:hover { background: var(--surface2); }
 .jc-main > .ring { align-self: flex-start; }
 .jc-salary { color: var(--text); font-weight: 600; }
 .jc-tags .chip.c-acc { margin: 0; }
+.jc-warn { color: var(--warn-text); }
 
 /* Tracker: head with the List/Board toggle, and the Kanban board at 900px and wider */
 .tr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }

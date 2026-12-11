@@ -468,6 +468,9 @@ class ApplyQueue:
         elif kind == "needs_answer":
             push.notify("needs_answer", "Needs your answer", f"{app.job.company} - {app.job.title}",
                         "/review?seg=needs")
+        elif kind == "failed" and detail == NOT_EASY_APPLY:
+            push.notify("sent_back", "Sent back to Review",
+                        f"{app.job.company} - {app.job.title}: not Easy Apply, apply on the company site", "/review")
 
     @staticmethod
     def _queue_mail(session: Session, app: Application) -> None:

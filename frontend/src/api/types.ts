@@ -138,6 +138,7 @@ export interface ApplicationCard {
   last_event?: ApplicationEvent | null;
   // Eligible for Take over (the backend decides); a missing value means no.
   can_takeover?: boolean;
+  linkedin_unchecked?: boolean;
   // Interview date (UTC ISO) and note; set while the status is interview. Optional for an older backend.
   interview_at?: string | null;
   interview_note?: string | null;
