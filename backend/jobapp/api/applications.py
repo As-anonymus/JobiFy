@@ -225,7 +225,7 @@ def answer(app_id: int, body: AnswersIn, request: Request, session: Session = De
         a.priority = True
 
     result = _change(session, app, ("needs_answer",), "queued", "answered", "owner", mutate=requeue)
-    _kick(request, apply_portal(app.job))
+    _kick(request, apply_portal(app.job), now=True)  # the owner just answered: apply at once, not after the gap
     return result
 
 

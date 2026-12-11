@@ -129,6 +129,7 @@ class ApplyQueue:
         )
         self._running: set[str] = set()
         self._kick_after: set[str] = set()  # take-overs that arrived while a run was in flight
+        self._skip_gap: set[str] = set()  # the owner is waiting (answered / took over): next run skips the gap
         self._applying: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
         self._failure_streak: dict[str, int] = {}
@@ -208,12 +209,14 @@ class ApplyQueue:
     # -- public API --------------------------------------------------------------------------
 
     def kick(self, portal: str, *, now: bool = False) -> None:
-        """Run the portal's queue now, or when the gap since the last apply has passed. `now`: a
-        take-over is waiting (it runs outside the gap): run at once, or straight after the run in flight."""
+        """Run the portal's queue now, or when the gap since the last apply has passed. `now`: the owner
+        is waiting (a take-over, or questions just answered): the next run skips the gap once and starts
+        at once, or straight after the run in flight. Pause, active hours and the daily cap still apply."""
         if portal not in self._adapters:
             return
         run_at = now_utc()
         if now:
+            self._skip_gap.add(portal)  # the next run ignores the pacing gap once
             if portal in self._running:
                 self._kick_after.add(portal)
             self._schedule(portal, run_at)
@@ -301,8 +304,9 @@ class ApplyQueue:
                 session.commit()
                 return now
         else:
-            if state.next_apply_at is not None and state.next_apply_at > now:
+            if state.next_apply_at is not None and state.next_apply_at > now and portal not in self._skip_gap:
                 return state.next_apply_at
+            self._skip_gap.discard(portal)
             app = session.scalar(
                 select(Application).join(Job, Job.id == Application.job_id)
                 .where(routed_to(portal), Application.status == "queued")

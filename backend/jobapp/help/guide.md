@@ -144,7 +144,7 @@ The Answer bank stores your answers to common application questions such as noti
 Sensitive answers stay hidden until you tap them. When a portal asks a new question, you answer it once on your phone and it is saved for next time. Edits only affect future applications.
 
 ## Pacing
-Pacing is under Profile → Settings → Pacing, with a switch for Naukri, Workday and LinkedIn. You can set how often it scans (a random time between your minimum and maximum, not for LinkedIn), the gap between applications, the daily apply cap, and active hours.
+Pacing is under Profile → Settings → Pacing, with a switch for Naukri, Workday and LinkedIn. You can set how often it scans (a random time between your minimum and maximum, not for LinkedIn), the gap between applications, the daily apply cap, and active hours. Two things skip the gap: a job you have just answered questions for applies straight away, and so does a Take over. The daily cap, active hours and Pause still apply to both.
 
 Defaults are a 15 to 25 minute scan, 45 to 180 seconds between applications, 25 applications a day and 09:00 to 21:00. LinkedIn is slower on purpose: 10 a day with 5 to 15 minutes between each. The daily mail cap, 15 by default, is also here.
 

@@ -106,8 +106,9 @@ class FakeQueue:
     def __init__(self):
         self.kicked = []
 
-    def kick(self, portal):
+    def kick(self, portal, now=False):
         self.kicked.append(portal)
+        self.now = now
 
     async def stop(self):
         pass
@@ -196,7 +197,7 @@ def test_answers_requeue_with_priority(owner_client, make_application, session):
         {"question": "Which tools?", "answer": ["SQL", "Spark"]}]})
     assert r.status_code == 200 and r.json()["status"] == "queued" and r.json()["pending_questions"] == []
     session.expire_all()
-    assert a.priority is True and q.kicked == ["naukri"]
+    assert a.priority is True and q.kicked == ["naukri"] and q.now is True  # applies at once, not after the gap
     answers = {e.answer for e in session.query(AnswerEntry)}
     assert "Blue" in answers and "SQL, Spark" in answers
     assert owner_client.get(f"/api/applications/{a.id}").json()["events"][0]["kind"] == "answered"

@@ -236,7 +236,7 @@ async def test_kick_now_ignores_the_gap_and_reruns_after_a_run_in_flight(session
     assert q.scheduled == [("naukri", NOW)] and "naukri" not in q._kick_after
     q._running.add("naukri")  # an apply is in flight: its run skips the new one, so rerun right after
     q.kick("naukri", now=True)
-    assert "naukri" in q._kick_after
+    assert "naukri" in q._kick_after and "naukri" in q._skip_gap
 
 
 async def test_job_applied_once_when_tapped_twice(tmp_path, at):
