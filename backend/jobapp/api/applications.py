@@ -12,9 +12,10 @@ from jobapp.api.schemas import (
 )
 from jobapp.answers import Question, date_kind, record_answer, valid_date_answer
 from jobapp.auth import require_owner
+from jobapp.api.mail import mail_out
 from jobapp.chips import chips_for
 from jobapp.db import get_session
-from jobapp.models import Application, ApplicationEvent, Job
+from jobapp.models import Application, ApplicationEvent, Job, Mail
 from jobapp.portals.base import SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, portal_label
 from jobapp.takeover import takeover_eligible
 from jobapp.timeutil import local_tz, now_utc
@@ -28,7 +29,8 @@ REPLY_KINDS = ("replied", "replied_probable")
 
 
 def with_relations():
-    return (selectinload(Application.job), selectinload(Application.events), selectinload(Application.profile))
+    return (selectinload(Application.job), selectinload(Application.events), selectinload(Application.profile),
+            selectinload(Application.mail).selectinload(Mail.application).selectinload(Application.job))
 
 
 def _invite(job: Job) -> dict | None:
@@ -61,6 +63,7 @@ def card(app: Application) -> ApplicationCard:
         "last_event": events[-1] if events else None,
         "interview_at": app.interview_at,
         "interview_note": app.interview_note,
+        "mail": mail_out(app.mail) if app.mail is not None else None,
         "can_takeover": takeover_eligible(app),
     }, from_attributes=True)
 

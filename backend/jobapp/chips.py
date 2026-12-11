@@ -1,8 +1,8 @@
 CHIP_ORDER = (
-    "queued", "applying", "applied", "mail_sent", "viewed", "replied", "replied_probable",
+    "queued", "applying", "applied", "mail_sent", "followed_up", "viewed", "replied", "replied_probable",
     "interview", "rejected", "offer", "failed", "takeover_queued", "takeover",
 )
-CHIP_LABELS = {"takeover": "Taking over", "takeover_queued": "Take over queued"}
+CHIP_LABELS = {"followed_up": "Followed up", "takeover": "Taking over", "takeover_queued": "Take over queued"}
 _STATUS_CHIPS = ("queued", "applying", "interview", "rejected", "offer", "failed", "takeover_queued", "takeover")
 # Apply-lifecycle states that pass: shown only while they are the current status, never from history
 # (round 7: a retried application showed "Queued Failed" after it had moved on).

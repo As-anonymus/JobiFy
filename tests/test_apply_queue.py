@@ -745,3 +745,39 @@ async def test_unconfirmed_submit_counts_toward_cap_is_terminal_and_trips_the_br
     assert len(failed) == 3 and all(session.get(Application, a.id).last_error == reason for a in failed)
     assert session.get(PortalState, "linkedin").health == "error"  # three in a row stop the queue
     assert len(li.applied) == 3
+
+
+def _mail_ready(session, make_application, emails):
+    from jobapp.models import Mail, Profile
+
+    session.get(AppSettings, 1).mail_enabled = True
+    profile = Profile(name="P", email_template="Hi {name}")
+    session.add(profile)
+    session.flush()
+    app = make_application(status="queued", profile=profile)
+    app.job.emails = list(emails)
+    session.commit()
+    return app, Mail
+
+
+async def test_applied_result_queues_recruiter_mail(session, make_application, make_queue):
+    app, Mail = _mail_ready(session, make_application, ["rec@acme.test"])
+    await make_queue(FakeApplyAdapter([ApplyResult("applied")]))._run("naukri")
+    session.expire_all()
+    mail = session.scalar(select(Mail).where(Mail.application_id == app.id))
+    assert mail is not None and mail.to_addr == "rec@acme.test" and mail.state == "pending" and mail.source == "auto"
+
+
+async def test_applied_result_without_emails_queues_no_mail(session, make_application, make_queue):
+    app, Mail = _mail_ready(session, make_application, [])
+    await make_queue(FakeApplyAdapter([ApplyResult("applied")]))._run("naukri")
+    session.expire_all()
+    assert session.scalar(select(Mail)) is None and _status(session, app) == "applied"
+
+
+async def test_hand_off_queues_recruiter_mail(session, make_application, make_queue):
+    app, Mail = _mail_ready(session, make_application, ["rec@acme.test"])
+    result = ApplyResult("failed", reason="Apply on company site", external_url="https://careers.example.com/j/1")
+    await make_queue(FakeApplyAdapter([result]))._run("naukri")
+    session.expire_all()
+    assert session.scalar(select(Mail).where(Mail.application_id == app.id)) is not None

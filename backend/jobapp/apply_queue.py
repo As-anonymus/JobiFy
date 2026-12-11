@@ -12,7 +12,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from . import push
+from . import mailer, push
 from .answers import AnswerBank
 from .browser import BrowserManager
 from .locks import PortalLocks
@@ -457,6 +457,9 @@ class ApplyQueue:
                 self._save_html(app.id, result.page_html, now)
             kind, detail = "failed", result.reason
         session.add(ApplicationEvent(application_id=app.id, kind=kind, source=portal, detail=detail, at=now))
+        if result is not None and (result.outcome == "applied"
+                                   or (result.outcome != "needs_answer" and result.external_url)):
+            self._queue_mail(session, app)
         if takeover is not None:
             session.add(ApplicationEvent(application_id=app.id, kind="takeover_ended", source=portal,
                                          detail=takeover.reason or "done", at=now))
@@ -465,6 +468,13 @@ class ApplyQueue:
         elif kind == "needs_answer":
             push.notify("needs_answer", "Needs your answer", f"{app.job.company} - {app.job.title}",
                         "/review?seg=needs")
+
+    @staticmethod
+    def _queue_mail(session: Session, app: Application) -> None:
+        try:
+            mailer.queue_mail(session, app, "auto")
+        except Exception:
+            log.exception("queueing the recruiter mail for application %s failed", app.id)
 
     @staticmethod
     def _hand_off(session: Session, app: Application, url: str) -> tuple[str, str]:

@@ -47,6 +47,12 @@ def put_app_settings(body: AppSettingsIn, session: Session = Depends(get_session
     s.tailor_enabled = body.tailor_enabled
     if body.owner_name is not None:
         s.owner_name = body.owner_name.strip()
+    if body.mail_enabled is not None:
+        s.mail_enabled = body.mail_enabled
+    if body.followup_days is not None:
+        s.followup_days = body.followup_days
+    if body.followup_template is not None:
+        s.followup_template = body.followup_template.strip() or None
     session.commit()
     return s
 

@@ -71,9 +71,12 @@ class AiIn(BaseModel):
 @router.get("")
 def connections(session: Session = Depends(get_session)) -> dict:
     tenants = sorted({t for t in session.scalars(select(WorkdayCompany.tenant))})
+    app_settings = session.get(AppSettings, 1)
+    gmail_connected = has_secret("gmail_refresh_token")
     return {
         "google": True,
-        "gmail": {"connected": has_secret("gmail_refresh_token")},
+        "gmail": {"connected": gmail_connected,
+                  "can_send": gmail_connected and bool(app_settings and app_settings.gmail_can_send)},
         "workday_tenants": [{"tenant": t, "has_password": has_secret(f"workday_password:{t}")} for t in tenants],
         "apify": _apify(session),
         "ai": _ai(session),

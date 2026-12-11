@@ -18,6 +18,8 @@ EVENT_TEXT = {
     "failed": "Failed to apply to {job}",
     "needs_answer": "Needs your answer: {job}",
     "mail_sent": "Emailed {job}",
+    "followed_up": "Followed up on {job}",
+    "mail_failed": "Email failed: {job}",
     "viewed": "Application viewed: {job}",
     "replied": "Reply received: {job}",
     "replied_probable": "Probable reply: {job}",

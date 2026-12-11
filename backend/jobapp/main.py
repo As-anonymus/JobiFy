@@ -10,7 +10,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db
 from jobapp.takeover import TakeoverRegistry
-from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api
+from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, mail as mail_api, connections as connections_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
@@ -21,6 +21,8 @@ from jobapp.config import Settings, get_secret, get_settings
 from jobapp.locks import PortalLocks
 from jobapp.portals.naukri.adapter import NaukriAdapter
 from jobapp.portals.linkedin.linkcheck import LinkChecker
+from jobapp.gmail import build_gmail_client
+from jobapp.mailer import MailWorker
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
 
@@ -47,6 +49,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     # One client for every Apify source. Verification stays on: __main__ has already pointed Python's
     # TLS at the system trust store (jobapp.tls), so the default context is the right one.
     apify_http = httpx.AsyncClient(verify=True)
+    mail_http = httpx.AsyncClient(verify=True)  # Gmail API (recruiter mail)
     apify_client = ApifyClient(apify_http, lambda: get_secret("apify_token"))
     # The apply queue's adapters. LinkedIn is also a discovery source (below, on the Apify schedule), so its
     # apply adapter lives only here and never joins the browser scan loop.
@@ -68,14 +71,19 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                                                     locks=locks, after_scan=app.state.apply_queue.kick)
                 app.state.link_checker = LinkChecker(lambda: Session(engine), browser, locks,
                                                      on_workday=lambda: app.state.apply_queue.kick("workday"))
+                app.state.mail_worker = MailWorker(lambda: Session(engine),
+                                                   lambda: build_gmail_client(settings, mail_http),
+                                                   settings=settings)
                 app.state.apply_queue.start()
+                app.state.mail_worker.start()
                 app.state.link_checker.start()
                 app.state.scheduler.start()
             yield
         finally:
             # Cancel in-flight scans and applies before Chrome goes away; each step on its own,
             # so one failure does not skip the rest.
-            for worker in (app.state.scheduler, app.state.link_checker, app.state.apply_queue):
+            for worker in (app.state.scheduler, app.state.link_checker, app.state.mail_worker,
+                           app.state.apply_queue):
                 if worker is not None:
                     try:
                         await worker.stop()
@@ -83,6 +91,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                         log.exception("stopping %s failed", type(worker).__name__)
             await browser.close()
             await apify_http.aclose()
+            await mail_http.aclose()
 
     app = FastAPI(title="jobapp", lifespan=lifespan)
     app.state.settings = settings
@@ -94,6 +103,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.apply_queue = None
     app.state.takeovers = TakeoverRegistry()
     app.state.link_checker = None
+    app.state.mail_worker = None
     app.state.browser = browser
     app.state.tailor_drafts = {}
     app.state.tailor_saved = {}  # draft id -> saved version number (makes Save idempotent)
@@ -112,6 +122,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(profiles.router)
     app.include_router(settings_api.router)
     app.include_router(applications.router)
+    app.include_router(mail_api.router)
     app.include_router(home.router)
     app.include_router(activity_api.router)
     app.include_router(analytics_api.router)

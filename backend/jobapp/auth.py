@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from jobapp.config import Settings, get_secret, set_secret
 from jobapp.db import get_session
-from jobapp.models import AnswerEntry
-from jobapp.gmail import GMAIL_SCOPE
+from jobapp.models import AnswerEntry, AppSettings
+from jobapp.gmail import GMAIL_SCOPE, GMAIL_SEND_SCOPE
 
 GOOGLE_METADATA_URL = "https://accounts.google.com/.well-known/openid-configuration"
 
@@ -24,7 +24,7 @@ oauth.register(
 oauth.register(
     name="gmail",
     server_metadata_url=GOOGLE_METADATA_URL,
-    client_kwargs={"scope": "openid email " + GMAIL_SCOPE},
+    client_kwargs={"scope": "openid email " + GMAIL_SCOPE + " " + GMAIL_SEND_SCOPE},
 )
 
 router = APIRouter()
@@ -90,7 +90,8 @@ async def gmail_connect(request: Request, email: str = Depends(require_owner)):
 
 
 @router.get("/auth/gmail/callback")
-async def gmail_callback(request: Request, _: str = Depends(require_owner)):
+async def gmail_callback(request: Request, _: str = Depends(require_owner),
+                         session: Session = Depends(get_session)):
     settings: Settings = request.app.state.settings
     try:
         token = await oauth.gmail.authorize_access_token(request)
@@ -100,13 +101,18 @@ async def gmail_callback(request: Request, _: str = Depends(require_owner)):
     email = (info.get("email") or "").strip()
     if not info.get("email_verified") or email.lower() != settings.owner_email.strip().lower():
         return PlainTextResponse("Not allowed", status_code=403)
-    if GMAIL_SCOPE not in (token.get("scope") or "").split():
+    granted = (token.get("scope") or "").split()
+    if GMAIL_SCOPE not in granted:
         return PlainTextResponse("Gmail read access was not granted. Try again and tick the Gmail permission.",
                                  status_code=400)
     refresh = token.get("refresh_token")
     if not refresh:
         return PlainTextResponse("Google did not return a refresh token. Try connecting again.", status_code=400)
     set_secret("gmail_refresh_token", refresh)
+    app_settings = session.get(AppSettings, 1)
+    if app_settings is not None:
+        app_settings.gmail_can_send = GMAIL_SEND_SCOPE in granted
+        session.commit()
     return RedirectResponse("/more", status_code=302)
 
 

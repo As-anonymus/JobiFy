@@ -14,6 +14,7 @@ import httpx
 from jobapp.config import Settings, delete_secret, get_secret
 
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
 REFRESH_SECRET = "gmail_refresh_token"
@@ -23,6 +24,10 @@ VERIFY_WORDS = ("verify", "activate", "confirm", "validate")
 
 class GmailNotConnected(Exception):
     """No usable Gmail refresh token (never connected, expired, or access revoked)."""
+
+
+class GmailSendForbidden(Exception):
+    """Gmail refused to send (403): the connection was made without the gmail.send permission."""
 
 
 class GmailClient:
@@ -35,6 +40,7 @@ class GmailClient:
         self._token: str | None = None
         self._expires_at = 0.0
         self._messages: dict[str, dict] = {}
+        self._email: str | None = None
 
     async def _access_token(self) -> str:
         if self._token and time.monotonic() < self._expires_at - 60:
@@ -67,6 +73,45 @@ class GmailClient:
                 raise GmailNotConnected("Gmail rejected the access token; connect Gmail again")
         r.raise_for_status()
         return r.json()
+
+    async def _post(self, path: str, body: dict) -> httpx.Response:
+        for attempt in (1, 2):
+            token = await self._access_token()
+            r = await self._http.post(f"{API}{path}", json=body, headers={"Authorization": f"Bearer {token}"})
+            if r.status_code != 401:
+                return r
+            self._token = None
+            if attempt == 2:
+                raise GmailNotConnected("Gmail rejected the access token; connect Gmail again")
+        raise AssertionError("unreachable")
+
+    async def send(self, raw: bytes, thread_id: str | None = None) -> tuple[str, str]:
+        """Send an RFC 822 message; returns (gmail id, thread id). 403 raises GmailSendForbidden."""
+        body: dict = {"raw": base64.urlsafe_b64encode(raw).decode()}
+        if thread_id:
+            body["threadId"] = thread_id
+        r = await self._post("/messages/send", body)
+        if r.status_code == 403:
+            raise GmailSendForbidden("Gmail did not allow sending; reconnect Gmail to grant send access")
+        r.raise_for_status()
+        data = r.json()
+        return data["id"], data.get("threadId") or thread_id or ""
+
+    async def thread(self, thread_id: str) -> list[dict]:
+        data = await self._get(f"/threads/{thread_id}", {"format": "metadata",
+                                                         "metadataHeaders": ["From", "Message-ID"]})
+        out = []
+        for m in data.get("messages", []):
+            headers = {h["name"].lower(): h["value"] for h in (m.get("payload") or {}).get("headers", [])}
+            out.append({"from": headers.get("from", ""), "snippet": html.unescape(m.get("snippet", "")),
+                        "internal_date": datetime.fromtimestamp(int(m.get("internalDate", 0)) / 1000, tz=timezone.utc),
+                        "message_id": headers.get("message-id", "")})
+        return out
+
+    async def profile_email(self) -> str:
+        if self._email is None:
+            self._email = str((await self._get("/profile", {})).get("emailAddress", ""))
+        return self._email
 
     async def search(self, q: str, max_results: int = 10) -> list[str]:
         data = await self._get("/messages", {"q": q, "maxResults": max_results})

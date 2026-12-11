@@ -126,6 +126,10 @@ class AppSettingsIn(BaseModel):
     daily_mail_cap: Annotated[int, Field(ge=1, le=100)]
     tailor_enabled: StrictBool
     owner_name: Annotated[str, Field(max_length=80)] | None = None  # None leaves it unchanged
+    # Recruiter mail: None leaves each unchanged; a blank follow-up template restores the default.
+    mail_enabled: StrictBool | None = None
+    followup_days: Annotated[int, Field(ge=1, le=14)] | None = None
+    followup_template: Annotated[str, Field(max_length=4000)] | None = None
 
 
 class AppSettingsOut(AppSettingsIn):
@@ -133,6 +137,34 @@ class AppSettingsOut(AppSettingsIn):
 
     paused: bool
     owner_name: str = ""
+    mail_enabled: bool = False
+    followup_days: int = 4
+    followup_template: str = ""  # the effective template (the default when none is saved)
+    gmail_can_send: bool = False
+
+    @field_validator("followup_template", mode="before")
+    @classmethod
+    def _default_template(cls, value):
+        from jobapp.mailer import DEFAULT_FOLLOWUP
+
+        return value if value else DEFAULT_FOLLOWUP
+
+
+class MailOut(BaseModel):
+    id: int
+    application_id: int
+    company: str
+    role: str
+    to_addr: str
+    state: str
+    sent_at: datetime | None = None
+    followup_due_at: datetime | None = None
+    followup_sent_at: datetime | None = None
+    followup_state: str = "none"
+    replied_at: datetime | None = None
+    reply_snippet: str | None = None
+    error: str = ""
+    gmail_url: str | None = None
 
 
 class JobCard(BaseModel):
@@ -201,6 +233,7 @@ class ApplicationCard(BaseModel):
     last_event: EventOut | None = None  # the newest event: the card's "last activity" line
     interview_at: datetime | None = None
     interview_note: str | None = None
+    mail: MailOut | None = None
     can_takeover: bool = False  # Take over is offered: needs_answer / failed on a portal with an adapter
 
 

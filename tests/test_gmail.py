@@ -86,7 +86,7 @@ async def test_invalid_grant_deletes_token_by_default(fake_keyring, settings, ow
     with pytest.raises(GmailNotConnected):
         await c.search("x")
     assert (KEYRING_SERVICE, "gmail_refresh_token") not in fake_keyring
-    assert owner_client.get("/api/connections").json()["gmail"] == {"connected": False}
+    assert owner_client.get("/api/connections").json()["gmail"] == {"connected": False, "can_send": False}
 
 
 async def test_build_gmail_client_without_token_raises(fake_keyring, settings):
@@ -230,7 +230,7 @@ def test_gmail_callback_without_gmail_scope_400_stores_nothing(owner_client, gma
 def test_oauth_client_scopes():
     from jobapp import auth
 
-    assert auth.oauth.gmail.client_kwargs["scope"] == "openid email " + gmail.GMAIL_SCOPE
+    assert auth.oauth.gmail.client_kwargs["scope"] == "openid email " + gmail.GMAIL_SCOPE + " " + gmail.GMAIL_SEND_SCOPE
     assert auth.oauth.google.client_kwargs["scope"] == "openid email profile"
 
 

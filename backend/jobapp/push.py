@@ -35,7 +35,7 @@ SUMMARIES = {  # text: (one, many)
     "needs_answer": ("Jobs need answers", ("1 more job needs answers", "{n} jobs need answers"), "/review?seg=needs"),
     "needs_login": ("Login needed", ("1 more portal needs a login", "{n} portals need a login"), "/"),
     "applied": ("Applications sent", ("1 more application sent", "{n} applications sent"), "/tracker"),
-    "reply": ("New replies", ("1 new reply", "{n} new replies"), "/tracker"),
+    "reply": ("New replies", ("1 new reply", "{n} new replies"), "/tracker/mail"),
 }
 
 

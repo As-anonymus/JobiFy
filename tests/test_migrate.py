@@ -46,3 +46,16 @@ def test_migrate_adds_invite_columns_keeps_rows():
             "invite_mail_id FROM jobs"
         )).one()
     assert tuple(row) == ("old job", None, None, None, "", None, None)
+
+
+def test_mail_columns_and_table_added_to_an_existing_db():
+    engine = db.make_engine("sqlite://", poolclass=StaticPool)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE app_settings (id INTEGER PRIMARY KEY, paused BOOLEAN NOT NULL)"))
+        conn.execute(text("INSERT INTO app_settings (id, paused) VALUES (1, 0)"))
+    db.init_db(engine)
+    assert "mails" in inspect(engine).get_table_names()
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT mail_enabled, followup_days, followup_template, gmail_can_send "
+                                "FROM app_settings")).one()
+    assert tuple(row) == (0, 4, None, 0)

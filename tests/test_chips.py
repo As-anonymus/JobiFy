@@ -38,4 +38,9 @@ def test_takeover_chips_only_while_current():
     assert chips_for("needs_answer", ["takeover_queued", "takeover_ended"]) == []
     from jobapp.chips import CHIP_LABELS
 
-    assert CHIP_LABELS == {"takeover": "Taking over", "takeover_queued": "Take over queued"}
+    assert CHIP_LABELS == {"followed_up": "Followed up", "takeover": "Taking over",
+                           "takeover_queued": "Take over queued"}
+
+
+def test_followed_up_chip_follows_mail_sent():
+    assert chips_for("applied", ["followed_up", "mail_sent", "applied"]) == ["applied", "mail_sent", "followed_up"]

@@ -232,3 +232,11 @@ def record_answer(session: Session, q: Question, answer: str) -> AnswerEntry:
         session.add(entry)
     session.flush()
     return entry
+
+
+def get_owner_name(session: Session) -> str:
+    """The owner's full name from the answer bank (First name + Last name); "" when either is blank."""
+    rows = dict(session.execute(
+        select(AnswerEntry.label, AnswerEntry.answer).where(AnswerEntry.label.in_(("First name", "Last name")))).all())
+    first, last = (rows.get("First name") or "").strip(), (rows.get("Last name") or "").strip()
+    return f"{first} {last}" if first and last else ""

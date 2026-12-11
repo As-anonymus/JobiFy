@@ -135,6 +135,7 @@ class Application(Base):
 
     job: Mapped[Job] = relationship(back_populates="application")
     profile: Mapped["Profile | None"] = relationship()
+    mail: Mapped["Mail | None"] = relationship(back_populates="application", uselist=False)
     events: Mapped[list["ApplicationEvent"]] = relationship(
         back_populates="application", order_by="ApplicationEvent.at"
     )
@@ -151,6 +152,31 @@ class ApplicationEvent(Base):
     at: Mapped[datetime] = _tstamp(default=now_utc)
 
     application: Mapped[Application] = relationship(back_populates="events")
+
+
+class Mail(Base):
+    """The recruiter email for one application, its single follow-up and the reply, if any."""
+    __tablename__ = "mails"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), unique=True)
+    to_addr: Mapped[str]
+    subject: Mapped[str] = mapped_column(default="")
+    state: Mapped[str] = mapped_column(default="pending")  # pending | sent | replied | failed | skipped
+    source: Mapped[str] = mapped_column(default="auto")  # auto | owner
+    gmail_id: Mapped[str | None] = mapped_column(default=None)
+    thread_id: Mapped[str | None] = mapped_column(default=None)
+    message_id: Mapped[str | None] = mapped_column(default=None)  # RFC Message-ID of the first mail
+    queued_at: Mapped[datetime] = _tstamp(default=now_utc)
+    sent_at: Mapped[datetime | None] = _tstamp(default=None)
+    followup_due_at: Mapped[datetime | None] = _tstamp(default=None)
+    followup_sent_at: Mapped[datetime | None] = _tstamp(default=None)
+    followup_state: Mapped[str] = mapped_column(default="none")  # none | due | sent | cancelled
+    replied_at: Mapped[datetime | None] = _tstamp(default=None)
+    reply_snippet: Mapped[str | None] = mapped_column(default=None)
+    error: Mapped[str] = mapped_column(default="")
+
+    application: Mapped[Application] = relationship(back_populates="mail")
 
 
 class PortalSettings(Base):
@@ -210,6 +236,12 @@ class AppSettings(Base):
     tailor_prompt: Mapped[str | None] = mapped_column(default=None)  # None = DEFAULT_TAILOR_PROMPT
     # Highest resume version number ever issued: numbers are never reused after a delete.
     last_version_number: Mapped[int] = mapped_column(default=0)
+    # Recruiter mail: the master switch (off until the owner has checked the templates), the days to wait
+    # before the one follow-up, its template (None = DEFAULT_FOLLOWUP) and whether Gmail granted gmail.send.
+    mail_enabled: Mapped[bool] = mapped_column(default=False)
+    followup_days: Mapped[int] = mapped_column(default=4)
+    followup_template: Mapped[str | None] = mapped_column(default=None)
+    gmail_can_send: Mapped[bool] = mapped_column(default=False)
 
 
 class ResumeVersion(Base):
