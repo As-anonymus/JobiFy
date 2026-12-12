@@ -612,7 +612,9 @@ a.card:active { transform: scale(.97); }
 .src .funnel { line-height: 1.35; }
 .src .cap { margin-top: var(--space-1); }
 .src .queue { color: var(--accent); font-weight: 600; }
-.src-acts { display: flex; gap: var(--space-2); margin-top: auto; padding-top: var(--space-2); }
+.src-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: auto; padding-top: var(--space-2); }
+.src-acts .pill { min-width: 0; }
+.src-acts .pill.pri { order: -1; flex: 1 0 100%; } /* Queue all gets its own full-width row above Scan now / Pause */
 
 .feed { list-style: none; margin: 0 0 12px; padding: var(--space-1) 0; }
 .feed li + li { border-top: 1px solid var(--line); }
