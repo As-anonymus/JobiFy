@@ -4,10 +4,11 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from jobapp.api.applications import REPLY_KINDS, card, with_relations
+from jobapp.api.applications import REPLY_KINDS, card, ready_to_queue, with_relations
 from jobapp.api.schemas import HomeOut
 from jobapp.apply_queue import ApplyQueue, applied_today
 from jobapp.auth import require_owner
+from jobapp.funnel import funnel, stuck_text
 from jobapp.db import get_session
 from jobapp.models import (PORTALS, Job, SOURCE_PORTALS, AppSettings, Application, ApplicationEvent, PortalSettings,
                            PortalState, Profile, ScanLog)
@@ -120,6 +121,11 @@ def home(request: Request, session: Session = Depends(get_session)):
             "queue_wait": ApplyQueue.wait_reason(session, name) if queued else None,
             "last_new": ((state.last_stats if state else None) or {}).get("new", 0),
             "paused": bool(state and state.paused),
+            # the queue's earliest next try (after the gap); the wait reason says when it is held instead
+            "next_apply_at": state.next_apply_at if state and queued else None,
+            "ready_to_queue": len(ready_to_queue(session, name)),
+            "funnel": funnel(session, name, start, end),
+            "stuck": stuck_text(session, name, now),
         })
 
     needs_you = session.scalars(

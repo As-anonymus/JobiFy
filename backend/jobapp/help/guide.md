@@ -30,6 +30,12 @@ The Automation strip shows today's numbers: scanned, matched, applied against th
 
 Each card shows its health (Online, Paused, or a problem), the daily apply cap for sources that apply, how many jobs are queued, and the last and next scan. Naukri and Workday have a "Scan now" button. The Apify-based sources scan on their own schedule.
 
+While jobs are queued, the card says when the next apply can go out, or why it is waiting (outside active hours, daily cap reached, paused). A line like "Today: found 110 · new 2 · filtered 105 (few keywords 80, location 20)" shows what today's scans did and the top reasons jobs were filtered out.
+
+"Queue all (N)" queues every job in Review that this source can apply itself. Jobs that apply on a company site are never queued. Queued jobs still go out within the daily cap, the gap between applies, active hours and Pause. Auto-apply only acts on jobs found after it is switched on, so use Queue all for jobs already in Review.
+
+If a source finds 50 or more jobs over two days but matches none, its card shows a warning with the main reason, and you get one notification a day until it matches again. Check that search profile's keywords, locations and experience.
+
 ## Upcoming interviews
 When you mark a job as Interview you can add a date, time and a note (a round, link or interviewer) on the job's details page and tap "Save interview". Home then lists it under Upcoming, soonest first, up to five. The time you enter is your local time. Once the time has passed, the interview drops off the list.
 

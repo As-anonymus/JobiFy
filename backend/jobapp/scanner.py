@@ -14,13 +14,15 @@ from sqlalchemy.orm import Session
 from .browser import BrowserManager
 from .companies import note_ratings
 from .apify import ACTORS, ApifyAuthError, ApifyCreditError, BudgetSkip
-from .ingest import absorb_invite, is_invite, already_stored, remember_seen, select_new_matches, store_match
-from .matching import evaluate
+from .ingest import absorb_invite, count_filtered, is_invite, already_stored, remember_seen, select_new_matches, store_match
+from .funnel import notify_if_stuck
+from .matching import evaluate, reject_reason
 from . import push
 from .locks import PortalLocks
 from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile, ScanLog
 from .pacing import is_active, next_scan_delay, seconds_until_active
-from .portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE, JobDetail, JobPosting, PortalAdapter, PortalError, PortalNeedsLogin, supports_apply
+from .portals.base import (LINKEDIN_NEEDS_LOGIN_MESSAGE, SOURCE_LABELS, JobDetail, JobPosting, PortalAdapter, PortalError,
+                           PortalNeedsLogin, supports_apply)
 from .portals.text import extract_emails
 from .timeutil import now_utc
 
@@ -217,7 +219,7 @@ async def run_scan(
                 if m is None:
                     remember_seen(session, c.posting, "filtered", now)
                     stats["new"] -= 1
-                    stats["filtered"] += 1
+                    count_filtered(stats, reject_reason(full, spec_by_id[c.profile_id], now) or "keywords")
                     continue
                 c = replace(c, match=m)
             profile = by_id[c.profile_id]
@@ -273,6 +275,8 @@ async def run_scan(
     if "skipped" not in stats:  # a budget-skipped run scanned nothing: no log
         session.add(ScanLog(portal=adapter.name, at=now, stats=dict(stats)))
         session.execute(delete(ScanLog).where(ScanLog.at < now - SCAN_LOG_KEEP))
+        session.flush()
+        notify_if_stuck(session, state, now, SOURCE_LABELS.get(adapter.name, adapter.name.capitalize()))
     session.commit()
     return stats
 

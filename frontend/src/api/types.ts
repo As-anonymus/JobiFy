@@ -202,6 +202,18 @@ export interface PortalHealth {
   queue_wait: string | null;
   last_new: number;
   paused?: boolean; // this source alone is paused (the global pause is worker.paused)
+  next_apply_at?: string | null; // earliest next apply (after the gap) while jobs are queued
+  ready_to_queue?: number; // Review jobs this portal can apply itself: what Queue all queues
+  funnel?: Funnel | null; // today's scans
+  stuck?: string | null; // "found plenty, matched nothing" warning
+}
+
+export interface Funnel {
+  seen: number;
+  duplicate: number;
+  filtered: number;
+  new: number;
+  filtered_by: Record<string, number>;
 }
 
 export type PipelineStatus = "applied" | "interview" | "offer" | "rejected";

@@ -1202,7 +1202,7 @@ async def test_workday_title_only_jobs_are_scored_on_their_description(session, 
                           postings=[_wd_title_only("JR1"), _wd_title_only("JR2", title="Lead Data Scientist")])
     stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
     assert [j for (j,) in session.execute(select(Job.portal_job_id))] == ["acme:JR1"]
-    assert stats["new"] == 1 and stats["filtered"] == 1
+    assert stats["new"] == 1 and stats["filtered"] == 1 and stats["filtered_by"] == {"keywords": 1}
     from jobapp.models import SeenPosting
     assert session.scalar(select(SeenPosting.reason).where(SeenPosting.portal_job_id == "acme:JR2")) == "filtered"
     await run_scan(session, adapter, NOW, no_sleep, no_sleep)
@@ -1222,4 +1222,4 @@ async def test_workday_title_only_job_still_needs_the_hard_rules(session, profil
     wrong_city = posting("acme:JR1", portal="workday", skills=(), work_mode=None, location_text="Delhi")
     adapter = DescAdapter({}, postings=[wrong_city])
     stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
-    assert stats["filtered"] == 1 and adapter.fetched == []
+    assert stats["filtered"] == 1 and stats["filtered_by"] == {"location": 1} and adapter.fetched == []

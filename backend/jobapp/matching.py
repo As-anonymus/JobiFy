@@ -150,31 +150,40 @@ def evaluate_hard_rules(posting: JobPosting, profile: ProfileSpec) -> MatchResul
     return MatchResult(score=100, matched_keywords=())
 
 
-def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime,
-             check_score: bool = True) -> MatchResult | None:
-    """`check_score=False`: every rule but the keyword minimum, for a job whose text comes later."""
-    if _blocked(posting, profile):
-        return None
-
-    if posting.posted_at is not None and posting.posted_at < now - timedelta(days=profile.posted_within_days):
-        return None
-
-    if not _allowed(posting.work_mode, profile.work_modes):
-        return None
-    if not _allowed(posting.job_type, profile.job_types):
-        return None
-    if not _allowed(posting.company_type, profile.company_types):
-        return None
-    if not _location_ok(posting, profile.locations):
-        return None
-    if not _experience_ok(posting, profile):
-        return None
-    if not _ctc_ok(posting, profile):
-        return None
-
+def _score(posting: JobPosting, profile: ProfileSpec) -> MatchResult:
     haystack = "\n".join([posting.title, *posting.skills, posting.description])
     matched = tuple(k for k in profile.keywords if k.strip() and _has_word(haystack, k))
     score = min(100, round(100 * len(matched) / min(len(profile.keywords), 5))) if profile.keywords else 100
-    if check_score and score < profile.min_score:
-        return None
     return MatchResult(score=score, matched_keywords=matched)
+
+
+def reject_reason(posting: JobPosting, profile: ProfileSpec, now: datetime,
+                  check_score: bool = True) -> str | None:
+    """Why the job fails the profile, or None when it matches. `check_score=False`: every rule but
+    the keyword minimum, for a job whose text comes later."""
+    if _blocked(posting, profile):
+        return "blocked"
+    if posting.posted_at is not None and posting.posted_at < now - timedelta(days=profile.posted_within_days):
+        return "too_old"
+    if not _allowed(posting.work_mode, profile.work_modes):
+        return "work_mode"
+    if not _allowed(posting.job_type, profile.job_types):
+        return "job_type"
+    if not _allowed(posting.company_type, profile.company_types):
+        return "company_type"
+    if not _location_ok(posting, profile.locations):
+        return "location"
+    if not _experience_ok(posting, profile):
+        return "experience"
+    if not _ctc_ok(posting, profile):
+        return "salary"
+    if check_score and _score(posting, profile).score < profile.min_score:
+        return "keywords"
+    return None
+
+
+def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime,
+             check_score: bool = True) -> MatchResult | None:
+    if reject_reason(posting, profile, now, check_score) is not None:
+        return None
+    return _score(posting, profile)

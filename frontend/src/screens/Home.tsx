@@ -184,6 +184,16 @@ export default function Home() {
       toast(e instanceof Error ? e.message : "Request failed");
     },
   });
+  const queueAll = useMutation({
+    mutationFn: (portal: string) => apiSend<{ queued: number }>("POST", `/api/portals/${portal}/queue-ready`),
+    onSuccess: (r, portal) => {
+      qc.invalidateQueries({ queryKey: ["review"] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
+      toast(r.queued ? `Queued ${r.queued} ${portalName(portal)} jobs — they go out within the daily cap and active hours` : "Nothing left to queue");
+    },
+    onSettled: invalidate,
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+  });
   const scan = useMutation({
     mutationFn: (portal: string) =>
       apiSend<{ started: boolean; reason: string }>("POST", `/api/portals/${portal}/scan`),
@@ -379,6 +389,8 @@ export default function Home() {
               onScan={() => scan.mutate(p.portal)}
               onTogglePause={() => sourcePause.mutate({ portal: p.portal, paused: !!p.paused })}
               toggling={sourcePause.isPending && sourcePause.variables?.portal === p.portal}
+              onQueueAll={() => queueAll.mutate(p.portal)}
+              queueing={queueAll.isPending && queueAll.variables === p.portal}
             />
           ))}
           {worker.portals.length === 0 && <div className="muted sm">No portals yet</div>}

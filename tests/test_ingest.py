@@ -54,7 +54,7 @@ def test_unmatched_is_filtered_and_batch_duplicates_counted(session):
     postings = [posting("N1"), posting("N1"), posting("N2"), posting("N3", title="Chef", company="Other")]
     cands, stats = select_new_matches(session, postings, [spec(id=1)], NOW)
     assert [c.posting.portal_job_id for c in cands] == ["N1"]
-    assert stats == {"seen": 4, "duplicate": 2, "filtered": 1, "new": 1}
+    assert stats == {"seen": 4, "duplicate": 2, "filtered": 1, "new": 1, "filtered_by": {"keywords": 1}}
 
 
 def test_external_kind_stored(session):

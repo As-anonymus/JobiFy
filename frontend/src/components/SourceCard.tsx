@@ -1,5 +1,5 @@
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, isApplyPortal, isSource, lastScanLabel, nextScanLabel } from "../api/format";
-import type { PortalHealth } from "../api/types";
+import type { Funnel, PortalHealth } from "../api/types";
 import { logoColor } from "./JobCard";
 import { Marquee } from "./Marquee";
 
@@ -15,15 +15,33 @@ export function statusOf(p: PortalHealth, paused: boolean): { cls: string; text:
   return { cls: "ok", text: "Online" };
 }
 
+const REASONS: Record<string, string> = {
+  blocked: "blocked", too_old: "too old", work_mode: "work mode", job_type: "job type", company_type: "company type",
+  location: "location", experience: "experience", salary: "salary", keywords: "few keywords", invite_rules: "invite rules",
+};
+
+/** Today's scans in one line: found, new, and the top two reasons jobs were filtered out. */
+export function funnelText(f: Funnel): string {
+  const top = Object.entries(f.filtered_by).sort((a, b) => b[1] - a[1]).slice(0, 2)
+    .map(([r, n]) => `${REASONS[r] ?? r} ${n}`).join(", ");
+  return `Today: found ${f.seen} · new ${f.new} · filtered ${f.filtered}${top ? ` (${top})` : ""}`;
+}
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
 /** One source of jobs: monogram, health, scanning state, today's apply cap (apply portals only), last and next scan, and its own Pause / Resume. */
-export function SourceCard({ p, globalPaused, scanning, onScan, onTogglePause, toggling }: {
+export function SourceCard({ p, globalPaused, scanning, onScan, onTogglePause, toggling, onQueueAll, queueing }: {
   p: PortalHealth;
   globalPaused: boolean;
   scanning: boolean;
   onScan: () => void;
   onTogglePause: () => void;
   toggling: boolean;
+  onQueueAll?: () => void;
+  queueing?: boolean;
 }) {
+  const ready = p.ready_to_queue ?? 0;
+  const nextApply = !p.queue_wait && p.next_apply_at && Date.parse(p.next_apply_at) > Date.now() ? ` · next about ${clock(p.next_apply_at)}` : "";
   const st = statusOf(p, globalPaused);
   const name = portalName(p.portal);
   const pct = p.daily_apply_cap > 0 ? Math.min(100, Math.round((p.applied_today / p.daily_apply_cap) * 100)) : 0;
@@ -49,14 +67,22 @@ export function SourceCard({ p, globalPaused, scanning, onScan, onTogglePause, t
       )}
       {(p.queued > 0 || p.applying) && (
         <div className="sm queue">
-          {p.applying ? "Applying now · " : ""}{p.queued} queued{p.queue_wait ? ` · ${p.queue_wait}` : ""}
+          {p.applying ? "Applying now · " : ""}{p.queued} queued{p.queue_wait ? ` · ${p.queue_wait}` : ""}{nextApply}
         </div>
       )}
+      {ready > 0 && <div className="sm muted">{ready} in Review it can apply itself</div>}
+      {p.funnel && p.funnel.seen > 0 && <div className="xs muted funnel">{funnelText(p.funnel)}</div>}
+      {p.stuck && <div className="sm src-warn" role="status">⚠ {p.stuck}</div>}
       <div className="xs muted last">{lastScanLabel(p.last_scan_at)}</div>
       <div className="src-acts">
         {!isSource(p.portal) && (
           <button className="pill" type="button" onClick={onScan} disabled={scanning}>
             {scanning ? "Scanning…" : "Scan now"}
+          </button>
+        )}
+        {ready > 0 && onQueueAll && (
+          <button className="pill pri" type="button" aria-label={`Queue all ${ready} ${name} jobs`} disabled={queueing} onClick={onQueueAll}>
+            {queueing ? "Queueing…" : `Queue all (${ready})`}
           </button>
         )}
         <button className="pill acc" type="button" aria-label={`${p.paused ? "Resume" : "Pause"} ${name}`} disabled={toggling} onClick={onTogglePause}>

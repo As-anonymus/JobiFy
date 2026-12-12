@@ -429,6 +429,33 @@ describe("Home portal rows", () => {
   });
 });
 
+describe("Home source card status", () => {
+  test("shows today's funnel, the stuck warning, and queues all ready jobs", async () => {
+    const p = {
+      ready_to_queue: 4,
+      funnel: { seen: 110, duplicate: 5, filtered: 105, new: 0, filtered_by: { keywords: 80, location: 20, salary: 5 } },
+      stuck: "Found 300 jobs in 2 days but matched none. Check the search profile.",
+    };
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(p),
+      "POST /api/portals/naukri/queue-ready": { queued: 4 } });
+    renderAt("/");
+    const rows = within(await screen.findByRole("region", { name: "Automation" }));
+    expect(rows.getByText("Today: found 110 · new 0 · filtered 105 (few keywords 80, location 20)")).toBeInTheDocument();
+    expect(rows.getByRole("status")).toHaveTextContent("matched none");
+    expect(rows.getByText("4 in Review it can apply itself")).toBeInTheDocument();
+    await userEvent.click(rows.getByRole("button", { name: "Queue all 4 Naukri jobs" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/queue-ready"]));
+  });
+
+  test("no Queue all button when nothing is ready", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ ready_to_queue: 0 }) });
+    renderAt("/");
+    const rows = within(await screen.findByRole("region", { name: "Automation" }));
+    await rows.findByText("Naukri daily cap · 12 / 25");
+    expect(rows.queryByRole("button", { name: /Queue all/ })).toBeNull();
+  });
+});
+
 describe("Home Apify sources", () => {
   const src = (over: object = {}) => ({ ...NAUKRI_PORTAL, portal: "linkedin", ...over });
 

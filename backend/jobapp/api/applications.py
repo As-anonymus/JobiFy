@@ -109,6 +109,27 @@ def _block_invite(app: Application) -> None:
         raise HTTPException(status_code=409, detail=msg)
 
 
+def queue_block(app: Application) -> str | None:
+    """Why the apply queue cannot take this job, or None when it can."""
+    msg = _INVITE_BLOCK.get(app.job.invite_kind or "")
+    if msg:
+        return msg
+    linkedin = app.job.portal == "linkedin"
+    if (not linkedin and app.job.external_kind not in (None, "workday")) or not can_queue(app.job):
+        return "Apply on company site"
+    if app.last_error == SUBMIT_UNCONFIRMED:  # may already be sent: never re-submit
+        return "May already be applied — check LinkedIn's Applied jobs"
+    return None
+
+
+def ready_to_queue(session: Session, portal: str) -> list[Application]:
+    """Review jobs this portal's apply queue can take: what Queue all would queue."""
+    apps = session.scalars(select(Application).join(Job, Application.job_id == Job.id)
+                           .where(Application.status == "matched")
+                           .options(selectinload(Application.job))).all()
+    return [a for a in apps if apply_portal(a.job) == portal and queue_block(a) is None]
+
+
 def _kick(request: Request, portal: str, *, now: bool = False) -> None:
     queue = getattr(request.app.state, "apply_queue", None)
     if queue is not None:
@@ -187,16 +208,28 @@ def set_status(app_id: int, body: StatusIn, session: Session = Depends(get_sessi
 @router.post("/applications/{app_id}/apply", response_model=ApplicationCard)
 def apply(app_id: int, request: Request, session: Session = Depends(get_session)):
     app = _get(session, app_id)
-    _block_invite(app)
-    linkedin = app.job.portal == "linkedin"
-    if (not linkedin and app.job.external_kind not in (None, "workday")) or not can_queue(app.job):
-        raise HTTPException(status_code=409, detail="Apply on company site")
-    if app.last_error == SUBMIT_UNCONFIRMED:  # may already be sent: never re-submit
-        raise HTTPException(status_code=409, detail="May already be applied — check LinkedIn's Applied jobs")
+    block = queue_block(app)
+    if block:
+        raise HTTPException(status_code=409, detail=block)
     result = _change(session, app, ("matched", "failed"), "queued", "queued", "owner",
                      mutate=lambda a: setattr(a, "priority", True))
     _kick(request, apply_portal(app.job))
     return result
+
+
+@router.post("/portals/{portal}/queue-ready")
+def queue_ready(portal: str, request: Request, session: Session = Depends(get_session)):
+    """Queue all: every Review job this portal can apply itself. Cap, gaps, hours and Pause still apply."""
+    now = now_utc()
+    apps = ready_to_queue(session, portal)
+    for app in apps:
+        app.status, app.updated_at = "queued", now
+        session.add(ApplicationEvent(application_id=app.id, kind="queued", source="owner",
+                                     detail="queue all", at=now))
+    session.commit()
+    if apps:
+        _kick(request, portal)
+    return {"queued": len(apps)}
 
 
 @router.post("/applications/{app_id}/answers", response_model=ApplicationCard)

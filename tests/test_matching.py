@@ -240,3 +240,14 @@ def test_workday_n_locations_is_an_unknown_location():
     from jobapp.matching import _location_ok
     assert _location_ok(posting(location_text="2 Locations"), spec().locations)
     assert not _location_ok(posting(location_text="Delhi"), spec().locations)
+
+
+def test_reject_reason_names_the_first_failing_rule():
+    from helpers import NOW, posting, spec
+    from jobapp.matching import reject_reason
+    s = spec()
+    assert reject_reason(posting(), s, NOW) is None
+    assert reject_reason(posting(location_text="Delhi"), s, NOW) == "location"
+    assert reject_reason(posting(title="Analyst", skills=()), s, NOW) == "keywords"
+    assert reject_reason(posting(title="Analyst", skills=()), s, NOW, check_score=False) is None
+    assert reject_reason(posting(work_mode="office"), s, NOW) == "work_mode"

@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .matching import MatchResult, ProfileSpec, evaluate, evaluate_hard_rules
+from .matching import MatchResult, ProfileSpec, evaluate, evaluate_hard_rules, reject_reason
 from .models import SOURCE_PORTALS, Application, ApplicationEvent, Job, SeenPosting, WorkdayCompany
 from .portals.base import JobDetail, JobPosting, can_queue, external_kind
 from .portals.workday.urls import normalise_workday_url, parse_careers_url, workday_requisition
@@ -174,6 +174,12 @@ def text_later(p: JobPosting) -> bool:
     return p.portal in TEXT_FROM_DETAILS and not p.description.strip() and not p.skills
 
 
+def count_filtered(stats: dict, reason: str) -> None:
+    stats["filtered"] += 1
+    by = stats.setdefault("filtered_by", {})
+    by[reason] = by.get(reason, 0) + 1
+
+
 def _stale_pro_invite(p: JobPosting, now: datetime) -> bool:
     if p.invite is None or p.invite.source != "pro" or p.posted_at is None:
         return False
@@ -198,7 +204,7 @@ def select_new_matches(
         key = dedupe_key(p.company, p.title)
         ident = (p.portal, p.portal_job_id)
         if _stale_pro_invite(p, now):
-            stats["filtered"] += 1
+            count_filtered(stats, "too_old")
             continue
         if is_invite(p) and ident not in seen_ids and key not in seen_keys:
             absorbed = absorb_invite(session, p, now)
@@ -214,6 +220,7 @@ def select_new_matches(
             continue
 
         best: tuple[MatchResult, int] | None = None
+        reason = None
         for prof in sorted(profiles, key=lambda x: x.id):
             if is_invite(p):  # lowest-id profile that passes the hard rules
                 m = evaluate_hard_rules(p, prof)
@@ -222,10 +229,12 @@ def select_new_matches(
                     break
                 continue
             m = evaluate(p, prof, now, check_score=not text_later(p))
+            if m is None and reason is None:
+                reason = reject_reason(p, prof, now, check_score=not text_later(p))
             if m is not None and (best is None or m.score > best[0].score):
                 best = (m, prof.id)
         if best is None:
-            stats["filtered"] += 1
+            count_filtered(stats, reason or "invite_rules")
             continue
 
         seen_ids.add(ident)

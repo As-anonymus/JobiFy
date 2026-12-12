@@ -608,6 +608,8 @@ a.card:active { transform: scale(.97); }
 .src-st { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .src-st .dot { margin: 0; flex: none; }
 .src-st .spin-ring { width: 12px; height: 12px; flex: none; }
+.src-warn { color: var(--warn-text); line-height: 1.35; }
+.src .funnel { line-height: 1.35; }
 .src .cap { margin-top: var(--space-1); }
 .src .queue { color: var(--accent); font-weight: 600; }
 .src-acts { display: flex; gap: var(--space-2); margin-top: auto; padding-top: var(--space-2); }

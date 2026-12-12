@@ -211,6 +211,8 @@ class PortalState(Base):
     last_stats: Mapped[dict] = mapped_column(JSON, default=dict)
     # Per-source pause: stops this portal's scans and applies; the global pause still overrides.
     paused: Mapped[bool] = mapped_column(default=False)
+    # Last "found plenty, matched nothing" push (funnel.notify_if_stuck): at most one a day.
+    stuck_notified_at: Mapped[datetime | None] = _tstamp(default=None)
 
 
 class ScanLog(Base):

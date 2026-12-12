@@ -357,6 +357,18 @@ class PortalHealthOut(BaseModel):
     queue_wait: str | None
     last_new: int
     paused: bool = False
+    next_apply_at: datetime | None = None
+    ready_to_queue: int = 0
+    funnel: "FunnelOut | None" = None
+    stuck: str | None = None
+
+
+class FunnelOut(BaseModel):
+    seen: int = 0
+    duplicate: int = 0
+    filtered: int = 0
+    new: int = 0
+    filtered_by: dict[str, int] = {}
 
 
 class WorkerOut(BaseModel):
@@ -458,3 +470,4 @@ class WorkdayCompanyOut(BaseModel):
 
 
 CompanyOut.model_rebuild()
+PortalHealthOut.model_rebuild()
