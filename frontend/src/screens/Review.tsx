@@ -100,6 +100,25 @@ function matches(c: ApplicationCard, query: string, f: Filters): boolean {
   return true;
 }
 
+type SortBy = "score" | "newest";
+const SORT_KEY = "review.sort";
+const postedMs = (c: ApplicationCard) => (c.job.posted_at ? Date.parse(c.job.posted_at) : -Infinity);
+
+/** Best match: highest score, ties newest posted. Newest: latest posted, ties highest score. */
+export function sortCards(list: ApplicationCard[], by: SortBy): ApplicationCard[] {
+  const score = (a: ApplicationCard, b: ApplicationCard) => b.score - a.score;
+  const posted = (a: ApplicationCard, b: ApplicationCard) => postedMs(b) - postedMs(a) || 0;
+  return [...list].sort(by === "newest" ? (a, b) => posted(a, b) || score(a, b) : (a, b) => score(a, b) || posted(a, b));
+}
+
+function savedSort(): SortBy {
+  try {
+    return localStorage.getItem(SORT_KEY) === "newest" ? "newest" : "score";
+  } catch {
+    return "score";
+  }
+}
+
 /** Puts `card` back in a list in score order (the server's primary sort). */
 function insertByScore(list: ApplicationCard[], card: ApplicationCard): ApplicationCard[] {
   const rest = list.filter((c) => c.id !== card.id);
@@ -156,6 +175,15 @@ export default function Review() {
   const qc = useQueryClient();
   const { show } = useToast();
   const { seg, setSeg, filters, toggle, setOne, clearAll } = useReviewState();
+  const [sortBy, setSortBy] = useState<SortBy>(savedSort);
+  const changeSort = (next: SortBy) => {
+    setSortBy(next);
+    try {
+      localStorage.setItem(SORT_KEY, next);
+    } catch {
+      /* private mode: the choice lasts this visit */
+    }
+  };
   const [query, setQuery] = useUrlText("q");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [placeQuery, setPlaceQuery] = useState("");
@@ -265,8 +293,8 @@ export default function Review() {
     ...(filters.rating !== null ? [{ key: "rating", label: `Hide ★ below ${filters.rating}`, remove: () => setOne("rating", filters.rating!) }] : []),
   ];
   const shown: Lists = {
-    ready: lists.ready.filter((c) => matches(c, query, filters)),
-    needs_answer: lists.needs_answer.filter((c) => matches(c, query, filters)),
+    ready: sortCards(lists.ready.filter((c) => matches(c, query, filters)), sortBy),
+    needs_answer: sortCards(lists.needs_answer.filter((c) => matches(c, query, filters)), sortBy),
     skipped: lists.skipped.filter((c) => matches(c, query, filters)),
   };
   const list = shown[seg];
@@ -321,6 +349,17 @@ export default function Review() {
     <div className="screen review" ref={scroll.ref} onScroll={scroll.onScroll}>
       <div className="tr-head">
         <h2>Review</h2>
+        {seg !== "skipped" && (
+          <Segmented<SortBy>
+            label="Sort jobs"
+            value={sortBy}
+            onChange={changeSort}
+            options={[
+              { value: "score", label: "Best match" },
+              { value: "newest", label: "Newest" },
+            ]}
+          />
+        )}
       </div>
       <div className="searchbox">
         <input

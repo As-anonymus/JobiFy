@@ -939,3 +939,24 @@ describe("Review state and refreshes", () => {
     expect(link).toHaveAttribute("href", `mailto:hr@acme.com?subject=${encodeURIComponent("Application: " + inv.job.title)}`);
   });
 });
+
+describe("Review sort", () => {
+  const job = (c: ApplicationCard, id: number, title: string, score: number, hours: number): ApplicationCard =>
+    ({ ...c, id, score, job: { ...c.job, title, posted_at: ago(hours) } });
+  const NAMES = ["Old strong", "Fresh strong", "Fresh weak"];
+  const titles = () => screen.getAllByRole("article").map((a) => NAMES.find((n) => a.textContent?.includes(n)));
+
+  test("best match by default; Newest puts the latest posted first and is remembered", async () => {
+    localStorage.removeItem("review.sort");
+    const old = job(CARD_92, 1, "Old strong", 90, 72);
+    const fresh = job(CARD_60, 2, "Fresh weak", 50, 1);
+    const freshStrong = job(CARD_60, 3, "Fresh strong", 80, 1);
+    mockFetch({ ...base, "/api/review": rv([old, freshStrong, fresh]) });
+    renderAt("/review");
+    await card("Old strong");
+    expect(titles()).toEqual(["Old strong", "Fresh strong", "Fresh weak"]);
+    await userEvent.click(screen.getByRole("button", { name: "Newest" }));
+    expect(titles()).toEqual(["Fresh strong", "Fresh weak", "Old strong"]);
+    expect(localStorage.getItem("review.sort")).toBe("newest");
+  });
+});
