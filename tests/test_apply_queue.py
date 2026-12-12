@@ -820,3 +820,20 @@ async def test_sent_back_to_review_notifies(session, make_application, tmp_path,
     await _li_queue(session, tmp_path, li)._run("linkedin")
     assert [c[0] for c in calls] == ["sent_back"]
     assert calls[0][1] == "Sent back to Review" and "company site" in calls[0][2] and calls[0][3] == "/review"
+
+
+async def test_scan_error_does_not_hold_applies(session, make_application, make_queue, at):
+    """A failed scan (the network dropped) says nothing about applying: the queue goes on.
+    Only the apply circuit breaker's stop holds it."""
+    app = make_application(status="queued")
+    adapter = FakeApplyAdapter()
+    q = make_queue(adapter)
+    state = session.get(PortalState, "naukri")
+    state.health, state.last_error = "error", "navigation failed: Page.goto: net::ERR_INTERNET_DISCONNECTED"
+    session.commit()
+    assert ApplyQueue.wait_reason(session, "naukri") is None
+    await q._run("naukri")
+    assert adapter.applied == [app.job_id]
+    state.health, state.last_error = "error", "Stopped after 3 failures in a row: No apply response"
+    session.commit()
+    assert ApplyQueue.wait_reason(session, "naukri") == state.last_error

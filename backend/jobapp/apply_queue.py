@@ -93,8 +93,10 @@ def _hold(session: Session, portal: str, now: datetime) -> str | None:
         return PAUSED
     if state is not None and state.health == "needs_login":
         return _needs_login(portal)
-    if state is not None and state.health == "error":
-        return state.last_error or f"{portal.capitalize()} stopped after an error"
+    # Only the apply circuit breaker's stop holds the queue. A scan error (the network dropped, a
+    # search page failed) says nothing about applying, and the next good scan clears it anyway.
+    if state is not None and state.health == "error" and (state.last_error or "").startswith(STOPPED_PREFIX):
+        return state.last_error
     ps = _portal_settings(session, portal)
     if not is_active(ps, now):
         return OUTSIDE_HOURS
