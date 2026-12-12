@@ -162,6 +162,16 @@ class Candidate:
     posting: JobPosting
     profile_id: int
     match: MatchResult
+    # Listed with a title only: the keyword minimum is checked once the detail page is read.
+    rescore: bool = False
+
+
+# Portals whose search results carry no job text: their keyword score waits for the detail page.
+TEXT_FROM_DETAILS = frozenset({"workday"})
+
+
+def text_later(p: JobPosting) -> bool:
+    return p.portal in TEXT_FROM_DETAILS and not p.description.strip() and not p.skills
 
 
 def _stale_pro_invite(p: JobPosting, now: datetime) -> bool:
@@ -211,7 +221,7 @@ def select_new_matches(
                     best = (m, prof.id)
                     break
                 continue
-            m = evaluate(p, prof, now)
+            m = evaluate(p, prof, now, check_score=not text_later(p))
             if m is not None and (best is None or m.score > best[0].score):
                 best = (m, prof.id)
         if best is None:
@@ -220,7 +230,7 @@ def select_new_matches(
 
         seen_ids.add(ident)
         seen_keys.add(key)
-        out.append(Candidate(posting=p, profile_id=best[1], match=best[0]))
+        out.append(Candidate(posting=p, profile_id=best[1], match=best[0], rescore=text_later(p)))
         stats["new"] += 1
     return out, stats
 

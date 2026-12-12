@@ -1173,3 +1173,53 @@ async def test_halt_of_another_portal_leaves_the_scan_running(engine, monkeypatc
         await asyncio.wait_for(run, 2)
     finally:
         sched.shutdown()
+
+
+class DescAdapter(FakeAdapter):
+    """Workday-like: the list has titles only; the detail page has the description."""
+    def __init__(self, descs, **k):
+        super().__init__(name="workday", **k)
+        self.descs, self.fetched = descs, []
+
+    async def fetch_details(self, p):
+        from jobapp.portals.base import JobDetail
+        self.fetched.append(p.portal_job_id)
+        d = self.descs[p.portal_job_id]
+        if isinstance(d, Exception):
+            raise d
+        return JobDetail(description=d)
+
+
+def _wd_title_only(req, title="Senior Data Scientist"):
+    return posting(f"acme:{req}", portal="workday", title=title, skills=(), description="",
+                   work_mode=None, exp_min=None, exp_max=None, location_text="Pune, India",
+                   url=f"https://acme.wd3.myworkdayjobs.com/Careers/job/Pune/DS_{req}")
+
+
+async def test_workday_title_only_jobs_are_scored_on_their_description(session, profile_row):
+    """One keyword in the title is not enough on its own; the description decides."""
+    adapter = DescAdapter({"acme:JR1": "Build Machine Learning models", "acme:JR2": "Run sales reports"},
+                          postings=[_wd_title_only("JR1"), _wd_title_only("JR2", title="Lead Data Scientist")])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert [j for (j,) in session.execute(select(Job.portal_job_id))] == ["acme:JR1"]
+    assert stats["new"] == 1 and stats["filtered"] == 1
+    from jobapp.models import SeenPosting
+    assert session.scalar(select(SeenPosting.reason).where(SeenPosting.portal_job_id == "acme:JR2")) == "filtered"
+    await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert adapter.fetched == ["acme:JR1", "acme:JR2"]  # neither is fetched again
+
+
+async def test_workday_title_only_job_waits_when_its_details_fail(session, profile_row):
+    adapter = DescAdapter({"acme:JR1": RuntimeError("timed out")}, postings=[_wd_title_only("JR1")])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert session.scalar(select(func.count()).select_from(Job)) == 0 and stats["new"] == 0
+    adapter.descs["acme:JR1"] = "Machine Learning platform"
+    await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert session.scalar(select(func.count()).select_from(Job)) == 1
+
+
+async def test_workday_title_only_job_still_needs_the_hard_rules(session, profile_row):
+    wrong_city = posting("acme:JR1", portal="workday", skills=(), work_mode=None, location_text="Delhi")
+    adapter = DescAdapter({}, postings=[wrong_city])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert stats["filtered"] == 1 and adapter.fetched == []

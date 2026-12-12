@@ -80,6 +80,9 @@ def _city_names(loc: str) -> frozenset[str]:
     return frozenset({loc})
 
 
+_MANY_LOCATIONS = re.compile(r"\d+ locations?")
+
+
 def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     locations = tuple(loc for loc in locations if not is_stray_location(loc))
     if not locations:
@@ -88,8 +91,8 @@ def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     if posting.work_mode and posting.work_mode.lower() == "remote" and "remote" in lowered:
         return True
     text = posting.location_text.lower()
-    if not text.strip():
-        return True
+    if not text.strip() or _MANY_LOCATIONS.fullmatch(text.strip()):
+        return True  # no location, or Workday's "2 Locations": unknown, not a mismatch
     return any(loc != "remote" and any(_has_word(text, name) for name in _city_names(loc)) for loc in lowered)
 
 
@@ -147,7 +150,9 @@ def evaluate_hard_rules(posting: JobPosting, profile: ProfileSpec) -> MatchResul
     return MatchResult(score=100, matched_keywords=())
 
 
-def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime) -> MatchResult | None:
+def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime,
+             check_score: bool = True) -> MatchResult | None:
+    """`check_score=False`: every rule but the keyword minimum, for a job whose text comes later."""
     if _blocked(posting, profile):
         return None
 
@@ -170,6 +175,6 @@ def evaluate(posting: JobPosting, profile: ProfileSpec, now: datetime) -> MatchR
     haystack = "\n".join([posting.title, *posting.skills, posting.description])
     matched = tuple(k for k in profile.keywords if k.strip() and _has_word(haystack, k))
     score = min(100, round(100 * len(matched) / min(len(profile.keywords), 5))) if profile.keywords else 100
-    if score < profile.min_score:
+    if check_score and score < profile.min_score:
         return None
     return MatchResult(score=score, matched_keywords=matched)

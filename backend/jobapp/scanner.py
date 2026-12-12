@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import logging
 import random
 from collections.abc import Awaitable, Callable
@@ -14,6 +15,7 @@ from .browser import BrowserManager
 from .companies import note_ratings
 from .apify import ACTORS, ApifyAuthError, ApifyCreditError, BudgetSkip
 from .ingest import absorb_invite, is_invite, already_stored, remember_seen, select_new_matches, store_match
+from .matching import evaluate
 from . import push
 from .locks import PortalLocks
 from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile, ScanLog
@@ -123,6 +125,7 @@ async def run_scan(
         return {"seen": 0, "duplicate": 0, "filtered": 0, "new": 0}
     specs = [p.to_spec() for p in profiles]
     by_id = {p.id: p for p in profiles}
+    spec_by_id = {s.id: s for s in specs}
     # LinkedIn jobs are applied by the apply queue's LinkedIn adapter (the scan adapter is the Apify source).
     can_apply = supports_apply(adapter) or adapter.name == "linkedin"
 
@@ -204,6 +207,19 @@ async def run_scan(
                 stats["duplicate"] += 1
                 stats["new"] -= 1
                 continue
+            if c.rescore:
+                if not detail.complete:  # no text to score yet: try again next scan
+                    stats["new"] -= 1
+                    stats["deferred"] += 1
+                    continue
+                full = replace(c.posting, description=detail.description)
+                m = evaluate(full, spec_by_id[c.profile_id], now)
+                if m is None:
+                    remember_seen(session, c.posting, "filtered", now)
+                    stats["new"] -= 1
+                    stats["filtered"] += 1
+                    continue
+                c = replace(c, match=m)
             profile = by_id[c.profile_id]
             store_match(session, c, detail, now,
                         auto_apply=can_apply and profile.auto_apply_for(adapter.name),

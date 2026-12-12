@@ -233,3 +233,10 @@ def test_hard_rules_use_city_aliases():
 
     assert evaluate_hard_rules(posting(location_text="Bengaluru", work_mode=None), spec(locations=("Bangalore",))) is not None
     assert evaluate_hard_rules(posting(location_text="Chennai", work_mode=None), spec(locations=("Bangalore",))) is None
+
+
+def test_workday_n_locations_is_an_unknown_location():
+    from helpers import posting, spec
+    from jobapp.matching import _location_ok
+    assert _location_ok(posting(location_text="2 Locations"), spec().locations)
+    assert not _location_ok(posting(location_text="Delhi"), spec().locations)
