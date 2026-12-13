@@ -1025,3 +1025,49 @@ async def test_only_the_first_work_experience_entry_is_current():
     out, driver = await run_wx([cur(7), cur(5), cur(9)], wx_bank(to=""))
     assert driver.calls == [("check", "workExperience-5--currentlyWorkHere")]
     assert out.reread
+
+
+# --- TVH: the saved answer is not an option of this tenant's searchable list ---
+
+class SearchDriver(AutoDriver):
+    """Results depend on the search text; `auto` maps a search to the hit it selects by itself."""
+
+    def __init__(self, by_search, auto=None):
+        super().__init__({"education-1--fieldOfStudy": auto or {}})
+        self.by_search = by_search
+
+    async def prompt_options(self, field, search):
+        hit = self.auto.get(field.automation_id, {}).get(search)
+        if hit is not None:
+            return await super().prompt_options(field, search)
+        self.calls.append(("search", field.automation_id, search))
+        return tuple(self.by_search.get(search, ()))
+
+
+TVH_STUDY = F("education-1--fieldOfStudy", "Field of Study", "choice", required=True)
+CS = [E("Field of study", "Computer Science", ["field of study"], "choice")]
+
+
+async def test_no_result_for_the_saved_answer_offers_the_lists_own_options():
+    driver = SearchDriver({"Computer": ("Computer and Information Sciences", "Computer Engineering")})
+    out, _ = await run([TVH_STUDY], CS, driver)
+    assert [c[2] for c in driver.calls if c[0] == "search"] == ["Computer Science", "Computer"]
+    assert driver.fills() == []
+    assert out.unknown == (Question("Field of study", "choice",
+                                    ("Computer and Information Sciences", "Computer Engineering")),)
+
+
+async def test_a_wrong_automatic_pick_is_undone_and_offered_with_the_others():
+    driver = SearchDriver({"Computer": ("Computer Engineering",)},
+                          auto={"Computer Science": "Computer Science and Engineering"})
+    out, _ = await run([TVH_STUDY], CS, driver)
+    assert ("unpick", "education-1--fieldOfStudy", "Computer Science and Engineering") in driver.calls
+    assert out.unknown == (Question("Field of study", "choice",
+                                    ("Computer Science and Engineering", "Computer Engineering")),)
+
+
+async def test_a_one_word_answer_with_no_result_is_still_asked_as_text():
+    driver = SearchDriver({})
+    out, _ = await run([TVH_STUDY], [E("Field of study", "Biology", ["field of study"], "choice")], driver)
+    assert [c[2] for c in driver.calls if c[0] == "search"] == ["Biology"]
+    assert out.unknown == (Question("Field of study", "text", ()),)

@@ -730,7 +730,8 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
                     continue
                 await _undo(driver, a.field, auto.label, delay)
                 if a.field.required:
-                    unknown.append((i, Question(text, "text")))
+                    offer = tuple(dict.fromkeys((auto.label, *await _browse(driver, a.field, a.value, delay))))
+                    unknown.append((i, Question(text, "choice", offer)))
                 continue
             if len(options) == 1:  # round 7: a lone result is taken only when it is exactly the answer
                 label = options[0] if _exact_hit(a, options[0]) else None
@@ -741,6 +742,7 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
             if label:
                 ready.append(replace(a, label=str(label)))
             elif a.field.required:
+                options = options or await _browse(driver, a.field, a.value, delay)
                 unknown.append((i, Question(text, "choice", options) if options else Question(text, "text")))
     except (FillError, PlaywrightError) as e:
         return FillOutcome((), _unique(unknown), _reason(e))
@@ -785,6 +787,21 @@ async def _source_by_search(driver, f: FieldView, delay: Delay) -> tuple[str | N
                 if pattern.search(option):
                     return search, option
     return None
+
+
+async def _browse(driver, f: FieldView, answer: str, delay: Delay) -> tuple[str, ...]:
+    """The saved answer found no option (TVH has no "Computer Science"): search its first word, so the
+    owner picks from this list's own options instead of typing the same answer again. Nothing stays
+    selected: an automatic pick is undone and offered."""
+    words = re.findall(r"[^\W_]{3,}", answer)
+    if not words or norm(words[0]) == norm(answer):
+        return ()
+    await delay()
+    try:
+        return await driver.prompt_options(f, words[0])
+    except AutoChosen as auto:
+        await _undo(driver, f, auto.label, delay)
+        return (auto.label,)
 
 
 async def _undo(driver, f: FieldView, label: str, delay: Delay) -> None:
