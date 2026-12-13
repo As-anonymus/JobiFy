@@ -21,7 +21,7 @@ from . import push
 from .locks import PortalLocks
 from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile, ScanLog
 from .pacing import is_active, next_scan_delay, seconds_until_active
-from .portals.base import (LINKEDIN_NEEDS_LOGIN_MESSAGE, SOURCE_LABELS, JobDetail, JobPosting, PortalAdapter, PortalError,
+from .portals.base import (HANDOFF_KINDS, LINKEDIN_NEEDS_LOGIN_MESSAGE, SOURCE_LABELS, JobDetail, JobPosting, PortalAdapter, PortalError,
                            PortalNeedsLogin, supports_apply)
 from .portals.text import extract_emails
 from .timeutil import now_utc
@@ -109,9 +109,11 @@ async def run_scan(
     now: datetime,
     detail_delay: Callable[[], Awaitable[None]],
     profile_delay: Callable[[], Awaitable[None]],
-    handoff_can_apply: bool = False,
+    handoff_can_apply: bool | dict[str, bool] = False,
 ) -> dict:
-    """`handoff_can_apply`: the Workday adapter can apply, so Naukri jobs redirecting to Workday may auto-queue."""
+    """`handoff_can_apply`: per hand-off robot (a bare bool: Workday), whether it can apply, so jobs whose
+    link goes to it may auto-queue."""
+    can_handoff = handoff_can_apply if isinstance(handoff_can_apply, dict) else {"workday": handoff_can_apply}
     state = _state(session, adapter.name)
     app_settings = session.get(AppSettings, 1)
     if app_settings is not None and app_settings.paused:
@@ -227,7 +229,8 @@ async def run_scan(
             profile = by_id[c.profile_id]
             store_match(session, c, detail, now,
                         auto_apply=can_apply and profile.auto_apply_for(adapter.name),
-                        handoff_auto_apply=handoff_can_apply and profile.auto_apply_for("workday"))
+                        handoff_auto_apply={k: bool(can_handoff.get(k)) and profile.auto_apply_for(k)
+                                            for k in HANDOFF_KINDS})
     except PortalNeedsLogin:
         session.rollback()
         if state.health != "needs_login":
@@ -413,7 +416,8 @@ class ScanScheduler:
                         await asyncio.wait_for(
                             run_scan(session, self._adapters[portal], now_utc(),
                                      self._detail_delay, self._profile_delay,
-                                     handoff_can_apply=supports_apply(self._adapters.get("workday"))),
+                                     handoff_can_apply={k: supports_apply(self._adapters.get(k))
+                                                        for k in HANDOFF_KINDS}),
                             timeout=self._scan_timeout,
                         )
                 except asyncio.CancelledError:
@@ -439,11 +443,12 @@ class ScanScheduler:
                         self._after_scan(portal)
                     except Exception:
                         log.exception("after-scan hook for %s failed", portal)
-                if portal != "workday" and "workday" in self._adapters:
-                    try:  # a scan can queue jobs handed off to Workday
-                        self._after_scan("workday")
-                    except Exception:
-                        log.exception("after-scan hook for workday failed")
+                for kind in HANDOFF_KINDS:
+                    if portal != kind and kind in self._adapters:
+                        try:  # a scan can queue jobs handed off to Workday / Greenhouse
+                            self._after_scan(kind)
+                        except Exception:
+                            log.exception("after-scan hook for %s failed", kind)
             try:
                 self._reschedule(session, portal)
             except Exception:

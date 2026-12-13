@@ -71,7 +71,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                 app.state.scheduler = ScanScheduler(lambda: Session(engine), {**adapters, **sources}, browser=browser,
                                                     locks=locks, after_scan=app.state.apply_queue.kick)
                 app.state.link_checker = LinkChecker(lambda: Session(engine), browser, locks,
-                                                     on_workday=lambda: app.state.apply_queue.kick("workday"))
+                                                     on_handoff=lambda kind: app.state.apply_queue.kick(kind))
                 app.state.mail_worker = MailWorker(lambda: Session(engine),
                                                    lambda: build_gmail_client(settings, mail_http),
                                                    settings=settings)

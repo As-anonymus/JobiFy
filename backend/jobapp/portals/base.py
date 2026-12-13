@@ -111,11 +111,19 @@ def supports_apply(adapter: object) -> bool:
     return hasattr(adapter, "apply")
 
 
+# Apply links another portal's robot takes over (Job.external_kind values with their own queue).
+HANDOFF_KINDS = ("workday", "greenhouse")
+
+
 def external_kind(url: str | None) -> str | None:
     if not url:
         return None
+    from jobapp.portals.greenhouse.urls import parse_job_url
+
     host = (urlparse(url).hostname or "").lower()
-    return "workday" if (host == "myworkdayjobs.com" or host.endswith(".myworkdayjobs.com")) else "other"
+    if host == "myworkdayjobs.com" or host.endswith(".myworkdayjobs.com"):
+        return "workday"
+    return "greenhouse" if parse_job_url(url) is not None else "other"
 
 
 FOUND_VIA_LABELS = {
@@ -143,14 +151,14 @@ def found_via_label(key: str | None) -> str:
 
 def apply_portal(job: Job) -> str:
     """The portal whose queue, adapter, cap and hours apply this job: a Naukri job that redirects
-    to a Workday careers site is applied by the Workday adapter."""
-    return "workday" if job.external_kind == "workday" else job.portal
+    to a Workday careers site is applied by the Workday adapter (Greenhouse likewise)."""
+    return job.external_kind if job.external_kind in HANDOFF_KINDS else job.portal
 
 
 SOURCE_LABELS = {"linkedin": "LinkedIn", "careers": "Company careers", "linkedin_posts": "LinkedIn post"}
 # The portals whose jobs the apply queue can work (an adapter with `apply`); every other portal's
 # jobs are applied by the owner on the site.
-APPLY_PORTALS = ("naukri", "workday")
+APPLY_PORTALS = ("naukri", "workday", "greenhouse")
 
 
 def is_linkedin_url(url: str | None) -> bool:
@@ -162,19 +170,23 @@ def can_queue(job: Job) -> bool:
     """True when an apply adapter handles this job: a native Naukri job, a Workday job, a job
     handed off to Workday, or a LinkedIn job on linkedin.com (an Easy Apply candidate). A source job
     (LinkedIn, careers, post) with any other link never is."""
-    if job.external_kind == "workday":
+    if job.external_kind in HANDOFF_KINDS:
         return True
     if job.portal == "linkedin":
         return is_linkedin_url(job.external_url)
     return job.portal in APPLY_PORTALS
 
 
+_HANDOFF_LABELS = {"workday": "Workday", "greenhouse": "Greenhouse"}
+
+
 def portal_label(job: Job) -> str:
+    to = _HANDOFF_LABELS.get(job.external_kind or "")
     if job.portal in SOURCE_LABELS:
         base = SOURCE_LABELS[job.portal]
-        return f"{base} \u2192 Workday" if job.external_kind == "workday" else base
-    if job.portal == "naukri" and job.external_kind == "workday":
-        return "Naukri \u2192 Workday"
+        return f"{base} \u2192 {to}" if to else base
+    if job.portal == "naukri" and to:
+        return f"Naukri \u2192 {to}"
     if job.portal == "naukri" and job.external_kind is not None:
         return "Naukri \u2192 company site"
     return job.portal.capitalize()
@@ -186,6 +198,7 @@ def routed_to(portal: str):
 
     from jobapp.models import Job as JobRow
 
-    if portal == "workday":
-        return or_(JobRow.portal == "workday", JobRow.external_kind == "workday")
-    return and_(JobRow.portal == portal, or_(JobRow.external_kind.is_(None), JobRow.external_kind != "workday"))
+    if portal in HANDOFF_KINDS:
+        return or_(JobRow.portal == portal, JobRow.external_kind == portal)
+    return and_(JobRow.portal == portal,
+                or_(JobRow.external_kind.is_(None), JobRow.external_kind.not_in(HANDOFF_KINDS)))

@@ -702,7 +702,7 @@ async def test_closed_job_is_skipped_not_failed(session, make_application, tmp_p
 async def test_external_result_other_becomes_company_site(session, make_application, tmp_path, at):
     app = _li_app(make_application)
     session.commit()
-    url = "https://boards.greenhouse.io/globex/jobs/1234567"
+    url = "https://jobs.globex.com/careers/1234567"
     li = FakeApplyAdapter([ApplyResult("failed", reason="Not Easy Apply", external_url=url)], name="linkedin")
     q = _li_queue(session, tmp_path, li)
     await q._run("linkedin")
@@ -837,3 +837,20 @@ async def test_scan_error_does_not_hold_applies(session, make_application, make_
     state.health, state.last_error = "error", "Stopped after 3 failures in a row: No apply response"
     session.commit()
     assert ApplyQueue.wait_reason(session, "naukri") == state.last_error
+
+
+async def test_external_result_greenhouse_hands_off_to_greenhouse(session, make_application, tmp_path, at):
+    from sqlalchemy import select
+
+    from jobapp.models import GreenhouseCompany
+
+    app = _li_app(make_application)
+    session.commit()
+    url = "https://boards.greenhouse.io/globex/jobs/1234567"
+    li = FakeApplyAdapter([ApplyResult("failed", reason="Not Easy Apply", external_url=url)], name="linkedin")
+    q = _li_queue(session, tmp_path, li)
+    await q._run("linkedin")
+    session.expire_all()
+    app = session.get(Application, app.id)
+    assert app.status == "queued" and app.job.external_kind == "greenhouse"
+    assert session.scalars(select(GreenhouseCompany.token)).all() == ["globex"]

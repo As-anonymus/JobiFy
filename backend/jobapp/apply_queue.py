@@ -19,7 +19,7 @@ from .locks import PortalLocks
 from .models import (AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
                      PortalState)
 from .pacing import is_active, seconds_until_active
-from .portals.base import (SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
+from .portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
                            supports_apply)
 from .scanner import DROP_TIMEOUT_SECONDS, STOPPED_PREFIX, needs_login_message
 from .takeover import TakeoverRegistry, TakeoverSession
@@ -341,8 +341,9 @@ class ApplyQueue:
             session.commit()
             # Only once committed: if the commit fails, _record_failure counts this job instead.
             self._failure_streak[portal] = streak
-            if result is not None and external_kind(result.external_url) == "workday":
-                self.kick("workday")  # a job handed off to Workday is waiting there
+            handed = external_kind(result.external_url) if result is not None else None
+            if handed in HANDOFF_KINDS:
+                self.kick(handed)  # a job handed off to Workday / Greenhouse is waiting there
             self._end_takeover(takeover, app.status)
         except Exception as e:
             log.exception("recording the result for application %s failed", app_id)
@@ -504,14 +505,14 @@ class ApplyQueue:
     def _hand_off(session: Session, app: Application, url: str) -> tuple[str, str]:
         """The job has no Easy Apply: its Apply link is where it is applied. Workday goes to the Workday
         queue; any other site becomes a company-site job for the owner. Never counted as applied."""
-        from .ingest import _upsert_workday_company
+        from .ingest import upsert_handoff_company
 
         job = app.job
         job.external_url, job.external_kind = url, external_kind(url)
-        if job.external_kind == "workday":
+        if job.external_kind in HANDOFF_KINDS:
             app.status, app.last_error = "queued", ""
-            _upsert_workday_company(session, url, job.company, job.portal)
-            return "queued", "handed off to Workday"
+            upsert_handoff_company(session, url, job.company, job.portal)
+            return "queued", f"handed off to {job.external_kind.capitalize()}"
         app.status, app.last_error = "matched", NOT_EASY_APPLY
         return "failed", NOT_EASY_APPLY
 

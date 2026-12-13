@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from .matching import MatchResult, ProfileSpec, evaluate, evaluate_hard_rules, reject_reason
 from .models import SOURCE_PORTALS, Application, ApplicationEvent, Job, SeenPosting, WorkdayCompany
-from .portals.base import JobDetail, JobPosting, can_queue, external_kind
+from .portals.base import HANDOFF_KINDS, JobDetail, JobPosting, can_queue, external_kind
 from .portals.workday.urls import normalise_workday_url, parse_careers_url, workday_requisition
 
 DEDUPE_WINDOW = timedelta(days=30)
@@ -108,6 +108,28 @@ def _upsert_workday_company(session: Session, external_url: str, name: str, sour
     if exists is None:
         session.add(WorkdayCompany(name=name, careers_url=f"https://{site.host}/{site.site}", host=site.host,
                                    tenant=site.tenant, site=site.site, source=source, enabled=True))
+
+
+def _upsert_greenhouse_company(session: Session, external_url: str, name: str, source: str = "naukri") -> None:
+    from .models import GreenhouseCompany
+    from .portals.greenhouse.urls import parse_job_url
+
+    job = parse_job_url(external_url)
+    if job is None:
+        return
+    exists = session.scalar(select(GreenhouseCompany.id).where(GreenhouseCompany.token == job.token,
+                                                               GreenhouseCompany.api_host == job.api_host))
+    if exists is None:
+        session.add(GreenhouseCompany(name=name, token=job.token, api_host=job.api_host, source=source))
+
+
+def upsert_handoff_company(session: Session, url: str, name: str, source: str) -> None:
+    """A hand-off link puts its company on that robot's scan list (Workday tenants, Greenhouse boards)."""
+    kind = external_kind(url)
+    if kind == "workday":
+        _upsert_workday_company(session, url, name, source)
+    elif kind == "greenhouse":
+        _upsert_greenhouse_company(session, url, name, source)
 
 
 def is_invite(p: JobPosting) -> bool:
@@ -262,7 +284,7 @@ def _exists(session: Session, p: JobPosting, key: str, cutoff: datetime) -> bool
 
 
 def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime,
-                auto_apply: bool = False, handoff_auto_apply: bool = False) -> Application:
+                auto_apply: bool = False, handoff_auto_apply: bool | dict[str, bool] = False) -> Application:
     p = c.posting
     job = Job(
         portal=p.portal,
@@ -292,13 +314,15 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
     # A fallback detail (complete=False) has no external_url, so it may be a company-site job: Review.
     # A Workday redirect queues for the Workday adapter (its own auto-apply decision); any other
     # external kind is Review.
-    wanted = {None: auto_apply, "workday": handoff_auto_apply}.get(job.external_kind, False)
+    # A bare bool is the Workday decision (older callers); a dict decides per hand-off robot.
+    handoff = handoff_auto_apply if isinstance(handoff_auto_apply, dict) else {"workday": handoff_auto_apply}
+    wanted = auto_apply if job.external_kind is None else handoff.get(job.external_kind, False)
     if p.portal == "linkedin" and job.external_kind == "other":
         wanted = auto_apply  # can_queue then admits only a linkedin.com link (an Easy Apply candidate)
     # Form and mail invites need the owner (a form to fill, a mail to send): always Review.
     queued = wanted and can_queue(job) and detail.complete and (p.invite is None or p.invite.kind == "direct")
-    if p.portal in ("naukri", *SOURCE_PORTALS) and job.external_kind == "workday":
-        _upsert_workday_company(session, detail.external_url, p.company, p.portal)
+    if p.portal in ("naukri", *SOURCE_PORTALS) and job.external_kind in HANDOFF_KINDS:
+        upsert_handoff_company(session, detail.external_url, p.company, p.portal)
     app = Application(
         job=job,
         profile_id=c.profile_id,

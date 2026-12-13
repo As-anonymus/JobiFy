@@ -97,14 +97,14 @@ def make(session, fx, make_application):
     return job_app
 
 
-def checker(session, fx, waits=None, on_workday=None):
+def checker(session, fx, waits=None, on_handoff=None):
     waits = [] if waits is None else waits
 
     async def sleep(s):
         waits.append(s)
 
     return LinkChecker(lambda: Session(session.get_bind()), fx, PortalLocks(), random.Random(1),
-                       on_workday=on_workday, sleep=sleep)
+                       on_handoff=on_handoff, sleep=sleep)
 
 
 def link(n):
@@ -125,14 +125,14 @@ async def test_linkcheck_workday_link_adds_company_and_routes_job(session, fx, m
     session.commit()
     fx.pages[link("1")] = (WD_HTML, link("1"))
     kicked = []
-    stats = await checker(session, fx, on_workday=lambda: kicked.append(1)).run_once()
+    stats = await checker(session, fx, on_handoff=lambda kind: kicked.append(kind)).run_once()
     assert stats == {"checked": 1, "workday": 1, "easy": 0, "other": 0}
     session.expire_all()
     job = session.get(Job, app.job_id)
     assert (job.external_url, job.external_kind) == (WD, "workday") and job.link_checked_at is not None
     [company] = session.scalars(select(WorkdayCompany)).all()
     assert company.source == "linkedin" and company.host == "acme.wd3.myworkdayjobs.com"
-    assert session.get(Application, app.id).status == "queued" and kicked == [1]
+    assert session.get(Application, app.id).status == "queued" and kicked == ["workday"]
     assert ApplyQueue.queued_count(session, "workday") == 1 and ApplyQueue.queued_count(session, "linkedin") == 0
     [row] = logs(session)
     assert row.stats == stats

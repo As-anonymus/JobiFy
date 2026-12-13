@@ -576,7 +576,7 @@ async def test_scan_also_kicks_workday_queue(engine, monkeypatch):
     monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
 
     async def fake_run_scan(*a, **k):
-        assert k["handoff_can_apply"] is True
+        assert k["handoff_can_apply"]["workday"] is True
         return {}
 
     monkeypatch.setattr(scanner, "run_scan", fake_run_scan)

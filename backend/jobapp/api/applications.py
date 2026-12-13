@@ -17,7 +17,7 @@ from jobapp.chips import chips_for
 from jobapp.companies import company_summary
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, Job, Mail
-from jobapp.portals.base import (SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, is_linkedin_url,
+from jobapp.portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, is_linkedin_url,
                                  portal_label)
 from jobapp.takeover import site_takeover_eligible, takeover_eligible
 from jobapp.timeutil import local_tz, now_utc
@@ -115,7 +115,7 @@ def queue_block(app: Application) -> str | None:
     if msg:
         return msg
     linkedin = app.job.portal == "linkedin"
-    if (not linkedin and app.job.external_kind not in (None, "workday")) or not can_queue(app.job):
+    if (not linkedin and app.job.external_kind not in (None, *HANDOFF_KINDS)) or not can_queue(app.job):
         return "Apply on company site"
     if app.last_error == SUBMIT_UNCONFIRMED:  # may already be sent: never re-submit
         return "May already be applied — check LinkedIn's Applied jobs"

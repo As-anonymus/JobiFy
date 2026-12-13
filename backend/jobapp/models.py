@@ -16,9 +16,11 @@ APPLICATION_STATUSES = (
 )
 # Portals with PortalSettings (pacing). linkedin is also a discovery source (SOURCE_PORTALS), on its own
 # Apify schedule: its apply settings never move it onto the browser scan loop.
-PORTALS = ("naukri", "workday", "linkedin")
+PORTALS = ("naukri", "workday", "linkedin", "greenhouse")
 # Apify-backed discovery sources: own PortalState only, no apply caps or pacing fields.
 SOURCE_PORTALS = ("linkedin", "careers", "linkedin_posts")
+# Portals whose auto-apply never follows the profile's overall switch: the owner turns them on.
+OFF_UNTIL_SET = ("greenhouse",)
 
 
 def _tstamp(**kw):
@@ -43,13 +45,15 @@ class Profile(Base):
     min_score: Mapped[int] = mapped_column(default=40)
     min_ctc_lpa: Mapped[int | None] = mapped_column(default=None)
     auto_apply: Mapped[bool] = mapped_column(default=False)
-    portal_auto_apply: Mapped[dict] = mapped_column(JSON, default=lambda: {"workday": False})
+    portal_auto_apply: Mapped[dict] = mapped_column(JSON, default=lambda: {"workday": False, "greenhouse": False})
     email_template: Mapped[str] = mapped_column(default="")
     archived: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
 
     def auto_apply_for(self, portal: str) -> bool:
         override = (self.portal_auto_apply or {}).get(portal)
+        if override is None and portal in OFF_UNTIL_SET:
+            return False  # Greenhouse starts in Review even for profiles from before it existed
         return bool(self.auto_apply if override is None else override)
 
     def to_spec(self) -> "ProfileSpec":
@@ -98,7 +102,7 @@ class Job(Base):
     skills: Mapped[list[str]] = mapped_column(JSON, default=list)
     emails: Mapped[list[str]] = mapped_column(JSON, default=list)
     external_url: Mapped[str | None] = mapped_column(default=None)
-    external_kind: Mapped[str | None] = mapped_column(default=None)  # "workday" | "other"
+    external_kind: Mapped[str | None] = mapped_column(default=None)  # "workday" | "greenhouse" | "other"
     # When the daily LinkedIn Apply-link check last opened this job's page (None: not yet checked).
     link_checked_at: Mapped[datetime | None] = _tstamp(default=None)
     invite_kind: Mapped[str | None] = mapped_column(default=None)  # "direct" | "form" | "mail"
@@ -358,7 +362,8 @@ def _legacy_section_aliases(session: Session) -> None:
 
 # LinkedIn applies slowly: an account restriction is the risk, so a low cap and long gaps.
 PORTAL_SETTINGS_SEED = {"linkedin": {"daily_apply_cap": 10, "gap_min_seconds": 300, "gap_max_seconds": 900,
-                                     "linkcheck_daily_cap": 20}}
+                                     "linkcheck_daily_cap": 20},
+                        "greenhouse": {"daily_apply_cap": 10, "gap_min_seconds": 180, "gap_max_seconds": 480}}
 
 
 def ensure_defaults(session: Session) -> None:
@@ -410,6 +415,24 @@ class WorkdayCompany(Base):
     tenant: Mapped[str]
     site: Mapped[str]
     source: Mapped[str] = mapped_column(default="owner")  # owner | naukri
+    enabled: Mapped[bool] = mapped_column(default=True)
+    last_scan_at: Mapped[datetime | None] = _tstamp(default=None)
+    next_scan_at: Mapped[datetime | None] = _tstamp(default=None)
+    fail_streak: Mapped[int] = mapped_column(default=0)
+    last_error: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+
+class GreenhouseCompany(Base):
+    """A Greenhouse job board (company token) whose public Job Board API is scanned."""
+    __tablename__ = "greenhouse_companies"
+    __table_args__ = (UniqueConstraint("token", "api_host"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    token: Mapped[str]
+    api_host: Mapped[str] = mapped_column(default="boards-api.greenhouse.io")
+    source: Mapped[str] = mapped_column(default="owner")  # owner | naukri | linkedin | careers | ...
     enabled: Mapped[bool] = mapped_column(default=True)
     last_scan_at: Mapped[datetime | None] = _tstamp(default=None)
     next_scan_at: Mapped[datetime | None] = _tstamp(default=None)

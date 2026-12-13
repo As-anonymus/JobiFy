@@ -29,8 +29,8 @@ def test_init_db_seeds_and_is_idempotent(engine):
     db.init_db(engine)
     db.init_db(engine)
     with Session(engine) as s:
-        assert s.query(PortalSettings).count() == 3
-        assert s.query(PortalState).count() == 5
+        assert s.query(PortalSettings).count() == 4
+        assert s.query(PortalState).count() == 6
         assert s.query(AppSettings).count() == 1
 
 
@@ -46,7 +46,7 @@ def test_profile_defaults(session):
     p = Profile(name="DS", keywords=["Data Scientist"])
     session.add(p)
     session.flush()
-    assert (p.posted_within_days, p.min_score, p.auto_apply, p.portal_auto_apply) == (3, 40, False, {"workday": False})
+    assert (p.posted_within_days, p.min_score, p.auto_apply, p.portal_auto_apply) == (3, 40, False, {"workday": False, "greenhouse": False})
     assert p.block_words == [] and p.archived is False
     session.expire_all()
     assert session.get(Profile, p.id).created_at.tzinfo == timezone.utc
@@ -104,3 +104,22 @@ def test_linkedin_settings_seeded(session):
     assert (ps.active_start, ps.active_end) == ("09:00", "21:00")
     assert session.get(PortalState, "linkedin") is not None
     assert session.get(PortalSettings, "naukri").daily_apply_cap == 25  # others keep their defaults
+
+
+def test_greenhouse_auto_apply_is_off_until_the_owner_turns_it_on():
+    from jobapp.models import Profile
+
+    p = Profile(name="p", auto_apply=True, portal_auto_apply={"workday": False})  # a profile from before Greenhouse
+    assert p.auto_apply_for("naukri") and not p.auto_apply_for("workday")
+    assert not p.auto_apply_for("greenhouse")
+    p.portal_auto_apply = {"greenhouse": True}
+    assert p.auto_apply_for("greenhouse")
+
+
+def test_greenhouse_portal_rows_are_seeded(session):
+    from jobapp.models import PortalSettings, PortalState, ensure_defaults
+
+    ensure_defaults(session)
+    ps = session.get(PortalSettings, "greenhouse")
+    assert (ps.daily_apply_cap, ps.gap_min_seconds, ps.gap_max_seconds) == (10, 180, 480)
+    assert session.get(PortalState, "greenhouse") is not None

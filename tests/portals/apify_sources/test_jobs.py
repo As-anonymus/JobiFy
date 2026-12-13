@@ -88,7 +88,7 @@ def test_linkedin_maps_items_to_postings():
 
     other = postings["4000000002"]
     assert other.external_url == "https://boards.greenhouse.io/globex/jobs/1234567"
-    assert external_kind(other.external_url) == "other"
+    assert external_kind(other.external_url) == "greenhouse"
     assert other.posted_at == datetime(2026, 12, 9, tzinfo=timezone.utc)
     assert other.salary_text == "INR 20L - 30L"
     assert other.work_mode == "hybrid"
@@ -165,7 +165,7 @@ def test_careers_maps_items():
 
     gh = postings["gh-globex-555"]
     assert gh.external_url == "https://boards.greenhouse.io/globex/jobs/555"
-    assert external_kind(gh.external_url) == "other"
+    assert external_kind(gh.external_url) == "greenhouse"
     assert gh.work_mode == "office"
     assert gh.job_type == "contract"
     assert gh.salary_text == "INR 25,00,000 - 35,00,000"

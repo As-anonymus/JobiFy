@@ -451,7 +451,17 @@ def test_portal_and_found_via_labels(src_store):
     post = src_store("linkedin_posts", "P1", LI_URL).job
     assert portal_label(li) == "LinkedIn"
     assert portal_label(cw) == "Company careers → Workday"
-    assert portal_label(cg) == "Company careers"
+    assert portal_label(cg) == "Company careers → Greenhouse"
     assert portal_label(post) == "LinkedIn post"
     assert found_via_label("linkedin_post") == "LinkedIn post"
     assert found_via_label("linkedin") == "Search"
+
+
+def test_store_match_queues_a_greenhouse_link_only_when_greenhouse_auto_is_on(src_store, session):
+    from jobapp.models import GreenhouseCompany
+
+    assert src_store("careers", "G1", GH_URL, handoff_auto_apply={"greenhouse": True}).status == "queued"
+    assert src_store("careers", "G2", GH_URL, handoff_auto_apply={"workday": True}).status == "matched"
+    assert src_store("naukri", "G3", GH_URL, handoff_auto_apply={"greenhouse": False}).status == "matched"
+    [board] = session.scalars(select(GreenhouseCompany)).all()  # one board, added once
+    assert (board.token, board.api_host, board.source) == ("globex", "boards-api.greenhouse.io", "careers")

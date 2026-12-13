@@ -24,7 +24,7 @@ from jobapp.models import (AppSettings, Application, ApplicationEvent, Job, Port
                            ScanLog)
 from jobapp.pacing import is_active
 from jobapp.portals.closed import CLOSED_REASON, page_says_closed
-from jobapp.portals.base import (LINKEDIN_NEEDS_LOGIN_MESSAGE, PortalNeedsLogin, external_kind, is_linkedin_url)
+from jobapp.portals.base import (HANDOFF_KINDS, LINKEDIN_NEEDS_LOGIN_MESSAGE, PortalNeedsLogin, external_kind, is_linkedin_url)
 from jobapp.portals.linkedin.easy_apply import (EASY_APPLY, EXTERNAL_APPLY, PAGE_MS, raise_if_challenge,
                                                 unwrap_link)
 from jobapp.timeutil import local_day_bounds, now_utc
@@ -96,13 +96,13 @@ def pending_application_ids(session: Session, limit: int) -> list[int]:
 
 class LinkChecker:
     def __init__(self, session_factory: Callable[[], Session], browser: BrowserManager, locks: PortalLocks,
-                 rng: random.Random | None = None, *, on_workday: Callable[[], None] | None = None,
+                 rng: random.Random | None = None, *, on_handoff: Callable[[str], None] | None = None,
                  sleep=asyncio.sleep) -> None:
         self._session_factory = session_factory
         self._browser = browser
         self._locks = locks
         self._rng = rng or random.Random()
-        self._on_workday = on_workday
+        self._on_handoff = on_handoff
         self._sleep = sleep
         self._scheduler = AsyncIOScheduler(job_defaults={"misfire_grace_time": None, "coalesce": True})
         self._task: asyncio.Task | None = None
@@ -195,8 +195,8 @@ class LinkChecker:
         with self._session_factory() as session:
             self._apply_result(session, session.get(Application, app_id), kind, link, stats)
             session.commit()
-        if kind == "external" and external_kind(link) == "workday" and self._on_workday is not None:
-            self._on_workday()
+        if kind == "external" and external_kind(link) in HANDOFF_KINDS and self._on_handoff is not None:
+            self._on_handoff(external_kind(link))
 
     async def _open_and_read(self, url: str) -> tuple[str, str | None]:
         ctx = await self._browser.context(PORTAL)
@@ -213,7 +213,7 @@ class LinkChecker:
 
     @staticmethod
     def _apply_result(session: Session, app: Application, kind: str, link: str | None, stats: dict) -> None:
-        from jobapp.ingest import _upsert_workday_company
+        from jobapp.ingest import upsert_handoff_company
 
         now = now_utc()
         job = app.job
@@ -229,21 +229,22 @@ class LinkChecker:
                                              detail=CLOSED_REASON, at=now))
         elif kind in ("none", "failed") or is_linkedin_url(link):
             stats["failed"] = stats.get("failed", 0) + 1  # unreadable page: left as is, not retried today
-        elif external_kind(link) == "workday":
-            stats["workday"] += 1
-            job.external_url, job.external_kind = link, "workday"
-            _upsert_workday_company(session, link, job.company, "linkedin")
+        elif (handoff := external_kind(link)) in HANDOFF_KINDS:
+            to = handoff.capitalize()
+            stats[handoff] = stats.get(handoff, 0) + 1
+            job.external_url, job.external_kind = link, handoff
+            upsert_handoff_company(session, link, job.company, "linkedin")
             profile = session.get(Profile, app.profile_id) if app.profile_id else None
-            workday_auto = profile is not None and profile.auto_apply_for("workday")
-            if app.status == "matched" and workday_auto:
+            handoff_auto = profile is not None and profile.auto_apply_for(handoff)
+            if app.status == "matched" and handoff_auto:
                 app.status, app.updated_at = "queued", now
                 session.add(ApplicationEvent(application_id=app.id, kind="queued", source="auto",
-                                             detail="Apply link goes to Workday", at=now))
-            elif app.status == "queued" and not workday_auto and _queued_by(session, app.id) != "owner":
-                # queued automatically for Easy Apply; Workday auto-apply is off, so it waits in Review
+                                             detail=f"Apply link goes to {to}", at=now))
+            elif app.status == "queued" and not handoff_auto and _queued_by(session, app.id) != "owner":
+                # queued automatically for Easy Apply; that robot's auto-apply is off, so it waits in Review
                 app.status, app.updated_at = "matched", now
                 session.add(ApplicationEvent(application_id=app.id, kind="routed", source="linkedin_links",
-                                             detail="Apply link goes to Workday; Workday auto-apply is off", at=now))
+                                             detail=f"Apply link goes to {to}; {to} auto-apply is off", at=now))
         else:
             stats["other"] += 1
             job.external_url, job.external_kind = link, "other"
