@@ -251,3 +251,21 @@ async def test_fetch_details_no_network():
     detail = await cr_src.fetch_details(gh)
     assert detail.description == gh.description
     assert detail.external_url == "https://boards.greenhouse.io/globex/jobs/555"
+
+
+async def test_fetch_details_stores_where_a_short_link_leads(monkeypatch):
+    from dataclasses import replace as dc_replace
+
+    from jobapp import links
+
+    async def fake_resolve(url, http=None):
+        return "https://jobs.acme.com/apply/1" if "lnkd.in" in url else None
+
+    monkeypatch.setattr(links, "resolve", fake_resolve)
+    client = ApifyClient(httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))), lambda: "tok")
+    li_src = linkedin(client)
+    p = li_src.to_postings(load("linkedin_jobs.json"))[0]
+    detail = await li_src.fetch_details(dc_replace(p, external_url="https://lnkd.in/abc"))
+    assert detail.external_url == "https://jobs.acme.com/apply/1"
+    detail = await li_src.fetch_details(dc_replace(p, external_url="https://jobs.other.com/x"))
+    assert detail.external_url == "https://jobs.other.com/x"

@@ -17,6 +17,7 @@ from playwright.async_api import Page
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from jobapp import links
 from jobapp.browser import BrowserManager, open_page
 from jobapp.locks import PortalLocks
 from jobapp.models import (AppSettings, Application, ApplicationEvent, Job, PortalSettings, PortalState, Profile,
@@ -184,6 +185,8 @@ class LinkChecker:
             url = job.external_url if is_linkedin_url(job.external_url) else job.url
         try:
             kind, link = await self._open_and_read(url)
+            if kind == "external" and links.needs_resolving(link):  # e.g. an ad.doubleclick.net redirect
+                link = await links.resolve(link) or link
         except PortalNeedsLogin:
             raise
         except (PlaywrightError, TimeoutError) as e:

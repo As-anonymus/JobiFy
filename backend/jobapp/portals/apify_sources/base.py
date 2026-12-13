@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from jobapp import apify
+from jobapp import apify, links
 from jobapp.apify import ACTORS, ActorSpec, ApifyAuthError, ApifyClient
 from jobapp.matching import ProfileSpec, is_stray_location
 from jobapp.portals.base import JobDetail, JobPosting
@@ -56,7 +56,9 @@ class ApifySource(ABC):
         return self.to_postings(items)
 
     async def fetch_details(self, posting: JobPosting) -> JobDetail:
-        return JobDetail(description=posting.description, external_url=posting.external_url or posting.url)
+        url = posting.external_url or posting.url
+        # a post's lnkd.in link or an ad-tracking redirect: store the page it leads to
+        return JobDetail(description=posting.description, external_url=await links.resolve(url) or url)
 
 
 def text_field(item: dict, key: str) -> str:
