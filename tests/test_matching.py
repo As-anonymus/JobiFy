@@ -251,3 +251,34 @@ def test_reject_reason_names_the_first_failing_rule():
     assert reject_reason(posting(title="Analyst", skills=()), s, NOW) == "keywords"
     assert reject_reason(posting(title="Analyst", skills=()), s, NOW, check_score=False) is None
     assert reject_reason(posting(work_mode="office"), s, NOW) == "work_mode"
+
+
+def test_keyword_matches_a_synonym_in_the_job():
+    r = evaluate(posting(title="ML Engineer", skills=(), description="build models"),
+                 spec(keywords=("Machine Learning",), min_score=1), NOW)
+    assert r is not None and r.matched_keywords == ("Machine Learning",)
+
+
+def test_short_keyword_matches_the_long_name():
+    r = evaluate(posting(title="Engineer", skills=("PySpark",), description=""),
+                 spec(keywords=("Spark",), min_score=1), NOW)
+    assert r is not None and r.matched_keywords == ("Spark",)
+
+
+def test_keyword_outside_the_skill_list_matches_as_before():
+    assert evaluate(posting(title="Engineer", skills=(), description="zeppelin notebooks"),
+                    spec(keywords=("zeppelin",), min_score=1), NOW) is not None
+    assert evaluate(posting(title="Engineer", skills=(), description="nothing here"),
+                    spec(keywords=("zeppelin",), min_score=1), NOW) is None
+
+
+def test_synonym_is_a_whole_word_only():
+    # "ml" inside "html" is not machine learning
+    assert evaluate(posting(title="Engineer", skills=(), description="html pages"),
+                    spec(keywords=("Machine Learning",), min_score=1), NOW) is None
+
+
+def test_skill_names_groups():
+    from jobapp.skills import skill_names
+    assert "ml" in skill_names("Machine Learning") and "machine learning" in skill_names("ML")
+    assert skill_names("zeppelin") == ("zeppelin",)

@@ -1,0 +1,480 @@
+[
+[
+"Machine Learning",
+"ML"
+],
+[
+"Deep Learning",
+"DL"
+],
+[
+"Artificial Intelligence",
+"AI"
+],
+[
+"Generative AI",
+"GenAI",
+"Gen AI"
+],
+[
+"LLM",
+"LLMs",
+"Large Language Models",
+"Large Language Model"
+],
+[
+"NLP",
+"Natural Language Processing"
+],
+[
+"Computer Vision"
+],
+[
+"RAG",
+"Retrieval Augmented Generation",
+"Retrieval-Augmented Generation"
+],
+[
+"Prompt Engineering"
+],
+[
+"Data Science"
+],
+[
+"Data Engineering"
+],
+[
+"Data Analysis",
+"Data Analytics"
+],
+[
+"Data Visualization",
+"Data Visualisation"
+],
+[
+"Data Modeling",
+"Data Modelling"
+],
+[
+"Data Warehouse",
+"Data Warehousing",
+"DWH"
+],
+[
+"Data Pipelines",
+"Data Pipeline"
+],
+[
+"Big Data"
+],
+[
+"ETL",
+"ELT"
+],
+[
+"Time Series"
+],
+[
+"Feature Engineering"
+],
+[
+"Predictive Modeling",
+"Predictive Modelling"
+],
+[
+"Statistics",
+"Statistical Analysis",
+"Statistical Modeling",
+"Statistical Modelling"
+],
+[
+"A/B Testing",
+"AB Testing",
+"A/B Tests"
+],
+[
+"MLOps"
+],
+[
+"Python"
+],
+[
+"Java"
+],
+[
+"Scala"
+],
+[
+"SQL"
+],
+[
+"NoSQL"
+],
+[
+"PL/SQL",
+"PLSQL"
+],
+[
+"Spark",
+"PySpark",
+"Apache Spark",
+"Spark SQL"
+],
+[
+"Hadoop"
+],
+[
+"Hive"
+],
+[
+"Kafka",
+"Apache Kafka"
+],
+[
+"Airflow",
+"Apache Airflow"
+],
+[
+"Flink",
+"Apache Flink"
+],
+[
+"NiFi",
+"Apache NiFi"
+],
+[
+"dbt"
+],
+[
+"Databricks"
+],
+[
+"Snowflake"
+],
+[
+"Redshift",
+"Amazon Redshift"
+],
+[
+"BigQuery",
+"Google BigQuery"
+],
+[
+"Delta Lake"
+],
+[
+"Presto",
+"Trino"
+],
+[
+"AWS",
+"Amazon Web Services"
+],
+[
+"GCP",
+"Google Cloud",
+"Google Cloud Platform"
+],
+[
+"Azure",
+"Microsoft Azure"
+],
+[
+"Azure Data Factory",
+"ADF"
+],
+[
+"Azure Synapse",
+"Synapse Analytics"
+],
+[
+"AWS Glue"
+],
+[
+"AWS Lambda"
+],
+[
+"S3",
+"AWS S3",
+"Amazon S3"
+],
+[
+"EMR",
+"AWS EMR",
+"Amazon EMR"
+],
+[
+"Kinesis",
+"AWS Kinesis"
+],
+[
+"SageMaker",
+"AWS SageMaker",
+"Amazon SageMaker"
+],
+[
+"Vertex AI"
+],
+[
+"Dataproc"
+],
+[
+"Cloud Composer"
+],
+[
+"Docker"
+],
+[
+"Kubernetes",
+"K8s"
+],
+[
+"Terraform"
+],
+[
+"Jenkins"
+],
+[
+"CI/CD",
+"CICD",
+"CI CD"
+],
+[
+"Git"
+],
+[
+"GitHub"
+],
+[
+"Linux"
+],
+[
+"Shell Scripting",
+"Bash"
+],
+[
+"Pandas"
+],
+[
+"NumPy"
+],
+[
+"scikit-learn",
+"sklearn",
+"scikit learn"
+],
+[
+"TensorFlow"
+],
+[
+"PyTorch"
+],
+[
+"Keras"
+],
+[
+"XGBoost"
+],
+[
+"LightGBM"
+],
+[
+"LangChain"
+],
+[
+"LlamaIndex"
+],
+[
+"Hugging Face",
+"HuggingFace"
+],
+[
+"OpenAI"
+],
+[
+"BERT"
+],
+[
+"MLflow"
+],
+[
+"Kubeflow"
+],
+[
+"OpenCV"
+],
+[
+"Streamlit"
+],
+[
+"FastAPI"
+],
+[
+"Flask"
+],
+[
+"Django"
+],
+[
+"REST API",
+"REST APIs",
+"RESTful",
+"RESTful APIs"
+],
+[
+"GraphQL"
+],
+[
+"Microservices",
+"Microservice"
+],
+[
+"Power BI",
+"PowerBI"
+],
+[
+"Tableau"
+],
+[
+"Looker"
+],
+[
+"Qlik",
+"QlikView",
+"Qlik Sense"
+],
+[
+"DAX"
+],
+[
+"Excel",
+"MS Excel",
+"Microsoft Excel"
+],
+[
+"Alteryx"
+],
+[
+"Informatica"
+],
+[
+"Talend"
+],
+[
+"SSIS"
+],
+[
+"SAS"
+],
+[
+"SPSS"
+],
+[
+"MATLAB"
+],
+[
+"PostgreSQL",
+"Postgres"
+],
+[
+"MySQL"
+],
+[
+"SQL Server",
+"MSSQL",
+"MS SQL"
+],
+[
+"Oracle"
+],
+[
+"MongoDB",
+"Mongo"
+],
+[
+"Redis"
+],
+[
+"Elasticsearch",
+"Elastic Search"
+],
+[
+"Cassandra"
+],
+[
+"Vector Database",
+"Vector DB",
+"Vector Databases"
+],
+[
+"Pinecone"
+],
+[
+"FAISS"
+],
+[
+"JavaScript",
+"JS"
+],
+[
+"TypeScript"
+],
+[
+"React",
+"ReactJS",
+"React.js"
+],
+[
+"Angular",
+"AngularJS"
+],
+[
+"Vue",
+"Vue.js",
+"VueJS"
+],
+[
+"Node.js",
+"NodeJS"
+],
+[
+"HTML"
+],
+[
+"CSS"
+],
+[
+"C++",
+"CPP"
+],
+[
+"C#",
+"CSharp"
+],
+[
+".NET",
+"dotnet"
+],
+[
+"Golang"
+],
+[
+"Rust"
+],
+[
+"Kotlin"
+],
+[
+"Swift"
+],
+[
+"Selenium"
+],
+[
+"Agile",
+"Scrum"
+],
+[
+"JIRA"
+]
+]

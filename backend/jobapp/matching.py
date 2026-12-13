@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from jobapp.skills import skill_names
 from jobapp.portals.text import exp_from_text
 from jobapp.portals.base import JobPosting
 from jobapp.salary import parse_ctc_lpa
@@ -152,7 +153,8 @@ def evaluate_hard_rules(posting: JobPosting, profile: ProfileSpec) -> MatchResul
 
 def _score(posting: JobPosting, profile: ProfileSpec) -> MatchResult:
     haystack = "\n".join([posting.title, *posting.skills, posting.description])
-    matched = tuple(k for k in profile.keywords if k.strip() and _has_word(haystack, k))
+    matched = tuple(k for k in profile.keywords
+                    if k.strip() and any(_has_word(haystack, n) for n in skill_names(k.strip())))
     score = min(100, round(100 * len(matched) / min(len(profile.keywords), 5))) if profile.keywords else 100
     return MatchResult(score=score, matched_keywords=matched)
 
