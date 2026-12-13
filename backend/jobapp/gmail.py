@@ -18,7 +18,10 @@ GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
 REFRESH_SECRET = "gmail_refresh_token"
-VERIFY_QUERY = "from:(myworkday.com OR myworkdayjobs.com OR workday.com) newer_than:1d"
+# Workday's own senders, or a verify-style subject: some tenants (TVH) send from their own domain.
+# A week back, so an account made while Gmail was disconnected can still be verified later.
+VERIFY_QUERY = ("newer_than:7d (from:(myworkday.com OR myworkdayjobs.com OR workday.com) "
+                "OR subject:(verify OR activate OR confirm OR validate))")
 VERIFY_WORDS = ("verify", "activate", "confirm", "validate")
 
 
@@ -147,12 +150,27 @@ def build_gmail_client(settings: Settings, http: httpx.AsyncClient) -> GmailClie
 WORKDAY_SENDER_DOMAINS = ("myworkday.com", "myworkdayjobs.com", "workday.com")
 
 
-def _sender_ok(from_header: str) -> bool:
+def _sender_domain(from_header: str) -> str | None:
     addrs = getaddresses([from_header])
     if len(addrs) != 1 or "@" not in addrs[0][1]:
+        return None
+    return addrs[0][1].rsplit("@", 1)[1].lower()
+
+
+def _sender_ok(from_header: str) -> bool:
+    domain = _sender_domain(from_header)
+    return domain is not None and any(domain == d or domain.endswith("." + d) for d in WORKDAY_SENDER_DOMAINS)
+
+
+def _company_sender(from_header: str, host: str) -> bool:
+    """The company's own domain (tvh.com, mail.tvh.com) for careers host tvh.wd3.myworkdayjobs.com.
+    Its mail counts only for links on that exact host (find_verification_link)."""
+    m = _TENANT_HOST.match(host or "")
+    domain = _sender_domain(from_header)
+    if not m or not domain:
         return False
-    domain = addrs[0][1].rsplit("@", 1)[1].lower()
-    return any(domain == d or domain.endswith("." + d) for d in WORKDAY_SENDER_DOMAINS)
+    labels = domain.split(".")
+    return len(labels) >= 2 and labels[-2] == m.group(1).lower()
 
 
 def _error(r: httpx.Response) -> str:
@@ -214,15 +232,18 @@ async def find_verification_link(client, host: str, since: datetime, timeout_s: 
         since = since.replace(tzinfo=timezone.utc)
     waited = 0.0
     while True:
-        for msg_id in await client.search(VERIFY_QUERY):
+        for msg_id in await client.search(VERIFY_QUERY, 20):
             if await client.internal_date(msg_id) < since:
                 continue
             sender, _, body = await client.get_text(msg_id)
-            if not _sender_ok(sender):
+            workday = _sender_ok(sender)
+            if not workday and not _company_sender(sender, host):
                 continue
             for link in extract_workday_links(body, host):
                 if not link_for_tenant(link, host, tenant):
                     continue
+                if not workday and (urlsplit(link).hostname or "").lower() != host.lower():
+                    continue  # the company's own mail: only its exact careers host
                 parts = urlsplit(link)
                 if any(w in f"{parts.path}?{parts.query}".lower() for w in VERIFY_WORDS):
                     return link

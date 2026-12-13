@@ -262,8 +262,8 @@ def resume(tmp_path):
 
 @pytest.fixture
 def adapter(context, settings_factory, resume, fake_keyring):
-    async def no_link(host, since):
-        raise AssertionError("no verification email is needed on this tenant")
+    async def no_link(host, since, timeout_s=0):
+        return None  # no verification email in this fake inbox
 
     settings = settings_factory(resume_path=resume)
     return WorkdayAdapter(OneContext(context), None, settings=settings, apply_delay=no_sleep,
@@ -335,7 +335,7 @@ async def test_sign_in_failure_reports_without_the_password(adapter, context, ca
     await context.route("**/*", site.handle)
     r = await adapter.apply(job(), AnswerBank([]))
 
-    assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}"
+    assert r.outcome == "failed" and r.reason.startswith(f"Workday sign-in failed for {COMPANY}")
     assert r.screenshot  # the form, password masked
     assert "/test/CreateAccount" not in site.posts  # R22: never falls back to Create Account
     signed = json.loads(site.posts["/test/Submit"][0])  # 15's click filter is labelled "Submit"

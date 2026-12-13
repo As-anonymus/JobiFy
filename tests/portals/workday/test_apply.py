@@ -478,7 +478,7 @@ async def test_sign_in_error_fails_and_never_creates(make):
     store_password()
     site = FakeSite(auth="sign_in", sign_in_ok=False)
     r = await make(site).apply(job(), full_bank())
-    assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}"
+    assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}: Wrong email address or password."
     assert "create" not in names(site) and "show_create_account" not in names(site)
     assert r.screenshot == b"png"
 
@@ -818,11 +818,32 @@ async def test_chooser_without_password_creates_account_by_email(make):
     assert ("create", "owner@example.com") in site.actions and "sign_in" not in names(site)
 
 
+async def test_refused_sign_in_opens_an_unused_sign_up_mail_then_signs_in_again(make):
+    """An account made while Gmail was disconnected was never verified: Workday calls that a wrong
+    password. A sign-up mail from the last week verifies it, and the job is opened again."""
+    store_password()
+    site = FakeSite(auth="sign_in", sign_in_ok=False)
+    link = "https://expedia.wd108.myworkdayjobs.com/search/activate?token=abc"
+    ad = make(site, links=[link])
+
+    real_goto = site.goto
+
+    async def goto(url):
+        if url == link:
+            site.sign_in_ok = True  # verified: the next sign-in works
+        await real_goto(url)
+    site.goto = goto
+    r = await ad.apply(job(), full_bank())
+    assert ad.link_calls[0][1:] == (NOW - adapter_mod.SIGNUP_LOOKBACK, 0)  # one search, no wait
+    assert ("goto", link) in site.actions and "create" not in names(site)
+    assert r.outcome == "applied", r.reason
+
+
 async def test_chooser_sign_in_error_never_creates(make):
     store_password()
     site = FakeSite(chooser=True, sign_in_ok=False)
     r = await make(site).apply(job(), full_bank())
-    assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}"
+    assert r.outcome == "failed" and r.reason == f"Workday sign-in failed for {COMPANY}: Wrong email address or password."
     assert "create" not in names(site) and "show_create_account" not in names(site)
 
 

@@ -74,6 +74,8 @@ GMAIL_MARGIN_S = 15.0
 VERIFY_SETTLE_S = 3.0  # after opening a verification link: time for an error to show
 MAX_STEPS = 12
 VERIFY_LOOKBACK = timedelta(days=1)  # sign-in asks to verify: the mail may have come with the sign-up
+# Sign-in refused: the account may have been made while Gmail was disconnected and never verified.
+SIGNUP_LOOKBACK = timedelta(days=7)
 NOT_THIS_JOB = "Page is not this job (redirected?)"
 SUBMITTED_UNCONFIRMED = "Submitted but no confirmation seen"
 # R25: Workday's (unobserved) wording when the email already has an account on the tenant.
@@ -548,8 +550,15 @@ class _ApplyRun:
                 return await self._verify(clicked, verified, fallback=clicked - VERIFY_LOOKBACK)
             if st.page_error:  # R21
                 return self._fail(st.page_error)
-            # R22: an error, or no way forward: never fall back to Create Account.
-            return self._fail(f"Workday sign-in failed for {self.company}")
+            # R22: an error, or no way forward: never fall back to Create Account. Workday refuses an
+            # account whose email was never verified as "wrong email or password": an unused sign-up
+            # mail from the last week opens it, and the job is opened again (once: `verified`).
+            if not verified:
+                found = await self._verify(clicked - SIGNUP_LOOKBACK, verified, wait_s=0, quiet=True)
+                if found is not None:
+                    return found
+            return self._fail(f"Workday sign-in failed for {self.company}"
+                              + (f": {st.auth_error}" if st.auth_error else ""))
 
         st = await self._open_form(st, "create_account")
         if st.container:
@@ -621,20 +630,26 @@ class _ApplyRun:
             st = await self._until(done, STATE_TIMEOUT_S)
         return replace(st, verify=verify(st))
 
-    async def _verify(self, since: datetime, verified: bool, fallback: datetime | None = None) -> ApplyResult | object:
+    async def _verify(self, since: datetime, verified: bool, fallback: datetime | None = None,
+                      wait_s: float | None = None, quiet: bool = False) -> ApplyResult | object | None:
         """Open this tenant's verification link from Gmail. Mail since `since` is waited for (the
-        wait shortened to fit the deadline); `fallback` is then searched once (an older sign-up mail)."""
+        wait shortened to fit the deadline); `fallback` is then searched once (an older sign-up mail).
+        `quiet`: no Gmail or no mail returns None instead of failing (the caller has its own message)."""
         if verified:
             return self._fail(f"Workday still asks to verify the email for {self.company}")
-        log.info("Workday apply for %s: waiting for the verification email", self.company)
-        wait = max(0.0, min(GMAIL_WAIT_S, self.remaining() - GMAIL_MARGIN_S))
+        log.info("Workday apply for %s: looking for the verification email", self.company)
+        wait = max(0.0, min(GMAIL_WAIT_S, self.remaining() - GMAIL_MARGIN_S)) if wait_s is None else wait_s
         try:
             link = await self.ad._verification_link(self.site.host, since, wait)
             if not link and fallback is not None:
                 link = await self.ad._verification_link(self.site.host, fallback, 0)
         except gmail.GmailNotConnected:
+            if quiet:
+                return None
             return self._fail(f"Connect Gmail in More \u2192 Connections to finish {self.company} sign-up")
         if not link:
+            if quiet:
+                return None
             return self._fail(f"Verify your email for {self.company}: no Workday email within 3 min")
         await self.page.goto(link)  # same context: the session that signed up
         st = await self._until(lambda s: s.field_errors or s.page_error or s.auth_error, VERIFY_SETTLE_S)

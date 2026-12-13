@@ -169,7 +169,7 @@ async def test_find_verification_link_ignores_older_messages():
 
     link = await find_verification_link(fake, "a.myworkday.com", since, sleep=nosleep)
     assert link == "https://a.myworkday.com/Activate?new=1"
-    assert fake.searches == ["from:(myworkday.com OR myworkdayjobs.com OR workday.com) newer_than:1d"]
+    assert fake.searches == [gmail.VERIFY_QUERY] and "newer_than:7d" in gmail.VERIFY_QUERY
 
 
 async def test_find_verification_link_times_out_returns_none():
@@ -288,3 +288,26 @@ async def test_find_verification_link_ignores_other_tenants():
     tenant_path = {"m": (at, "https://wd108.myworkday.com/expedia/activate?t=4")}
     assert await find_verification_link(FakeGmail(tenant_path), "expedia.wd108.myworkdayjobs.com", since,
                                         timeout_s=0, sleep=nosleep) == "https://wd108.myworkday.com/expedia/activate?t=4"
+
+
+async def test_company_domain_mail_counts_only_for_its_exact_careers_host():
+    """TVH sends "Verify your candidate account" from tvh.com, not from Workday."""
+    since = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    host = "tvh.wd3.myworkdayjobs.com"
+    at = int((since + timedelta(minutes=1)).timestamp() * 1000)
+    good = f"https://{host}/en-US/JobsatTVH/activate/abc?redirect=x"
+
+    async def nosleep(_):
+        pass
+
+    async def find(sender, body, h=host):
+        return await find_verification_link(FakeGmail({"m": (at, body)}, sender), h, since, timeout_s=0, sleep=nosleep)
+
+    assert await find("TVH <no-reply@tvh.com>", good) == good
+    assert await find("x@mail.tvh.com", good) == good
+    for sender in ("phish@tvh.evil.io", "phish@evil.io", "x@nottvh.com"):
+        assert await find(sender, good) is None, sender
+    # the company's mail never vouches for a myworkday.com link, only its own careers host
+    assert await find("x@tvh.com", "https://wd3.myworkday.com/tvh/activate/abc") is None
+    # nor for another company's careers host
+    assert await find("x@tvh.com", "https://hp.wd5.myworkdayjobs.com/x/activate/1", "hp.wd5.myworkdayjobs.com") is None
