@@ -71,3 +71,8 @@ def embed_url(job: GreenhouseJob) -> str:
 
 def api_base(token: str, api_host: str) -> str:
     return f"https://{api_host}/v1/boards/{token}"
+
+
+def job_page_url(job: GreenhouseJob) -> str:
+    """Greenhouse's own job page (company pages that embed the board may be anything)."""
+    return f"https://{_FORM_HOST[job.api_host]}/{job.token}/jobs/{job.job_id}"

@@ -18,6 +18,7 @@ from jobapp.browser import BrowserManager
 from jobapp.portals.apify_sources import CareersSource, LinkedInJobsSource, LinkedInPostsSource
 from jobapp.portals.linkedin.adapter import LinkedInAdapter
 from jobapp.portals.workday.adapter import WorkdayAdapter
+from jobapp.portals.greenhouse.adapter import GreenhouseAdapter
 from jobapp.config import Settings, get_secret, get_settings
 from jobapp.locks import PortalLocks
 from jobapp.portals.naukri.adapter import NaukriAdapter
@@ -45,7 +46,9 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     browser = BrowserManager(settings.data_dir)
     adapters = {"naukri": NaukriAdapter(browser),
-                "workday": WorkdayAdapter(browser, lambda: Session(engine), settings=settings)}
+                "workday": WorkdayAdapter(browser, lambda: Session(engine), settings=settings),
+                "greenhouse": GreenhouseAdapter(lambda: Session(engine), http=httpx.AsyncClient(verify=True, timeout=30.0),
+                                                settings=settings, browser=browser)}
 
     # One client for every Apify source. Verification stays on: __main__ has already pointed Python's
     # TLS at the system trust store (jobapp.tls), so the default context is the right one.
