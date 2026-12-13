@@ -1040,3 +1040,18 @@ async def test_not_current_leaves_the_box_and_fills_to(page):
     assert not await page.is_checked("#workExperience-1--currentlyWorkHere")
     to = '[data-automation-id="formField-endDate"] '
     assert [await value(page, to + f'[data-automation-id="dateSection{p}-input"]') for p in ("Month", "Year")] == ["12", "2026"]
+
+
+async def test_read_step_waits_for_loading_sections_before_reading(page):
+    """TVH: My Information renders "Loading" skeletons and sets Country while they show."""
+    await load(page, "05_my_information.html", """
+      const btn = document.querySelector('#country--country');
+      btn.textContent = 'Select One'; btn.value = '';
+      const sec = document.querySelector('[aria-labelledby="Legal-Name-section"]');
+      const sk = document.createElement('div');
+      sk.innerHTML = '<div>Loading</div><div aria-hidden="true"><div></div></div>';
+      sec.prepend(sk);
+      setTimeout(() => { sk.remove(); btn.textContent = 'India'; btn.value = 'c4f7'; }, 300);
+    """)
+    step = await read(page)
+    assert by_key(step)["country"].value == "India"

@@ -1015,6 +1015,27 @@ async def test_source_reschedule_uses_fixed_interval(engine, monkeypatch):
         sched.shutdown()
 
 
+async def test_failed_source_scan_retries_sooner(engine, monkeypatch):
+    async def noop(*a, **k):
+        return {}
+
+    monkeypatch.setattr(scanner, "run_scan", noop)
+    monkeypatch.setattr(scanner, "now_utc", lambda: NOW)
+    with Session(engine) as s:
+        st = s.get(PortalState, "careers") or PortalState(portal="careers")
+        st.health, st.last_error = "error", "ReadTimeout"
+        s.add(st)
+        s.commit()
+    sched = ScanScheduler(lambda: Session(engine), {"careers": _InlineAdapter(name="careers")}, random.Random(1))
+    sched._scheduler.start()
+    try:
+        await sched._run("careers")
+        with Session(engine) as s:
+            assert s.get(PortalState, "careers").next_scan_at == NOW + scanner.SOURCE_RETRY
+    finally:
+        sched.shutdown()
+
+
 async def test_source_reschedule_outside_hours_moves_to_window_start(engine, monkeypatch):
     async def noop(*a, **k):
         return {}

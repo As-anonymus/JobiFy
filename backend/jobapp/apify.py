@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+import asyncio
 import time
 
 import httpx
@@ -23,6 +24,10 @@ WAIT_STEP_SECONDS = 60  # Apify's waitForFinish: the status call blocks up to th
 RUN_MAX_SECONDS = 30 * 60  # longer than this, the run is aborted and the scan fails
 TERMINAL = {"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"}
 USAGE_TIMEOUT_SECONDS = 30.0
+# A status check or dataset read that gets no answer is asked again: the run goes on (and is paid for)
+# whatever happens to one request. Starting a run is never retried.
+NETWORK_RETRIES = 3
+RETRY_PAUSE_SECONDS = 20.0
 DEFAULT_CAP_USD = 4.50
 BUDGET_REACHED = "Monthly Apify budget reached"
 
@@ -99,15 +104,15 @@ class ApifyClient:
             if time.monotonic() > deadline:
                 await self._call("POST", f"{API_BASE}/actor-runs/{run_id}/abort")
                 raise ApifyError("Apify run took too long and was stopped")
-            run = await self._call("GET", f"{API_BASE}/actor-runs/{run_id}",
-                                   params={"waitForFinish": WAIT_STEP_SECONDS},
-                                   timeout=WAIT_STEP_SECONDS + REQUEST_TIMEOUT_SECONDS)
+            run = await self._again(lambda: self._call(
+                "GET", f"{API_BASE}/actor-runs/{run_id}", params={"waitForFinish": WAIT_STEP_SECONDS},
+                timeout=WAIT_STEP_SECONDS + REQUEST_TIMEOUT_SECONDS))
             status = run.get("status")
         if status != "SUCCEEDED":
             raise ApifyError(f"Apify run ended {status}")
-        response = await self._http.get(f"{API_BASE}/datasets/{dataset}/items",
-                                        params={"format": "json", "clean": "true"},
-                                        headers=self._headers(), timeout=REQUEST_TIMEOUT_SECONDS)
+        response = await self._again(lambda: self._http.get(
+            f"{API_BASE}/datasets/{dataset}/items", params={"format": "json", "clean": "true"},
+            headers=self._headers(), timeout=REQUEST_TIMEOUT_SECONDS))
         self._raise_for(response)
         try:
             data = response.json()
@@ -116,6 +121,17 @@ class ApifyClient:
         if not isinstance(data, list):
             raise ApifyError("Unexpected Apify response")
         return data
+
+    @staticmethod
+    async def _again(request):
+        """Run a read-only request, asking again after a network error (timeout, dropped connection)."""
+        for attempt in range(NETWORK_RETRIES + 1):
+            try:
+                return await request()
+            except httpx.TransportError:
+                if attempt == NETWORK_RETRIES:
+                    raise
+                await asyncio.sleep(RETRY_PAUSE_SECONDS)
 
     async def _call(self, method: str, url: str, *, json: dict | None = None, params: dict | None = None,
                     timeout: float = REQUEST_TIMEOUT_SECONDS) -> dict:

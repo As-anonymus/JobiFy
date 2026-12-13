@@ -182,3 +182,31 @@ async def test_run_actor_rejects_unexpected_start_response():
 def test_month_treats_naive_as_utc(session):
     record_usage(session, "careers", 1, ACTORS["careers"], datetime(2026, 12, 31, 23, 0))
     assert session.get(ApifyUsage, ("2026-12", "careers")) is not None
+
+
+def flaky(handler, fail_paths, times):
+    """Times out the first `times` requests to each path in `fail_paths`, then answers."""
+    left = {p: times for p in fail_paths}
+
+    def wrapped(request):
+        p = request.url.path
+        if left.get(p, 0) > 0:
+            left[p] -= 1
+            raise httpx.ReadTimeout("timed out", request=request)
+        return handler(request)
+    return wrapped
+
+
+async def test_run_actor_asks_again_when_a_status_check_or_dataset_read_times_out(monkeypatch):
+    monkeypatch.setattr(apify, "RETRY_PAUSE_SECONDS", 0)
+    seen = []
+    api = flaky(run_api([{"a": 1}], seen=seen), ("/v2/actor-runs/r1", "/v2/datasets/d1/items"), 2)
+    assert await client_for(api).run_actor("a~b", {}) == [{"a": 1}]
+    assert [r.method for r in seen if r.url.path == "/v2/acts/a~b/runs"] == ["POST"]  # one paid run
+
+
+async def test_run_actor_gives_up_after_repeated_timeouts(monkeypatch):
+    monkeypatch.setattr(apify, "RETRY_PAUSE_SECONDS", 0)
+    api = flaky(run_api([]), ("/v2/actor-runs/r1",), apify.NETWORK_RETRIES + 1)
+    with pytest.raises(httpx.ReadTimeout):
+        await client_for(api).run_actor("a~b", {})

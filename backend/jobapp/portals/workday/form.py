@@ -1417,6 +1417,13 @@ _JS_ARGS = {
 }
 _PENDING_JS = """
 (s) => {
+  // A section still loading (TVH's My Information): Workday shows "Loading" text next to an
+  // aria-hidden skeleton, and may still set defaults (Country) while it does.
+  const root = document.querySelector(s.root) || document.body;
+  const skeleton = [...root.querySelectorAll('div')].some(d => d.childElementCount === 0
+    && d.textContent.trim() === 'Loading' && d.nextElementSibling
+    && d.nextElementSibling.getAttribute('aria-hidden') === 'true');
+  if (skeleton) return true;
   const q = document.querySelector(s.questions);
   if (q && !q.querySelector(s.field)) return true;
   const exp = document.querySelector(s.myExp);
@@ -1425,7 +1432,7 @@ _PENDING_JS = """
 }
 """
 _PENDING_ARGS = {"questions": S.QUESTIONS_PAGE, "field": S.FORM_FIELD, "myExp": S.MY_EXPERIENCE_PAGE,
-                 "education": S.EDUCATION_SECTION, "add": S.ADD_BUTTON}
+                 "education": S.EDUCATION_SECTION, "add": S.ADD_BUTTON, "root": S.APPLY_FLOW_ROOT}
 
 
 async def _read_pause() -> None:

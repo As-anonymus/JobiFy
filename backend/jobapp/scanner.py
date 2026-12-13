@@ -60,6 +60,8 @@ MAX_DETAILS_PER_SCAN = 12
 # Naukri's Recommended Jobs tabs change slowly: read them at most this often (more often only while
 # a read's matches are still deferred by the detail cap).
 RECO_INTERVAL = timedelta(hours=2)
+# An Apify source whose last scan failed tries again after this, not its full (often daily) interval.
+SOURCE_RETRY = timedelta(hours=3)
 # A scan is normally a few minutes; past this, assume Chrome is hung.
 SCAN_TIMEOUT_SECONDS = 25 * 60
 DROP_TIMEOUT_SECONDS = 60
@@ -486,6 +488,9 @@ class ScanScheduler:
                     self._schedule(portal, paused)
                     return
             delay = ACTORS[portal].interval.total_seconds()
+            if state.health == "error" and not credit and not apply_stopped(state):
+                # a failed run (often one network blip) tries again sooner; the budget still caps spend
+                delay = min(delay, SOURCE_RETRY.total_seconds())
         else:
             delay = next_scan_delay(ps, self._rng) if is_active(ps, now) else 0.0
         if is_active(ps, now) or portal in SOURCE_PORTALS:
