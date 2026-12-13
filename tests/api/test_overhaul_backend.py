@@ -218,3 +218,31 @@ async def test_budget_skipped_run_writes_no_scanlog(session, profile_row):
 
     res = await run_scan(session, Skipping(), NOW, no_sleep, no_sleep)
     assert res.get("skipped") == "over budget" and session.scalars(select(ScanLog)).all() == []
+
+
+def test_analytics_by_keyword_and_company_tag(owner_client, session, make_application, time_machine, monkeypatch):
+    import jobapp.api.analytics as an
+
+    now = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
+    time_machine.move_to(now)
+    tags = {"Acme": ["MNC", "Fortune 500"], "Tiny": []}
+    monkeypatch.setattr(an, "company_summary", lambda s, name: {"tags": tags.get(name, [])})
+    a = make_application(status="interview", company="Acme", events=[("applied", now - timedelta(days=3)),
+                                                                     ("replied", now - timedelta(days=2))])
+    session.add(ApplicationEvent(application_id=a.id, kind="status_set", source="owner", detail="interview",
+                                 at=now - timedelta(days=1)))
+    a.matched_keywords = ["Python", "Spark"]
+    b = make_application(status="applied", company="Tiny", events=[("applied", now - timedelta(days=4))])
+    b.matched_keywords = ["python"]
+    make_application(status="matched", company="Acme").matched_keywords = ["Python"]  # never applied
+    session.commit()
+    r = owner_client.get("/api/analytics?weeks=4").json()
+    assert r["keywords"] == [
+        {"label": "Python", "applied": 2, "replies": 1, "interviews": 1},
+        {"label": "Spark", "applied": 1, "replies": 1, "interviews": 1},
+    ]
+    assert r["company_tags"] == [
+        {"label": "Fortune 500", "applied": 1, "replies": 1, "interviews": 1},
+        {"label": "MNC", "applied": 1, "replies": 1, "interviews": 1},
+        {"label": "No tag", "applied": 1, "replies": 0, "interviews": 0},
+    ]

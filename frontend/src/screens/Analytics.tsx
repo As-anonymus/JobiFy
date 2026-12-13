@@ -29,6 +29,41 @@ interface AnalyticsData {
   rates: Rates;
   prev_rates: Rates;
   sources: SourceRow[];
+  // Applied cohort by matched keyword / company tag; optional so an older backend still renders.
+  keywords?: BreakdownRow[];
+  company_tags?: BreakdownRow[];
+}
+interface BreakdownRow {
+  label: string;
+  applied: number;
+  replies: number;
+  interviews: number;
+}
+
+/** "Which keyword / company type gets replies": applied, replies, interviews and the reply rate. */
+function Breakdown({ title, head, rows }: { title: string; head: string; rows?: BreakdownRow[] }) {
+  if (!rows?.length) return null;
+  return (
+    <section className="card" aria-label={title}>
+      <h3 className="t-section">{title}</h3>
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead>
+            <tr><th scope="col">{head}</th><th scope="col">Applied</th><th scope="col">Replies</th><th scope="col">Interviews</th><th scope="col">Reply rate</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label}>
+                <th scope="row">{r.label}</th>
+                <td>{r.applied}</td><td>{r.replies}</td><td>{r.interviews}</td>
+                <td>{r.applied ? `${Math.round((100 * r.replies) / r.applied)}%` : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
 }
 
 type Range = "4" | "12";
@@ -106,6 +141,8 @@ export default function Analytics() {
             </div>
             {d.since_scanlog && <p className="t-meta">Found counts since {weekLabel(d.since_scanlog)} (scan log start).</p>}
           </section>
+          <Breakdown title="By keyword" head="Keyword" rows={d.keywords} />
+          <Breakdown title="By company type" head="Company type" rows={d.company_tags} />
         </>
       )}
     </div>

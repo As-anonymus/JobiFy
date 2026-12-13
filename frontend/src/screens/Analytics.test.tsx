@@ -120,3 +120,22 @@ test("chart marks are labelled buttons with a hit area for every bar, including 
   expect(marks[0]).toHaveAttribute("aria-pressed", "false");
   expect(Number(marks[0].getAttribute("height"))).toBeGreaterThanOrEqual(44);
 });
+
+test("keyword and company-tag tables show what led to replies", async () => {
+  mockFetch({ ...ME, "/api/analytics?weeks=4": data(4, {
+    keywords: [{ label: "Python", applied: 5, replies: 2, interviews: 1 }],
+    company_tags: [{ label: "MNC", applied: 3, replies: 1, interviews: 0 }],
+  }) });
+  renderAt("/analytics");
+  const kw = await screen.findByRole("region", { name: "By keyword" });
+  expect(within(kw).getAllByRole("row")[1]).toHaveTextContent("Python52140%");
+  const ct = screen.getByRole("region", { name: "By company type" });
+  expect(within(ct).getAllByRole("row")[1]).toHaveTextContent("MNC31033%");
+});
+
+test("an older backend without the breakdowns shows no extra tables", async () => {
+  mockFetch({ ...ME, "/api/analytics?weeks=4": data(4) });
+  renderAt("/analytics");
+  await screen.findByRole("region", { name: "By source" });
+  expect(screen.queryByRole("region", { name: "By keyword" })).toBeNull();
+});

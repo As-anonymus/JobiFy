@@ -6,10 +6,13 @@ from sqlalchemy.orm import Session, joinedload
 
 from jobapp.api.applications import REPLY_KINDS
 from jobapp.auth import require_owner
+from jobapp.companies import company_summary
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent, ScanLog
 from jobapp.portals.base import SOURCE_LABELS
 from jobapp.timeutil import local_date, local_midnight_utc, now_utc
+
+BREAKDOWN_ROWS = 10
 
 router = APIRouter(prefix="/api", tags=["analytics"], dependencies=[Depends(require_owner)])
 
@@ -98,6 +101,28 @@ def analytics(weeks: int = Query(4), session: Session = Depends(get_session)):
             r["replies"] += flags["replied"]
             r["interviews"] += flags["interview"]
 
+    # Which keywords and company tags lead to replies: the applied cohort, grouped (top BREAKDOWN_ROWS).
+    keywords: dict[str, dict] = {}
+    tags: dict[str, dict] = {}
+
+    def add(table: dict, label: str, flags: dict) -> None:
+        r = table.setdefault(label.lower(), {"label": label, "applied": 0, "replies": 0, "interviews": 0})
+        r["applied"] += 1
+        r["replies"] += flags["replied"]
+        r["interviews"] += flags["interview"]
+
+    for a in apps:
+        flags = cohort.get(a.id)
+        if not flags:
+            continue
+        for k in {k.strip().lower(): k.strip() for k in a.matched_keywords or [] if k.strip()}.values():
+            add(keywords, k, flags)
+        for t in company_summary(session, a.job.company).get("tags") or ["No tag"]:
+            add(tags, t, flags)
+
+    def top(table: dict) -> list[dict]:
+        return sorted(table.values(), key=lambda r: (-r["applied"], r["label"].lower()))[:BREAKDOWN_ROWS]
+
     first_log = session.scalar(select(ScanLog.at).order_by(ScanLog.at).limit(1))
     return {
         "weeks": weeks,
@@ -106,4 +131,6 @@ def analytics(weeks: int = Query(4), session: Session = Depends(get_session)):
         "rates": _rates(cohort),
         "prev_rates": _rates(prev_cohort),
         "sources": sorted(sources.values(), key=lambda r: r["label"]),
+        "keywords": top(keywords),
+        "company_tags": top(tags),
     }
