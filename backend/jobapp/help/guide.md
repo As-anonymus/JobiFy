@@ -124,6 +124,14 @@ Under Profile, "Workday companies" lists the careers sites the app watches. Tap 
 
 Companies are also added automatically when the app sees a real Workday link on a Naukri or LinkedIn job. The app never guesses addresses. Each company shows when it was last scanned.
 
+## Greenhouse
+Greenhouse is another careers system many companies use. The app checks a list of company Greenhouse job boards every 6 hours using Greenhouse's free public job list, and any Naukri, LinkedIn or careers job whose Apply link is a Greenhouse page is handed to the Greenhouse robot.
+
+The robot reads the job's questions first and answers them from your answer bank; anything it can't answer is asked of you before any form opens. It uploads your resume as it is and never writes a cover letter. If Greenhouse emails a security code, the code is read from your Gmail. If a CAPTCHA appears, the job stops as Failed so you can finish it. Greenhouse jobs wait in Review for your tap unless you set Greenhouse to Auto in a search profile.
+
+## Greenhouse companies
+Under Profile, "Greenhouse companies" lists the job boards the app checks. Tap "+ Add company" and paste any Greenhouse link for that company, or just its board name. Boards are also added automatically when a job links to one. You can switch a board off or delete it.
+
 ## LinkedIn Easy Apply
 LinkedIn jobs found through the Apify source can be applied to inside LinkedIn with Easy Apply, using the app's own signed-in Chrome window. It keeps your contact details, picks your resume, answers questions from the Answer bank and submits.
 

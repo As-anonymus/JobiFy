@@ -50,6 +50,7 @@ const TOP_PLACES = 8;
 const PORTAL_LABELS: Record<string, string> = {
   naukri: "Naukri",
   workday: "Workday",
+  greenhouse: "Greenhouse",
   linkedin: "LinkedIn",
   careers: "Company careers",
   linkedin_posts: "LinkedIn posts",

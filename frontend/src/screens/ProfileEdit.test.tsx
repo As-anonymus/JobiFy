@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { NEW_PROFILE } from "../test/fixtures";
@@ -20,7 +20,7 @@ describe("ProfileEdit", () => {
     expect(body.keywords).toEqual(["Data Scientist", "GenAI"]);
     expect(body.locations).toEqual(["Pune", "Mumbai"]);
     expect(body.work_modes).toEqual(["remote"]);
-    expect(body.portal_auto_apply).toEqual({ workday: false });
+    expect(body.portal_auto_apply).toEqual({ workday: false, greenhouse: false });
     expect(await screen.findByRole("heading", { level: 2, name: "Profile" })).toBeInTheDocument();
   });
 
@@ -73,6 +73,14 @@ describe("ProfileEdit", () => {
     const body = calls.find((c) => c[0] === "PUT")![2] as typeof NEW_PROFILE;
     expect(body.keywords).toEqual(["python"]);
     expect(body.portal_auto_apply).toEqual({ naukri: true });
+  });
+
+  test("Greenhouse has no Follow choice and shows Review until turned on", async () => {
+    mockFetch({ ...base, "/api/profiles/3": { id: 3, ...NEW_PROFILE, portal_auto_apply: { workday: false } }, "/api/profiles": [] });
+    renderAt("/profile/search/3");
+    const group = await screen.findByRole("group", { name: "Greenhouse auto-apply" });
+    expect(within(group).queryByRole("button", { name: "Follow" })).toBeNull();
+    expect(within(group).getByRole("button", { name: "Review" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("reopening a saved profile shows the saved values, not stale cache", async () => {

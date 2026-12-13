@@ -166,3 +166,17 @@ export const WORKDAY_CO: import("../api/types").WorkdayCompany = {
   last_error: null,
   created_at: "2026-12-04T09:00:00Z",
 };
+
+export const GREENHOUSE_CO: import("../api/types").GreenhouseCompany = {
+  id: 1,
+  name: "Capco",
+  token: "capco",
+  api_host: "boards-api.greenhouse.io",
+  source: "owner",
+  enabled: true,
+  last_scan_at: null,
+  next_scan_at: null,
+  fail_streak: 0,
+  last_error: "",
+  created_at: "2026-12-13T09:00:00Z",
+};

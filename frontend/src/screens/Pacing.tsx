@@ -7,7 +7,7 @@ import type { AppSettings, PortalSettings } from "../api/types";
 import { useToast } from "../components/Toast";
 
 type Form = Omit<PortalSettings, "portal">;
-const PORTALS: [string, string][] = [["naukri", "Naukri"], ["workday", "Workday"], ["linkedin", "LinkedIn"]];
+const PORTALS: [string, string][] = [["naukri", "Naukri"], ["workday", "Workday"], ["greenhouse", "Greenhouse"], ["linkedin", "LinkedIn"]];
 
 const NUM_FIELDS: [keyof Form, string][] = [
   ["scan_min_minutes", "Scan every min (min)"],

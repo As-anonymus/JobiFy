@@ -17,6 +17,7 @@ import ResumeVersions from "./screens/ResumeVersions";
 import MailTracker from "./screens/MailTracker";
 import Takeover from "./screens/Takeover";
 import WorkdayCompanies from "./screens/WorkdayCompanies";
+import GreenhouseCompanies from "./screens/GreenhouseCompanies";
 import CompanyPage from "./screens/CompanyPage";
 import { TabBar } from "./components/TabBar";
 import { Sidebar } from "./components/Sidebar";
@@ -84,6 +85,7 @@ export function AppRoutes() {
         <Route path="/profile/answers" element={<AnswerBank />} />
         <Route path="/profile/resume" element={<ResumeVersions />} />
         <Route path="/profile/workday" element={<WorkdayCompanies />} />
+        <Route path="/profile/greenhouse" element={<GreenhouseCompanies />} />
         {/* Old routes from before the Profile hub, kept for bookmarks. */}
         <Route path="/more" element={<Navigate replace to="/profile" />} />
         <Route path="/more/pacing" element={<Navigate replace to="/profile/pacing" />} />

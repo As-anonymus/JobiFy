@@ -16,7 +16,8 @@ const onLinkedIn = (url: string | null | undefined): boolean => {
 export type ApplyKind = "invite" | "workday" | "external" | "native";
 export function applyKind(c: ApplicationCard): ApplyKind {
   if (c.invite && c.invite.kind !== "direct") return "invite";
-  if (c.job.external_kind === "workday") return "workday";
+  // Workday and Greenhouse: the app's own robot applies on the company's careers site.
+  if (c.job.external_kind === "workday" || c.job.external_kind === "greenhouse") return "workday";
   // A LinkedIn job still on linkedin.com is an Easy Apply candidate: the app applies there.
   if (c.job.portal === "linkedin" && onLinkedIn(c.job.external_url)) return "native";
   if (c.job.external_kind) return "external";

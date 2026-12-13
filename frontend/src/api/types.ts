@@ -279,6 +279,20 @@ export interface AnswerEntry extends AnswerInput {
   updated_at: string;
 }
 
+export interface GreenhouseCompany {
+  id: number;
+  name: string;
+  token: string;
+  api_host: string;
+  source: string;
+  enabled: boolean;
+  last_scan_at: string | null;
+  next_scan_at: string | null;
+  fail_streak: number;
+  last_error: string;
+  created_at: string;
+}
+
 export interface WorkdayCompany {
   id: number;
   name: string;

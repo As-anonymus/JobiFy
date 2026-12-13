@@ -562,6 +562,7 @@ function Settings() {
       <SettingsLink to="/profile/pacing" title="Pacing" meta="Scan timing, caps and active hours" />
       <SettingsLink to="#connections" hash title="Connections" meta="Gmail, Apify and Workday accounts" />
       <SettingsLink to="/profile/workday" title="Workday companies" meta="Career sites the app watches" />
+      <SettingsLink to="/profile/greenhouse" title="Greenhouse companies" meta="Job boards the app watches" />
       <SettingsLink to="/help" title="Help & questions" meta="How things work, and ask a question" />
     </HubCard>
   );

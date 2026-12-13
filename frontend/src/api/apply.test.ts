@@ -28,3 +28,10 @@ test("other failures, and jobs that did not fail, are not challenges", () => {
   }
   expect(isChallengeFailure({ ...CARD_92, status: "applied", last_error: "CAPTCHA on X — apply manually" })).toBe(false);
 });
+
+test("a Greenhouse job is applied by the app, like Workday", async () => {
+  const { applyKind, appliesHere } = await import("./apply");
+  const gh = { ...CARD_92, job: { ...CARD_92.job, portal: "naukri", external_kind: "greenhouse", external_url: "https://job-boards.greenhouse.io/capco/jobs/1" } };
+  expect(applyKind(gh)).toBe("workday");
+  expect(appliesHere(gh)).toBe(true);
+});

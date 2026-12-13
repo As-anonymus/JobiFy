@@ -471,3 +471,35 @@ class WorkdayCompanyOut(BaseModel):
 
 CompanyOut.model_rebuild()
 PortalHealthOut.model_rebuild()
+
+
+class GreenhouseCompanyIn(BaseModel):
+    link: str  # a board token or any Greenhouse board / job link
+
+    @field_validator("link")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("required")
+        return v
+
+
+class GreenhouseCompanyPatch(BaseModel):
+    enabled: bool
+
+
+class GreenhouseCompanyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    token: str
+    api_host: str
+    source: str
+    enabled: bool
+    last_scan_at: datetime | None
+    next_scan_at: datetime | None
+    fail_streak: int
+    last_error: str
+    created_at: datetime
