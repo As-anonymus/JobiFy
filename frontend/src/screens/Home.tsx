@@ -76,16 +76,24 @@ function Section({ title, className, ref, collapseKey, children }:
 /** A failed apply's action: Retry when the app applies here; the posting when a CAPTCHA or verification
  * challenge stopped it (a retry would meet it again); otherwise the job's details (the apply endpoint
  * refuses recruiter form/mail invites and company-site jobs). */
-function FailedAction({ card, retrying, onRetry }: { card: ApplicationCard; retrying: boolean; onRetry: () => void }) {
+function FailedAction({ card, retrying, onRetry, skipping, onSkip }: {
+  card: ApplicationCard; retrying: boolean; onRetry: () => void; skipping: boolean; onSkip: () => void;
+}) {
   const posting = postingUrl(card);
   const challenge = isChallengeFailure(card);
-  if (challenge && posting) {
-    return <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Open</a>;
-  }
-  if (appliesHere(card) && !challenge) {
-    return <button type="button" className="btn sec" disabled={retrying} onClick={onRetry}>Retry</button>;
-  }
-  return <Link className="btn sec" to={`/job/${card.id}`}>Open</Link>;
+  const main = challenge && posting ? (
+    <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Open</a>
+  ) : appliesHere(card) && !challenge ? (
+    <button type="button" className="btn sec" disabled={retrying} onClick={onRetry}>Retry</button>
+  ) : (
+    <Link className="btn sec" to={`/job/${card.id}`}>Open</Link>
+  );
+  return (
+    <span className="need-acts">
+      {main}
+      <button type="button" className="btn ter" aria-label={`Skip ${card.job.title}`} disabled={skipping} onClick={onSkip}>Skip</button>
+    </span>
+  );
 }
 
 const questionsText = (n: number) => (n === 0 ? "Questions to answer" : n === 1 ? "1 question" : `${n} questions`);
@@ -190,6 +198,17 @@ export default function Home() {
       qc.invalidateQueries({ queryKey: ["review"] });
       qc.invalidateQueries({ queryKey: ["applications"] });
       toast(r.queued ? `Queued ${r.queued} ${portalName(portal)} jobs — they go out within the daily cap and active hours` : "Nothing left to queue");
+    },
+    onSettled: invalidate,
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+  });
+  const skipFailed = useMutation({
+    mutationFn: (id: number) => apiSend<ApplicationCard>("POST", `/api/applications/${id}/skip`),
+    onSuccess: (_b, id) => {
+      qc.invalidateQueries({ queryKey: ["review"] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
+      qc.invalidateQueries({ queryKey: ["application", String(id)] });
+      toast("Skipped");
     },
     onSettled: invalidate,
     onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
@@ -338,7 +357,8 @@ export default function Home() {
                   title={c.job.title}
                   sub={c.job.company}
                   why={c.last_error || "The apply did not finish"}
-                  action={<FailedAction card={c} retrying={retry.isPending && retry.variables === c.id} onRetry={() => retry.mutate(c.id)} />}
+                  action={<FailedAction card={c} retrying={retry.isPending && retry.variables === c.id} onRetry={() => retry.mutate(c.id)}
+                    skipping={skipFailed.isPending && skipFailed.variables === c.id} onSkip={() => skipFailed.mutate(c.id)} />}
                 />
               ) : (
                 <NeedCard

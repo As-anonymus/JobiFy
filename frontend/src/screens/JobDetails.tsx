@@ -413,6 +413,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
                     )}
                 <TakeoverButton card={data} />
                 <button type="button" className="btn sec" onClick={() => markApplied.mutate()} disabled={busy}>Mark applied</button>
+                <button type="button" className="btn sec" onClick={() => skip.mutate()} disabled={busy}>Skip</button>
               </div>
             </>
           )}

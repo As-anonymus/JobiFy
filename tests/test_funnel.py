@@ -68,3 +68,27 @@ def test_queue_all_takes_only_jobs_the_portal_can_apply(owner_client, session, m
     [ev] = session.scalars(select(ApplicationEvent).where(ApplicationEvent.application_id == native)).all()
     assert (ev.kind, ev.source) == ("queued", "owner")
     assert owner_client.post("/api/portals/naukri/queue-ready").json() == {"queued": 0}
+
+
+def test_queue_all_skips_jobs_below_the_current_minimum_score(owner_client, session, make_job, profile_row):
+    def app(score):
+        j = make_job()
+        a = Application(job_id=j.id, profile_id=profile_row.id, score=score, matched_keywords=[], status="matched")
+        session.add(a)
+        session.commit()
+        return a.id
+
+    low, high = app(40), app(80)
+    profile_row.min_score = 69  # raised after both were matched
+    session.commit()
+    assert owner_client.post("/api/portals/naukri/queue-ready").json() == {"queued": 1}
+    session.expire_all()
+    assert session.get(Application, low).status == "matched" and session.get(Application, high).status == "queued"
+
+
+def test_a_failed_apply_can_be_skipped(owner_client, session, make_job):
+    j = make_job()
+    a = Application(job_id=j.id, score=50, matched_keywords=[], status="failed", last_error="HP needs: located in US?")
+    session.add(a)
+    session.commit()
+    assert owner_client.post(f"/api/applications/{a.id}/skip").json()["status"] == "skipped"

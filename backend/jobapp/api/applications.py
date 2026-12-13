@@ -123,11 +123,13 @@ def queue_block(app: Application) -> str | None:
 
 
 def ready_to_queue(session: Session, portal: str) -> list[Application]:
-    """Review jobs this portal's apply queue can take: what Queue all would queue."""
+    """Review jobs this portal's apply queue can take: what Queue all would queue. A job matched
+    before its profile's minimum score was raised waits for the owner's own tap."""
     apps = session.scalars(select(Application).join(Job, Application.job_id == Job.id)
                            .where(Application.status == "matched")
-                           .options(selectinload(Application.job))).all()
-    return [a for a in apps if apply_portal(a.job) == portal and queue_block(a) is None]
+                           .options(selectinload(Application.job), selectinload(Application.profile))).all()
+    return [a for a in apps if apply_portal(a.job) == portal and queue_block(a) is None
+            and (a.profile is None or a.score >= a.profile.min_score)]
 
 
 def _kick(request: Request, portal: str, *, now: bool = False) -> None:
@@ -174,7 +176,7 @@ def set_interview(app_id: int, body: InterviewIn, session: Session = Depends(get
 
 @router.post("/applications/{app_id}/skip", response_model=ApplicationCard)
 def skip(app_id: int, session: Session = Depends(get_session)):
-    return _change(session, _get(session, app_id), REVIEW_STATUSES, "skipped", "skipped", "owner")
+    return _change(session, _get(session, app_id), (*REVIEW_STATUSES, "failed"), "skipped", "skipped", "owner")
 
 
 UNSKIP_WINDOW = timedelta(minutes=10)

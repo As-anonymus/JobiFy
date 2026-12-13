@@ -256,6 +256,18 @@ describe("Home Needs you", () => {
     expect(await screen.findByText("Queued — applying on the Mac")).toBeInTheDocument();
   });
 
+  test("a failed card can be skipped", async () => {
+    const calls = mockFetch({
+      "/api/me": { email: "a@b.c" },
+      "/api/home": { ...home(), needs_you: [FAILED] },
+      "POST /api/applications/9/skip": { ...FAILED, status: "skipped" },
+    });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    await userEvent.click(within(strip).getByRole("button", { name: `Skip ${FAILED.job.title}` }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/skip"]));
+  });
+
   test("after Retry the home query is refetched and the card leaves Needs you", async () => {
     let retried = false;
     const calls = mockFetch({
