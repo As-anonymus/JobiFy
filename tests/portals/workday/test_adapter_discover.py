@@ -274,3 +274,60 @@ async def test_parse_error_fails_only_that_company(engine, body):
     with Session(engine) as s:
         c = s.get(WorkdayCompany, a)
         assert c.fail_streak == 1 and c.last_error
+
+
+async def test_sweep_closes_review_jobs_whose_workday_page_is_gone(engine, session, make_job):
+    from jobapp.models import Application
+    from jobapp.portals.closed import CLOSED_REASON
+
+    gone_host, live_host = "gone.wd3.myworkdayjobs.com", "live.wd1.myworkdayjobs.com"
+    pages = FakePages({gone_host: Captured(404, None), live_host: Captured(200, DETAIL)})
+    ad = make(engine, pages, [])
+
+    def app(status="matched", checked=None, **job):
+        j = make_job(**job)
+        j.link_checked_at = checked
+        a = Application(job_id=j.id, status=status)
+        session.add(a)
+        session.flush()
+        return a
+
+    gone = app(portal="workday", portal_job_id="gone:R1", url=f"https://{gone_host}/en-US/Careers/job/Pune/Data_R1")
+    live = app(portal="workday", portal_job_id="live:R2", url=f"https://{live_host}/en-US/Ext/job/Pune/DS_R2")
+    handed = app(portal="naukri", external_kind="workday", external_url=f"https://{gone_host}/Careers/job/Pune/X_R3")
+    fresh = app(portal="workday", portal_job_id="gone:R4", url=f"https://{gone_host}/en-US/Careers/job/P/R4",
+                checked=NOW - timedelta(hours=2))
+    applied = app(status="applied", portal="workday", portal_job_id="gone:R5", url=f"https://{gone_host}/en-US/Careers/job/P/R5")
+    session.commit()
+
+    assert await ad.sweep_closed(session, NOW) == 2
+    session.expire_all()
+    assert (gone.status, gone.last_error, handed.status) == ("skipped", CLOSED_REASON, "skipped")
+    assert (live.status, fresh.status, applied.status) == ("matched", "matched", "applied")
+    assert live.job.link_checked_at is not None
+    assert [c[1] for c in pages.calls] == ["/wday/cxs/gone/Careers/job/", "/wday/cxs/live/Ext/job/",
+                                         "/wday/cxs/gone/Careers/job/"]
+
+
+async def test_sweep_checks_at_most_five_jobs(engine, session, make_job):
+    from jobapp.models import Application
+
+    pages = FakePages({})
+    ad = make(engine, pages, [])
+    for i in range(7):
+        j = make_job(portal="workday", portal_job_id=f"t:R{i}", url=f"https://t.wd1.myworkdayjobs.com/en-US/S/job/P/R{i}")
+        session.add(Application(job_id=j.id, status="matched"))
+    session.commit()
+    assert await ad.sweep_closed(session, NOW) == 0 and len(pages.calls) == 5
+
+
+async def test_sweep_stops_when_workday_blocks(engine, session, make_job):
+    from jobapp.models import Application
+
+    pages = FakePages({"t.wd1": Captured(429, None)})
+    ad = make(engine, pages, [])
+    for i in range(3):
+        j = make_job(portal="workday", portal_job_id=f"t:R{i}", url=f"https://t.wd1.myworkdayjobs.com/en-US/S/job/P/R{i}")
+        session.add(Application(job_id=j.id, status="matched"))
+    session.commit()
+    assert await ad.sweep_closed(session, NOW) == 0 and len(pages.calls) == 1

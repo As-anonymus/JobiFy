@@ -231,6 +231,15 @@ async def run_scan(
                         auto_apply=can_apply and profile.auto_apply_for(adapter.name),
                         handoff_auto_apply={k: bool(can_handoff.get(k)) and profile.auto_apply_for(k)
                                             for k in HANDOFF_KINDS})
+        if hasattr(adapter, "sweep_closed"):
+            try:
+                closed = await adapter.sweep_closed(session, now)
+            except Exception:  # a bad check never costs the scan its matches
+                log.warning("closed-job check of %s failed", adapter.name, exc_info=True)
+                session.rollback()
+                closed = 0
+            if closed:
+                stats["closed"] = closed
     except PortalNeedsLogin:
         session.rollback()
         if state.health != "needs_login":

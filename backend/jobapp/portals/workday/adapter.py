@@ -14,7 +14,7 @@ from urllib.parse import quote, urlparse
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from jobapp import gmail
 from jobapp.browser import BrowserManager, open_page
@@ -49,6 +49,8 @@ BACKOFF_BASE = timedelta(minutes=30)
 BACKOFF_MAX = timedelta(hours=6)
 LOAD_BUDGET = timedelta(minutes=10)  # per discover() call; the scan timeout is 25 min
 DETAIL_GAP_SECONDS = (20, 40)
+SWEEP_PER_SCAN = 5  # Review jobs checked for being closed, per scan
+SWEEP_EVERY = timedelta(days=1)
 
 # Apply (Task 7). The queue gives a job 300 s: the flow (page opening included) gets 270 s, then a
 # failure screenshot, the page HTML and closing the page get 5 s each, so everything ends inside the queue's budget.
@@ -236,6 +238,17 @@ class WorkdayAdapter:
         # /<locale>/<site>/job/...
         site = segs[1] if len(segs) > 1 else ""
         tenant = posting.portal_job_id.split(":", 1)[0]
+        cap = await self._capture_job(posting.url, tenant, site)
+        if cap.status != 200 or cap.body is None:
+            raise PortalError(f"Workday detail unavailable (HTTP {cap.status})")
+        try:
+            return parse_detail(cap.body)
+        except (AttributeError, TypeError) as exc:
+            raise PortalError("Workday detail unreadable") from exc
+
+    async def _capture_job(self, url: str, tenant: str, site: str) -> Captured:
+        """Load one job page, paced per company; PortalError when the company is backed off or blocks."""
+        parts = urlparse(url)
         with self._session_factory() as session:
             company = session.scalar(select(WorkdayCompany).where(
                 WorkdayCompany.host == (parts.hostname or "").lower(), WorkdayCompany.site == site))
@@ -249,7 +262,7 @@ class WorkdayAdapter:
                 if wait > 0:
                     await self._sleep(wait)
             try:
-                cap = await self._pages.capture(posting.url, path=f"/wday/cxs/{tenant}/{site}/job/", method="GET")
+                cap = await self._pages.capture(url, path=f"/wday/cxs/{tenant}/{site}/job/", method="GET")
             finally:
                 self._last_load = self._now()
                 if cid is not None:
@@ -259,12 +272,40 @@ class WorkdayAdapter:
                     self._record_failure(company, CompanyFailure(f"detail HTTP {cap.status} (rate limited or blocked)"))
                     session.commit()
                 raise PortalError(f"Workday detail blocked (HTTP {cap.status})")
-        if cap.status != 200 or cap.body is None:
-            raise PortalError(f"Workday detail unavailable (HTTP {cap.status})")
-        try:
-            return parse_detail(cap.body)
-        except (AttributeError, TypeError) as exc:
-            raise PortalError("Workday detail unreadable") from exc
+        return cap
+
+    async def sweep_closed(self, session, now: datetime) -> int:
+        """Check up to SWEEP_PER_SCAN Review jobs on Workday, each at most once a day; a job page that
+        answers 404/410 is closed. Anything else, or a block, leaves the job as it is."""
+        from jobapp.models import Application, Job
+        from jobapp.portals.closed import CLOSABLE_STATUSES, close_application
+
+        apps = session.scalars(
+            select(Application).join(Job, Application.job_id == Job.id)
+            .where(Application.status.in_(CLOSABLE_STATUSES),
+                   or_(Job.portal == "workday", Job.external_kind == "workday"),
+                   or_(Job.link_checked_at.is_(None), Job.link_checked_at < now - SWEEP_EVERY))
+            .order_by(Job.link_checked_at.is_(None).desc(), Job.link_checked_at, Application.id)
+            .limit(SWEEP_PER_SCAN)).all()
+        closed = 0
+        for app in apps:
+            url = app.job.url if app.job.portal == "workday" else app.job.external_url
+            parts = urlparse(url or "")
+            segs = [s for s in parts.path.split("/") if s]
+            if "job" not in segs or segs.index("job") == 0 or not parts.hostname:
+                continue
+            site, tenant = segs[segs.index("job") - 1], parts.hostname.split(".")[0]
+            try:
+                cap = await self._capture_job(url, tenant, site)
+            except PortalError as exc:
+                log.info("Workday closed-job check stopped: %s", exc)
+                break
+            app.job.link_checked_at = now
+            if cap.status in (404, 410):
+                close_application(session, app, now, "workday")
+                closed += 1
+            session.commit()  # before the next load: its own session may write the company's backoff
+        return closed
 
     # --- Apply ---
 

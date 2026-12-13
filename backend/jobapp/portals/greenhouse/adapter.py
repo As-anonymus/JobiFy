@@ -110,6 +110,7 @@ class GreenhouseAdapter:
         self._sleep = sleep
         self._rng = rng or random.Random()
         self._postings: dict[int, list[JobPosting]] = {}  # last good list per board, for later profiles
+        self._fresh: dict[str, set[str]] = {}  # job ids per board token fetched since the last sweep
 
     def _client(self) -> httpx.AsyncClient:
         if self._http is None:
@@ -143,6 +144,7 @@ class GreenhouseAdapter:
                 attempted += 1
                 try:
                     self._postings[board.id] = await self._load(board)
+                    self._fresh[board.token.lower()] = {p.portal_job_id.split(":", 1)[1] for p in self._postings[board.id]}
                 except BoardFailure as exc:
                     failures += 1
                     board.last_error = str(exc)[:500]
@@ -167,6 +169,29 @@ class GreenhouseAdapter:
 
     async def fetch_details(self, posting: JobPosting) -> JobDetail:
         return JobDetail(description=posting.description, external_url=posting.external_url)
+
+    async def sweep_closed(self, session, now: datetime) -> int:
+        """Close Review jobs that a board fetched since the last sweep no longer lists. Free: no requests."""
+        from sqlalchemy import or_
+
+        from jobapp.models import Application, Job
+        from jobapp.portals.closed import CLOSABLE_STATUSES, close_application
+
+        fresh, self._fresh = self._fresh, {}
+        if not fresh:
+            return 0
+        apps = session.scalars(select(Application).join(Job, Application.job_id == Job.id).where(
+            Application.status.in_(CLOSABLE_STATUSES),
+            or_(Job.portal == "greenhouse", Job.external_kind == "greenhouse"))).all()
+        closed = 0
+        for app in apps:
+            gh = parse_job_url(app.job.url) or parse_job_url(app.job.external_url)
+            ids = fresh.get(gh.token.lower()) if gh else None
+            if ids is not None and gh.job_id not in ids:
+                close_application(session, app, now, "greenhouse")
+                closed += 1
+        session.commit()
+        return closed
 
     # ---- apply -----------------------------------------------------------------------------------
 

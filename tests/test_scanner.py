@@ -1244,3 +1244,34 @@ async def test_workday_title_only_job_still_needs_the_hard_rules(session, profil
     adapter = DescAdapter({}, postings=[wrong_city])
     stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
     assert stats["filtered"] == 1 and stats["filtered_by"] == {"location": 1} and adapter.fetched == []
+
+
+async def test_scan_runs_the_adapters_closed_sweep_and_counts_it(session, profile_row):
+    class Sweeping(FakeAdapter):
+        swept = 0
+
+        async def sweep_closed(self, s, now):
+            self.swept += 1
+            return 2
+
+    adapter = Sweeping(postings=[posting("N1")])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert adapter.swept == 1 and stats["closed"] == 2 and stats["new"] == 1
+
+
+async def test_a_failing_closed_sweep_keeps_the_scan(session, profile_row):
+    class Broken(FakeAdapter):
+        async def sweep_closed(self, s, now):
+            raise RuntimeError("odd page")
+
+    stats = await run_scan(session, Broken(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
+    assert stats["new"] == 1 and "closed" not in stats
+    assert session.get(PortalState, "naukri").health == "ok"
+
+
+async def test_no_closed_count_when_nothing_closed(session, profile_row):
+    class Quiet(FakeAdapter):
+        async def sweep_closed(self, s, now):
+            return 0
+
+    assert "closed" not in await run_scan(session, Quiet(postings=[posting("N1")]), NOW, no_sleep, no_sleep)

@@ -124,3 +124,50 @@ async def test_eu_boards_are_listed_by_the_one_public_api(engine):
 
     await make(engine, handler).discover(PROFILE)
     assert seen == ["boards-api.greenhouse.io"]
+
+
+async def test_review_jobs_gone_from_a_fetched_board_are_closed(engine, session, make_job):
+    from jobapp.models import Application, ApplicationEvent
+    from jobapp.portals.closed import CLOSED_REASON
+
+    add_board(engine)
+    gh = "https://job-boards.greenhouse.io/globex/jobs/"
+
+    def app(job, status):
+        a = Application(job_id=job.id, status=status)
+        session.add(a)
+        session.flush()
+        return a
+
+    gone = app(make_job(portal="greenhouse", portal_job_id="globex:999", url=gh + "999"), "matched")
+    still = app(make_job(portal="greenhouse", portal_job_id="globex:8419107", url=gh + "8419107"), "matched")
+    applied = app(make_job(portal="greenhouse", portal_job_id="globex:777", url=gh + "777"), "applied")
+    handed = app(make_job(portal="linkedin", url="https://www.linkedin.com/jobs/view/1",
+                          external_url=gh + "998", external_kind="greenhouse"), "queued")
+    other = app(make_job(portal="greenhouse", portal_job_id="initech:5", url="https://job-boards.greenhouse.io/initech/jobs/5"), "matched")
+    session.commit()
+
+    adapter = make(engine, lambda req: httpx.Response(200, json=BOARD))
+    await adapter.discover(PROFILE)
+    assert await adapter.sweep_closed(session, NOW) == 2
+    session.expire_all()
+    assert (gone.status, gone.last_error) == ("skipped", CLOSED_REASON)
+    assert handed.status == "skipped"
+    assert (still.status, applied.status, other.status) == ("matched", "applied", "matched")
+    kinds = session.scalars(select(ApplicationEvent.kind).where(ApplicationEvent.application_id == gone.id)).all()
+    assert kinds == ["skipped"]
+    assert await adapter.sweep_closed(session, NOW) == 0  # only boards fetched since the last sweep
+
+
+async def test_a_failed_board_closes_nothing(engine, session, make_job):
+    from jobapp.models import Application
+
+    add_board(engine)
+    job = make_job(portal="greenhouse", portal_job_id="globex:999", url="https://job-boards.greenhouse.io/globex/jobs/999")
+    a = Application(job_id=job.id, status="matched")
+    session.add(a)
+    session.commit()
+    adapter = make(engine, lambda req: httpx.Response(500))
+    with pytest.raises(PortalError):
+        await adapter.discover(PROFILE)
+    assert await adapter.sweep_closed(session, NOW) == 0 and a.status == "matched"
