@@ -90,6 +90,10 @@ export function ReviewCard({ card, note, action, onMore, children }: {
                 {card.matched_keywords.slice(0, 3).map((k) => <li key={k} className="chip c-acc">{k}</li>)}
               </ul>
             )}
+            {card.fit != null && <div className="t-meta jc-fit">Fit {card.fit}%</div>}
+            {(card.missing_skills?.length ?? 0) > 0 && (
+              <div className="t-meta jc-missing">Missing: {card.missing_skills!.join(", ")}</div>
+            )}
             {tags.length > 0 && (
               <ul className="jc-tags" aria-label="Tags">
                 {tags.map((t, i) => <li key={i} className="chip">{t}</li>)}

@@ -13,6 +13,7 @@ from jobapp.api.schemas import (
 from jobapp.answers import Question, date_kind, record_answer, valid_date_answer
 from jobapp.auth import require_owner
 from jobapp.api.mail import mail_out
+from jobapp import fit
 from jobapp.chips import chips_for
 from jobapp.companies import company_summary
 from jobapp.db import get_session
@@ -42,9 +43,14 @@ def _invite(job: Job) -> dict | None:
             "message": job.invite_message or "", "reply_to": job.invite_reply_to}
 
 
+FIT_STATUSES = (*REVIEW_STATUSES, "queued")  # fit is for deciding; the Tracker doesn't need it
+
+
 def card(app: Application) -> ApplicationCard:
     events = sorted(app.events, key=lambda e: (e.at, e.id))
     applied = next((e.at for e in events if e.kind == "applied"), None)
+    fit_pct, missing = (fit.fit_for(app.job, fit.default_resume_text(object_session(app)))
+                        if app.status in FIT_STATUSES else (None, []))
     return ApplicationCard.model_validate({
         "id": app.id,
         "status": app.status,
@@ -70,6 +76,8 @@ def card(app: Application) -> ApplicationCard:
                                and app.job.link_checked_at is None),
         "can_takeover": takeover_eligible(app) or site_takeover_eligible(app),
         "company": company_summary(object_session(app), app.job.company),
+        "fit": fit_pct,
+        "missing_skills": missing,
     }, from_attributes=True)
 
 

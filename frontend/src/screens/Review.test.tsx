@@ -960,3 +960,14 @@ describe("Review sort", () => {
     expect(localStorage.getItem("review.sort")).toBe("newest");
   });
 });
+
+
+describe("sort by fit", () => {
+  test("Best fit puts the highest fit first and jobs without a fit last", async () => {
+    const { sortCards } = await import("./Review");
+    const a = { ...CARD_60, id: 1, fit: 40 } as ApplicationCard;
+    const b = { ...CARD_92, id: 2, fit: null } as ApplicationCard;
+    const c = { ...CARD_60, id: 3, fit: 90 } as ApplicationCard;
+    expect(sortCards([a, b, c], "fit").map((x) => x.id)).toEqual([3, 1, 2]);
+  });
+});

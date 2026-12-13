@@ -26,6 +26,19 @@ describe("ReviewCard", () => {
     expect(within(card).getByText("Zeta · Bengaluru · 3h ago")).toBeInTheDocument();
   });
 
+  test("shows resume fit and the skills the resume is missing", () => {
+    renderCard({ ...CARD_92, fit: 60, missing_skills: ["dbt", "Kubernetes"] });
+    const card = screen.getByRole("article", { name: CARD_92.job.title });
+    expect(within(card).getByText("Fit 60%")).toBeInTheDocument();
+    expect(within(card).getByText("Missing: dbt, Kubernetes")).toBeInTheDocument();
+  });
+
+  test("shows no fit line when the backend sent none", () => {
+    renderCard({ ...CARD_92, fit: null, missing_skills: [] });
+    expect(screen.queryByText(/^Fit /)).toBeNull();
+    expect(screen.queryByText(/^Missing:/)).toBeNull();
+  });
+
   test("shows the match ring, salary and up to 3 matched skills", () => {
     renderCard({ ...CARD_92, matched_keywords: ["python", "fastapi", "sql", "aws"] });
     const card = screen.getByRole("article", { name: CARD_92.job.title });

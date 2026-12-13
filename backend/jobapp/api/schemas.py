@@ -258,6 +258,8 @@ class ApplicationCard(BaseModel):
     linkedin_unchecked: bool = False  # a LinkedIn job not yet checked: it may turn out to apply on a company site
     can_takeover: bool = False  # Take over is offered: needs_answer / failed on a portal with an adapter
     company: CompanyBrief | None = None  # rating and tags of the employer (companies.company_summary)
+    fit: int | None = None  # percent of the job's skills the resume names (Review only; jobapp.fit)
+    missing_skills: list[str] = Field(default_factory=list)
 
 
 class ApplicationDetail(ApplicationCard):

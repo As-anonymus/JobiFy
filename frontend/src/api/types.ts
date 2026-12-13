@@ -156,6 +156,9 @@ export interface ApplicationCard {
   can_takeover?: boolean;
   // The employer's rating and tags; optional so an older backend still renders.
   company?: CompanyBrief | null;
+  // Percent of the job's skills the resume names, and up to six it doesn't (Review only; no AI).
+  fit?: number | null;
+  missing_skills?: string[];
   linkedin_unchecked?: boolean;
   // Interview date (UTC ISO) and note; set while the status is interview. Optional for an older backend.
   interview_at?: string | null;

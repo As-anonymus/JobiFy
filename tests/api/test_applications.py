@@ -522,3 +522,17 @@ def test_card_flags_unchecked_linkedin_easy_apply(owner_client, make_application
     assert ready[unchecked.id]["linkedin_unchecked"] is True
     assert ready[checked.id]["linkedin_unchecked"] is False
     assert ready[company.id]["linkedin_unchecked"] is False
+
+
+def test_review_card_shows_fit_and_missing_skills(owner_client, session, make_application, monkeypatch):
+    import jobapp.fit as fit
+
+    monkeypatch.setattr(fit, "default_resume_text", lambda session: "Python and Spark pipelines")
+    a = make_application(status="matched")
+    a.job.skills, a.job.description = ["Python", "PySpark", "Kubernetes"], "Plus Airflow."
+    session.commit()
+    done = make_application(status="applied")
+    r = owner_client.get("/api/review").json()
+    assert r["ready"][0]["fit"] == 50 and r["ready"][0]["missing_skills"] == ["Kubernetes", "Airflow"]
+    tracker_card = owner_client.get(f"/api/applications/{done.id}").json()
+    assert tracker_card["fit"] is None and tracker_card["missing_skills"] == []

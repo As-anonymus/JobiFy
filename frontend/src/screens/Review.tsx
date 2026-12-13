@@ -101,20 +101,24 @@ function matches(c: ApplicationCard, query: string, f: Filters): boolean {
   return true;
 }
 
-type SortBy = "score" | "newest";
+type SortBy = "score" | "newest" | "fit";
 const SORT_KEY = "review.sort";
 const postedMs = (c: ApplicationCard) => (c.job.posted_at ? Date.parse(c.job.posted_at) : -Infinity);
 
-/** Best match: highest score, ties newest posted. Newest: latest posted, ties highest score. */
+/** Best match: highest score, ties newest posted. Newest: latest posted, ties highest score.
+ * Best fit: highest resume fit (no fit last), ties highest score. */
 export function sortCards(list: ApplicationCard[], by: SortBy): ApplicationCard[] {
   const score = (a: ApplicationCard, b: ApplicationCard) => b.score - a.score;
   const posted = (a: ApplicationCard, b: ApplicationCard) => postedMs(b) - postedMs(a) || 0;
+  const fit = (a: ApplicationCard, b: ApplicationCard) => (b.fit ?? -1) - (a.fit ?? -1);
+  if (by === "fit") return [...list].sort((a, b) => fit(a, b) || score(a, b) || posted(a, b));
   return [...list].sort(by === "newest" ? (a, b) => posted(a, b) || score(a, b) : (a, b) => score(a, b) || posted(a, b));
 }
 
 function savedSort(): SortBy {
   try {
-    return localStorage.getItem(SORT_KEY) === "newest" ? "newest" : "score";
+    const saved = localStorage.getItem(SORT_KEY);
+    return saved === "newest" || saved === "fit" ? saved : "score";
   } catch {
     return "score";
   }
@@ -358,6 +362,7 @@ export default function Review() {
             options={[
               { value: "score", label: "Best match" },
               { value: "newest", label: "Newest" },
+              { value: "fit", label: "Best fit" },
             ]}
           />
         )}
