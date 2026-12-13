@@ -1,71 +1,199 @@
-# Job App
+# JobiFy
 
-A personal job-search assistant that runs on your own Mac. It finds jobs that match your search
-profiles, lines them up for review, applies to the ones you approve (or applies automatically when
-it already knows every answer), and tracks everything afterwards. You use it from a phone-friendly
-web app (a PWA), at home or over Tailscale.
+**Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
+profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
+it already knows every answer), and tracks everything afterwards. You use it from a phone-friendly web
+app (a PWA), at home or anywhere over Tailscale.
 
-## What it does
+> Single owner, local only: the server listens on `127.0.0.1`, every API needs your Google sign-in,
+> and all secrets live in the macOS Keychain.
 
-- **Finds jobs** on Naukri (search, recommendations, invites), LinkedIn and company careers pages
-  (through Apify), and Workday career sites. It scores each one against your keywords and drops
-  those outside your filters: location, work mode, experience, pay, company type and blocked words.
-- **Review**: a swipe-style list of new matches, with filters, a match score, company ratings and
-  tags (Fortune 500, MNC, startup, agency…), and one-tap Apply or Skip.
-- **Applies** in your own Chrome window: Naukri's chatbot questions, LinkedIn Easy Apply and
-  Workday forms. It uses an **answer bank** you build up, so each question is asked only once.
-  Unknown questions go to *Needs answer*, and nothing is ever guessed.
-- **Take over**: when a form gets stuck, you finish it yourself from your phone through a live
-  view of the browser.
-- **Tracker**: the applied, interview, offer and rejected pipeline, with a timeline per job,
-  interview dates, analytics and push notifications.
-- **Recruiter mail** (optional, through your Gmail): sends a short note with your resume to the
-  recruiter address in a posting, and follow-ups, within daily limits.
-- **Resume versions** and optional AI tailoring for Workday and mail, plus a built-in help guide
-  with an "ask" chat.
+---
 
-## Built with
+## About
 
-Python 3.13 · FastAPI · SQLAlchemy/SQLite · APScheduler · Playwright (driving your installed
-Chrome) · React + Vite + TanStack Query (PWA) · Vitest · pytest.
+Job hunting means the same work every day: search several sites, read dozens of postings, fill the
+same form questions again and again, and keep track of where you applied. JobiFy does the repetitive
+part for you and leaves the decisions to you.
 
-## Run it
+| Area | What JobiFy does |
+|---|---|
+| **Finding jobs** | Scans **Naukri** (search, recommendations, invites), **LinkedIn** jobs and posts and company **careers** pages (through Apify), **Workday** career sites, and **Greenhouse** job boards. Each job is scored against your keywords and filtered by location, work mode, experience, pay, company type, posting age and blocked words. |
+| **Review** | A swipe-style list of new matches with filters, sorting (best match / newest), a match score, company ratings and tags (Fortune 500, MNC, startup, agency…), and one-tap **Apply** or **Skip**. |
+| **Applying** | Works in your own Chrome: Naukri's chatbot questions, LinkedIn Easy Apply, Workday forms (account creation and email verification included) and Greenhouse forms (email security code included). |
+| **Answer bank** | Every question you answer is remembered, so it is asked only once. Unknown questions go to *Needs answer*; nothing is ever guessed. |
+| **Take over** | When a form gets stuck (a CAPTCHA, an odd question), you finish it yourself from your phone through a live view of the browser. |
+| **Tracker** | Applied → interview → offer / rejected pipeline, a timeline per job, interview dates, analytics and push notifications. |
+| **Recruiter mail** *(optional)* | Sends a short note with your resume to the recruiter address in a posting, plus follow-ups, through your Gmail, within daily limits. |
+| **Extras** | Resume versions, optional AI resume tailoring, a "Today" funnel per source, *Queue all*, a stuck-source warning, and a built-in help guide with an *Ask* chat. |
 
-Full step-by-step setup (Python with `uv`, Node, building the frontend, Google sign-in, secrets in
-the macOS Keychain, the launchd agent, Tailscale): **[docs/setup.md](docs/setup.md)**.
-
-Short version:
+### How it works
 
 ```
-uv sync
-cd frontend && npm ci && npm run build && cd ..
-JOBAPP_OWNER_EMAIL=you@example.com .venv/bin/python -m jobapp serve   # http://127.0.0.1:8000
+ Job sources ─► Scanner ─► Matching & filters ─► Review (you) ─► Apply queue ─► Robots
+ Naukri, LinkedIn,         score, dedupe,          Apply / Skip    daily caps,    Naukri, Easy Apply,
+ careers, Workday,         posting age             or Auto         gaps, hours    Workday, Greenhouse
+ Greenhouse                                                                          │
+                               Tracker ◄── answers saved to the answer bank ◄─────────┘
 ```
 
-Put your resume in `data/resume/` (as `resume.pdf`, or as the only PDF there). The `data/`
-folder holds your database, browser profiles (your portal logins) and logs. It is git-ignored:
-never commit or share it.
+### Built with
+
+Python 3.13 · FastAPI · SQLAlchemy / SQLite · APScheduler · Playwright (driving your installed Chrome)
+· React + Vite + TanStack Query (PWA) · Vitest · pytest.
+
+### Design choices
+
+- **Behaves like a person, not a bot.** It uses your real Chrome profiles and paces itself: gaps
+  between applications, daily caps, active hours and a pause switch. No fingerprint spoofing, no
+  CAPTCHA or OTP solving: on a challenge it stops and hands the page to you.
+- **Your words only.** Your resume is uploaded byte-for-byte. No AI writes screening answers or
+  cover letters; answers come from your answer bank.
+- **Your data stays on your Mac.** The `data/` folder (database, browser profiles, logs, resume) is
+  git-ignored. Secrets (Google client secret, session key, Apify token, AI key, Gmail token, Workday
+  passwords) live only in the macOS Keychain and are never logged.
+
+---
+
+## Setup guide
+
+The full step-by-step guide, with troubleshooting, is in **[docs/setup.md](docs/setup.md)**. The
+outline below covers everything in order.
+
+### 1. Requirements
+
+- A Mac (Apple Silicon) with **Python 3.13** and **Google Chrome**.
+- **Node 22 LTS** (only to build the phone app).
+- A **Google account** (sign-in, and optionally Gmail).
+- Optional: **Tailscale** (phone access away from home), an **Apify** account (LinkedIn and careers
+  sources; the free tier is enough), an **AI API key** (resume tailoring and the help chat).
+
+### 2. Get the code and install
+
+```bash
+git clone https://github.com/As-anonymus/JobiFy.git
+cd JobiFy
+python3 -m pip install --user uv
+~/Library/Python/3.13/bin/uv sync          # add --native-tls behind a corporate proxy
+```
+
+Do **not** run `playwright install`: JobiFy drives your installed Chrome.
+
+### 3. Build the phone app
+
+```bash
+cd frontend
+npm ci
+npm run build
+cd ..
+```
+
+Behind a corporate proxy, prefix the npm commands with `NODE_OPTIONS=--use-system-ca`.
+
+### 4. Google sign-in
+
+In [Google Cloud Console](https://console.cloud.google.com): create a project, set up an
+**External** OAuth consent screen (Testing mode with yourself as a test user is fine), then create an
+**OAuth client ID** of type *Web application* with these redirect URIs:
+
+- `http://127.0.0.1:8000/auth/callback`
+- `https://<mac>.<tailnet>.ts.net/auth/callback` if you use Tailscale
+
+For **Gmail** (Workday verification links, Greenhouse security codes, recruiter mail), also enable
+the Gmail API, add the `gmail.readonly` scope (and `gmail.send` for recruiter mail), and add the
+matching `/auth/gmail/callback` redirect URIs. Details: [docs/setup.md §4](docs/setup.md).
+
+### 5. Secrets (macOS Keychain)
+
+```bash
+scripts/set-secret.sh google_client_secret     # paste the OAuth client secret
+scripts/set-secret.sh session_secret           # paste the output of: openssl rand -hex 32
+```
+
+The Apify token and AI key are added later in the app (**Profile → Connections**) and also go to
+the Keychain.
+
+### 6. Your resume
+
+Put your resume in `data/resume/` as `resume.pdf` (or as the only PDF there).
+
+### 7. Log in to the job sites
+
+Each command opens a Chrome window; log in yourself (OTP included). The window closes when you are in.
+
+```bash
+.venv/bin/python -m jobapp.portals.naukri.login
+.venv/bin/python -m jobapp.portals.linkedin.login     # only for LinkedIn Easy Apply
+```
+
+Workday accounts are created by the app on each company's site; Greenhouse needs no account.
+
+### 8. Run it
+
+Quick test run:
+
+```bash
+JOBAPP_OWNER_EMAIL=you@gmail.com JOBAPP_GOOGLE_CLIENT_ID=<client-id> .venv/bin/python -m jobapp serve
+# open http://127.0.0.1:8000 and sign in with the same Google account
+```
+
+As a background service that starts at login and restarts itself:
+
+```bash
+scripts/install-agent.sh you@gmail.com https://<mac>.<tailnet>.ts.net <google-client-id>
+launchctl load ~/Library/LaunchAgents/com.jobapp.server.plist
+tail -f data/logs/server.out.log data/logs/server.err.log
+```
+
+| Setting | Meaning |
+|---|---|
+| `JOBAPP_OWNER_EMAIL` | The only Google account allowed to sign in. |
+| `JOBAPP_GOOGLE_CLIENT_ID` | OAuth client ID from step 4. |
+| `JOBAPP_PUBLIC_BASE_URL` | `http://127.0.0.1:8000` (default) or your Tailscale URL. |
+
+### 9. Phone access (optional)
+
+Install Tailscale on the Mac and the phone, turn on MagicDNS and HTTPS in the Tailscale admin
+console, then run `tailscale serve --bg 8000`. Open the `https://<mac>.<tailnet>.ts.net` URL in
+Safari, sign in, and tap **Share → Add to Home Screen**. No admin rights on the Mac? See the
+user-only Tailscale setup in [docs/setup.md §3b](docs/setup.md).
+
+### 10. First steps in the app
+
+1. **Profile → Search profiles**: add keywords, locations, experience, minimum score and posting age.
+   Each robot (Naukri, Workday, Greenhouse) can be *Auto* or *Review*; Greenhouse starts in Review.
+2. **Profile → Answers**: fill in the common answers (notice period, CTC, experience, location…).
+3. **Profile → Connections**: connect Gmail, and add the Apify token and AI key if you use them.
+4. **Profile → Workday companies / Greenhouse companies**: add company career sites or boards (they
+   are also added automatically when a job links to one).
+5. **Profile → Pacing**: daily caps, gaps between applications and active hours per source.
+6. Open **Review**, check the matches, and tap **Apply**.
+
+Keep the Mac plugged in and awake (System Settings → Energy → prevent automatic sleeping).
+
+---
 
 ## Tests
 
-```
+```bash
 .venv/bin/pytest -q
 cd frontend && npx vitest run
 ```
 
-## Design choices worth knowing
+## Project layout
 
-- **Single owner, local only.** The server listens on 127.0.0.1, and every API needs the owner's
-  Google sign-in.
-- **Secrets stay in the macOS Keychain**: API keys and the Gmail token. They are never written to
-  files or logs.
-- **Behaves like a person, not a bot.** It uses your real Chrome profile and paces itself (gaps
-  between applications, daily caps, active hours, pause). It does no fingerprint spoofing and no
-  CAPTCHA or OTP solving. On a challenge it stops and asks you.
-- **Your resume is uploaded byte-for-byte.** No AI writes your screening answers.
+```
+backend/jobapp/      FastAPI app, scanner, matching, apply queue, take over, mail
+  portals/           naukri, linkedin, workday, greenhouse, apify_sources
+  api/               REST endpoints (owner-only)
+frontend/            React PWA (Vite)
+tests/               pytest suite and saved page fixtures
+scripts/  ops/       Keychain helper and launchd templates
+docs/                setup guide, designs and plans
+```
 
 ## Disclaimer
 
-This is a personal project. Automated use may be against the terms of service of some job portals
-(LinkedIn, for example, prohibits automated activity). You are responsible for how you use it on
+This is a personal project. Automated use may be against the terms of service of some job sites
+(LinkedIn, for example, prohibits automated activity). You are responsible for how you use it with
 your own accounts.
