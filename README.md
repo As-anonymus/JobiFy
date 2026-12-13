@@ -197,3 +197,7 @@ docs/                setup guide, designs and plans
 This is a personal project. Automated use may be against the terms of service of some job sites
 (LinkedIn, for example, prohibits automated activity). You are responsible for how you use it with
 your own accounts.
+
+## License
+
+[MIT](LICENSE)
