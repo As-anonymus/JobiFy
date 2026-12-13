@@ -205,7 +205,25 @@ class NaukriAdapter:
             raise PortalError(f"invites returned HTTP {status}")
         if data is None:
             raise PortalError("no invites response received")
+        self._log_inbox(data)
         return [replace(p, found_via="invite") for p in parse_invites(data, datetime.now(timezone.utc))]
+
+    @staticmethod
+    def _log_inbox(data: dict) -> None:
+        """One line per inbox item the scan does not take, with why (company and title only, never the message)."""
+        from jobapp.portals.naukri.invites import skip_reason
+
+        items = (((data or {}).get("successResponse") or {}).get("inbox") or [])
+        log.info("Naukri inbox: %d items", len(items))
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            reason = skip_reason(item)
+            if reason is not None:
+                details = item.get("jobDetails") or {}
+                company = (item.get("companyDetails") or {}).get("companyName") or ""
+                log.info("Naukri inbox item skipped (%s): %s | %s | pro=%s", reason, company,
+                         details.get("jobTitle") or "", item.get("powerNvite"))
 
     async def discover_recommended(self) -> list[JobPosting]:
         """The jobs on Naukri's Recommended Jobs page, each tagged with its tab (found_via). Like a person:

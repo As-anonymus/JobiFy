@@ -126,6 +126,21 @@ def _salary_text(details: dict, misc: dict) -> str:
         return "Not disclosed"
 
 
+def skip_reason(item: dict) -> str | None:
+    """Why an inbox item is not taken as a new invite (for the scan log), or None when it is."""
+    if item.get("isApplied"):
+        return "applied"
+    if item.get("messageType") != "recruiterMail":
+        return f"type {_str(item.get('messageType')) or 'missing'}"
+    details = item.get("jobDetails") or {}
+    raw_id = (details.get("applyUrlData") or {}).get("jobId")
+    if isinstance(raw_id, bool) or not isinstance(raw_id, (str, int)) or not str(raw_id).strip():
+        return "no job id"
+    if not _str(details.get("jobTitle")):
+        return "no title"
+    return None
+
+
 def _parse_invite(item: dict) -> JobPosting | None:
     if item.get("isApplied") or item.get("messageType") != "recruiterMail":
         return None

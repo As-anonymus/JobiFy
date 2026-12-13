@@ -135,3 +135,15 @@ def test_pro_flag_accepts_string_one():
         item["powerNvite"] = "1"
     posts = parse_invites(body, NOW_)
     assert posts and all(p.invite.source == "pro" for p in posts)
+
+
+def test_skip_reason_names_why_an_inbox_item_is_not_an_invite():
+    from jobapp.portals.naukri.invites import skip_reason
+
+    ok = {"messageType": "recruiterMail", "isApplied": False,
+          "jobDetails": {"jobTitle": "Data Scientist", "applyUrlData": {"jobId": "031226025057"}}}
+    assert skip_reason(ok) is None
+    assert skip_reason({**ok, "isApplied": True}) == "applied"
+    assert skip_reason({**ok, "messageType": "promoMail"}) == "type promoMail"
+    assert skip_reason({**ok, "jobDetails": {"jobTitle": "DS", "applyUrlData": {}}}) == "no job id"
+    assert skip_reason({**ok, "jobDetails": {"applyUrlData": {"jobId": "1"}}}) == "no title"
