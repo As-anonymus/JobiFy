@@ -7,7 +7,7 @@ import logging
 import os
 import random
 import re
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable
@@ -42,7 +42,7 @@ BACKOFF_MAX = timedelta(hours=6)
 GAP_SECONDS = (2.0, 5.0)
 NOT_A_BOARD = "Not a Greenhouse board"
 TIMEOUT = 30.0
-APPLY_DEADLINE_SECONDS = 300
+APPLY_DEADLINE_SECONDS = 270  # inside the apply queue's 300 s budget, so the robot reports first
 CODE_WAIT_SECONDS = 180.0
 PAGE_BUDGET_S = 10.0
 SUBMITTED_UNCONFIRMED = "Submitted but no confirmation seen"
@@ -80,6 +80,17 @@ def to_postings(board: GreenhouseCompany, body: dict) -> list[JobPosting]:
     return out
 
 
+@dataclass
+class _Run:
+    job: Job
+    gh: GreenhouseJob
+    fills: tuple
+    used: list[int]
+    names: tuple[str, ...]
+    page: Page | None = None
+    submitted: bool = False
+
+
 class GreenhouseAdapter:
     name = "greenhouse"
     details_inline = True  # the board list carries the description
@@ -88,7 +99,7 @@ class GreenhouseAdapter:
                  browser=None, now: Callable[[], datetime] = now_utc,
                  sleep: Callable[[float], Awaitable] = asyncio.sleep, rng: random.Random | None = None,
                  open_apply_page: Callable[[], Awaitable[Page]] | None = None,
-                 security_code: Callable[[str, datetime, float], Awaitable[str | None]] | None = None) -> None:
+                 security_code: Callable[[tuple[str, ...], datetime, float], Awaitable[str | None]] | None = None) -> None:
         self._session_factory = session_factory
         self._http = http
         self._settings = settings
@@ -164,7 +175,7 @@ class GreenhouseAdapter:
 
         return await open_page(await self._browser.context("greenhouse"))
 
-    async def _gmail_code(self, company: str, since: datetime, timeout_s: float) -> str | None:
+    async def _gmail_code(self, company: tuple[str, ...], since: datetime, timeout_s: float) -> str | None:
         async with httpx.AsyncClient(timeout=30) as http:
             client = gmail.build_gmail_client(self._settings or get_settings(), http)
             return await gmail.find_greenhouse_code(client, company, since, timeout_s=timeout_s)
@@ -215,19 +226,22 @@ class GreenhouseAdapter:
             return ApplyResult("failed", reason=plan.blocker, used_entry_ids=used)
         if plan.unknown:
             return ApplyResult("needs_answer", questions=list(plan.unknown), used_entry_ids=used)
-        page = None
-        submitted = False
+        names = tuple(dict.fromkeys(n for n in (job.company, questions.get("company_name"), gh.token) if n))
+        run = _Run(job=job, gh=gh, fills=plan.fills, used=used, names=names)
         try:
-            async with asyncio.timeout(APPLY_DEADLINE_SECONDS):
-                page = await self._open_apply_page()
-                result, submitted = await self._run(page, job, gh, plan.fills, used, takeover)
+            async with asyncio.timeout(APPLY_DEADLINE_SECONDS) as deadline:
+                if takeover is not None:
+                    takeover.watch(deadline)  # the owner's time on the page does not count
+                run.page = await self._open_apply_page()
+                result = await self._run(run, takeover)
         except TimeoutError:
-            result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED if submitted
+            result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED if run.submitted
                                  else f"Apply took longer than {APPLY_DEADLINE_SECONDS} s")
         except Exception as exc:
             log.exception("Greenhouse apply for %s crashed", job.company)
-            result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED if submitted
+            result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED if run.submitted
                                  else f"Unexpected error: {type(exc).__name__}")
+        page = run.page
         if page is not None:
             if result.outcome == "failed" and result.screenshot is None:
                 try:
@@ -246,9 +260,12 @@ class GreenhouseAdapter:
         log.info("Greenhouse apply for %s: %s %s", job.company, result.outcome, result.reason)
         return result
 
-    async def _run(self, page: Page, job: Job, gh: GreenhouseJob, fills, used: list[int],
-                   takeover: TakeoverSession | None) -> tuple[ApplyResult, bool]:
+    async def _run(self, run: _Run, takeover: TakeoverSession | None) -> ApplyResult:
+        """Fill and submit; `run.submitted` is set the moment Submit is clicked, so any later failure,
+        timeout or crash reports that the application may already have gone out."""
         from jobapp.takeover import drive, submit_guard
+
+        page, job, gh, used = run.page, run.job, run.gh, run.used
 
         async def handover(result: ApplyResult) -> ApplyResult:
             if takeover is None:
@@ -258,36 +275,40 @@ class GreenhouseAdapter:
         captcha = ApplyResult("failed", reason=f"CAPTCHA on {job.company} — apply manually", used_entry_ids=used)
         await page.goto(embed_url(gh), wait_until="domcontentloaded")
         if await form.closed(page):
-            return ApplyResult("failed", reason=JOB_CLOSED, closed=True), False
+            return ApplyResult("failed", reason=JOB_CLOSED, closed=True)
         if await form.challenge(page):
-            return await handover(captcha), False
+            return await handover(captcha)
         try:
-            await form.fill_form(page, fills)
+            await form.fill_form(page, run.fills)
         except form.FillError as exc:
-            return await handover(ApplyResult("failed", reason=f"Couldn't fill the form: {exc}", used_entry_ids=used)), False
+            return await handover(ApplyResult("failed", reason=f"Couldn't fill the form: {exc}", used_entry_ids=used))
         if await form.challenge(page):
-            return await handover(captcha), False
+            return await handover(captcha)
         clicked = self._now()
         async with submit_guard(takeover):
+            run.submitted = True  # from here on, a failure may follow a sent application
             await page.get_by_role("button", name=re.compile(r"submit application", re.I)).first.click()
         state = await form.outcome(page)
         if state == "code":
-            code = await self._security_code(job.company, clicked, CODE_WAIT_SECONDS)
+            code = await self._security_code(run.names, clicked, CODE_WAIT_SECONDS)
             if not code:
-                return ApplyResult("failed", reason=f"No Greenhouse security code for {job.company} in Gmail within 3 min",
-                                   used_entry_ids=used), True
-            async with submit_guard(takeover):
-                await form.enter_code(page, code)
+                return ApplyResult("failed", reason=f"{SUBMITTED_UNCONFIRMED}: no Greenhouse security code for "
+                                   f"{job.company} in Gmail within 3 min", used_entry_ids=used)
+            try:
+                async with submit_guard(takeover):
+                    await form.enter_code(page, code)
+            except form.FillError as exc:
+                return ApplyResult("failed", reason=f"{SUBMITTED_UNCONFIRMED}: {exc}", used_entry_ids=used)
             state = await form.outcome(page)
         if state == "applied":
-            return ApplyResult("applied", used_entry_ids=used), True
+            return ApplyResult("applied", used_entry_ids=used)
         if state == "challenge":
-            return await handover(captcha), True
+            return await handover(captcha)
         if state == "errors":
             errors = "; ".join(await form.field_errors(page)) or "the form shows errors"
             return await handover(ApplyResult("failed", reason=f"Greenhouse refused the form: {errors}",
-                                              used_entry_ids=used)), True
-        return ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED, used_entry_ids=used), True
+                                              used_entry_ids=used))
+        return ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED, used_entry_ids=used)
 
     @staticmethod
     async def _confirmed(page: Page) -> bool:

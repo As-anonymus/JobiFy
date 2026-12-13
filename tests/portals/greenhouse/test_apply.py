@@ -50,12 +50,13 @@ async def ctx():
             await browser.close()
 
 
-def job(**kw):
-    return Job(id=7, portal="naukri", portal_job_id="n1", title="Senior Data Scientist", company="Globex", url="https://naukri.com/1",
+def job(company_name_override=None, **kw):
+    return Job(id=7, portal="naukri", portal_job_id="n1", title="Senior Data Scientist", company=company_name_override or "Globex",
+               url="https://naukri.com/1",
                external_url="https://job-boards.greenhouse.io/globex/jobs/8419107", external_kind="greenhouse", **kw)
 
 
-def adapter(ctx, tmp_path, *, mode="ok", questions=QS, status=200, code="Xq7Lm2Pa", codes=None):
+def adapter(ctx, tmp_path, *, mode="ok", questions=QS, status=200, code="Xq7Lm2Pa", codes=None, code_error=None):
     resume = tmp_path / "resume.pdf"
     resume.write_bytes(b"%PDF-1.4 resume")
     seen = []
@@ -77,6 +78,8 @@ def adapter(ctx, tmp_path, *, mode="ok", questions=QS, status=200, code="Xq7Lm2P
 
     async def security_code(company, since, timeout_s):
         (codes if codes is not None else []).append((company, since))
+        if code_error:
+            raise code_error
         return code
 
     settings = Settings(owner_email="owner@example.com", resume_path=str(resume), data_dir=tmp_path)
@@ -118,7 +121,7 @@ async def test_security_code_from_gmail_is_typed(ctx, tmp_path):
     r = await ad.apply(job(), bank())
     assert r.outcome == "applied", r.reason
     assert await ad.last_page.evaluate("window.__CODE") == "Xq7Lm2Pa"
-    assert codes and codes[0][0] == "Globex" and codes[0][1] == NOW
+    assert codes and isinstance(codes[0][0], tuple) and "Globex" in codes[0][0] and codes[0][1] == NOW
 
 
 async def test_no_code_in_gmail_fails(ctx, tmp_path):
@@ -146,3 +149,69 @@ async def test_a_required_cover_letter_goes_to_the_owner(ctx, tmp_path):
     next(q for q in qs["questions"] if q["label"] == "Cover Letter")["required"] = True
     r = await adapter(ctx, tmp_path, questions=qs).apply(job(), bank())
     assert r.outcome == "failed" and r.reason.startswith("Cover letter required")
+
+
+async def test_a_crash_after_submit_says_it_may_be_submitted(ctx, tmp_path):
+    r = await adapter(ctx, tmp_path, mode="code", code_error=RuntimeError("gmail down")).apply(job(), bank())
+    assert r.outcome == "failed" and r.reason.startswith("Submitted")
+
+
+def test_the_robot_deadline_is_inside_the_queue_budget():
+    from jobapp import apply_queue
+    from jobapp.portals.greenhouse import adapter as gh
+
+    assert gh.APPLY_DEADLINE_SECONDS < apply_queue.APPLY_TIMEOUT_SECONDS
+
+
+async def test_take_over_pauses_the_robot_deadline(ctx, tmp_path):
+    import contextlib
+
+    class Takeover:
+        reason = None
+
+        def __init__(self):
+            self.watched = []
+
+        def watch(self, t):
+            self.watched.append(t)
+
+        def after_handover(self, fn):
+            pass
+
+        def submitting(self):
+            return contextlib.nullcontext()
+
+        async def hand_over(self, page):
+            return "cancel"
+
+    t = Takeover()
+    r = await adapter(ctx, tmp_path, mode="captcha").apply(job(), bank(), takeover=t)
+    assert r.reason.startswith("CAPTCHA on Globex") and t.watched
+
+
+async def test_a_fill_problem_never_names_the_answer(ctx, tmp_path):
+    r = await adapter(ctx, tmp_path).apply(job(), bank(Country="Atlantis-secret"))
+    assert r.outcome == "failed" and "Country" in r.reason and "Atlantis-secret" not in r.reason
+
+
+async def test_the_code_goes_into_the_code_box_not_another_field(ctx, tmp_path):
+    ad = adapter(ctx, tmp_path, mode="code_single")
+    r = await ad.apply(job(), bank())
+    assert r.outcome == "applied", r.reason
+    assert await ad.last_page.evaluate("window.__FIRST") == "Asha"
+
+
+async def test_the_mail_lookup_uses_the_boards_name_too(ctx, tmp_path):
+    codes = []
+    await adapter(ctx, tmp_path, mode="code", codes=codes).apply(job(company_name_override="Globex India Pvt Ltd"), bank())
+    assert isinstance(codes[0][0], tuple) and {"Globex", "Globex India Pvt Ltd"} <= set(codes[0][0])
+
+
+@pytest.mark.parametrize("style, expected", [("position:absolute;top:-10000px;width:300px;height:500px", False),
+                                             ("width:300px;height:500px", True), ("display:none", False)])
+async def test_challenge_needs_a_visible_on_screen_frame(ctx, style, expected):
+    from jobapp.portals.greenhouse.form import challenge
+
+    p = await ctx.new_page()
+    await p.set_content(f'<iframe src="https://www.google.com/recaptcha/enterprise/bframe?k=x" style="{style}"></iframe>')
+    assert await challenge(p) is expected

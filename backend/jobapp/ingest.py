@@ -72,6 +72,23 @@ def _find_workday_job(session: Session, url: str | None) -> Job | None:
     return None
 
 
+def _stored_greenhouse_job(session: Session, url: str | None) -> bool:
+    """Any stored job that is this Greenhouse job (same board token and job id), whether found on the
+    board itself or handed off from another portal: company names differ between sources."""
+    from .portals.greenhouse.urls import parse_job_url
+
+    gh = parse_job_url(url)
+    if gh is None:
+        return False
+    stmt = select(Job.url, Job.external_url).where(or_(Job.url.contains(gh.job_id), Job.external_url.contains(gh.job_id)))
+    for job_url, ext in session.execute(stmt):
+        for u in (job_url, ext):
+            other = parse_job_url(u)
+            if other is not None and (other.token, other.job_id) == (gh.token, gh.job_id):
+                return True
+    return False
+
+
 def _stored_workday_job(session: Session, url: str | None) -> bool:
     return _find_workday_job(session, url) is not None
 
@@ -81,6 +98,10 @@ def already_stored(session: Session, p: JobPosting, detail: JobDetail, now: date
     store_match: another portal's scan may have stored the same job since discovery."""
     if _exists(session, p, dedupe_key(p.company, p.title), now - DEDUPE_WINDOW):
         return "already stored"
+    if p.portal == "greenhouse" or external_kind(detail.external_url) == "greenhouse":
+        if _stored_greenhouse_job(session, detail.external_url or p.url):
+            return "Greenhouse job already stored"
+        return None
     if p.portal == "workday":
         return None
     if external_kind(detail.external_url) == "workday":

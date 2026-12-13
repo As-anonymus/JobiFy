@@ -852,5 +852,19 @@ async def test_external_result_greenhouse_hands_off_to_greenhouse(session, make_
     await q._run("linkedin")
     session.expire_all()
     app = session.get(Application, app.id)
-    assert app.status == "queued" and app.job.external_kind == "greenhouse"
+    # queued automatically for Easy Apply, and Greenhouse auto-apply is off: it waits in Review
+    assert app.status == "matched" and app.job.external_kind == "greenhouse"
     assert session.scalars(select(GreenhouseCompany.token)).all() == ["globex"]
+
+
+async def test_external_result_greenhouse_stays_queued_when_the_owner_queued_it(session, make_application, tmp_path, at):
+    from jobapp.models import ApplicationEvent
+
+    app = _li_app(make_application)
+    session.add(ApplicationEvent(application_id=app.id, kind="queued", source="owner", at=NOW))
+    session.commit()
+    url = "https://boards.greenhouse.io/globex/jobs/1234567"
+    li = FakeApplyAdapter([ApplyResult("failed", reason="Not Easy Apply", external_url=url)], name="linkedin")
+    await _li_queue(session, tmp_path, li)._run("linkedin")
+    session.expire_all()
+    assert session.get(Application, app.id).status == "queued"

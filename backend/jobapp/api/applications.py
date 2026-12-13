@@ -119,6 +119,8 @@ def queue_block(app: Application) -> str | None:
         return "Apply on company site"
     if app.last_error == SUBMIT_UNCONFIRMED:  # may already be sent: never re-submit
         return "May already be applied — check LinkedIn's Applied jobs"
+    if (app.last_error or "").startswith("Submitted"):  # Workday / Greenhouse: Submit was clicked
+        return "May already be applied — check your email for a confirmation"
     return None
 
 

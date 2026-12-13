@@ -352,3 +352,11 @@ async def test_find_greenhouse_code_ignores_other_senders_and_companies():
 
 async def _subject(client, msg_id, subject):
     return (client.senders[msg_id], subject, client.messages[msg_id][1])
+
+
+async def test_find_greenhouse_code_accepts_any_of_the_company_names():
+    from jobapp.gmail import find_greenhouse_code
+
+    since = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
+    client = FakeGhMail({"a": (int(since.timestamp() * 1000) + 5_000, GH_SENDER, GH_BODY)})
+    assert await find_greenhouse_code(client, ("Globex India Pvt Ltd", "Globex"), since, timeout_s=0) == "Xq7Lm2Pa"

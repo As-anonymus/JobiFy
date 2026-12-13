@@ -16,7 +16,8 @@ _THANKS = re.compile(r"thank you for applying|application (has been |was )?(subm
 _CODE_PAGE = re.compile(r"security code", re.I)
 _CLOSED = re.compile(r"no longer accepting applications|job (is )?no longer (open|available)|"
                      r"(job|page) (was )?not found", re.I)
-_CHALLENGE_FRAMES = ("challenges.cloudflare.com", "recaptcha/api2/bframe", "hcaptcha.com")
+_CHALLENGE_FRAMES = ("challenges.cloudflare.com", "recaptcha/api2/bframe", "recaptcha/enterprise/bframe",
+                     "hcaptcha.com")
 
 
 class FillError(Exception):
@@ -62,14 +63,14 @@ async def _pick(page: Page, fill: Fill, value: str, loose: bool) -> None:
     try:
         await options.first.wait_for(state="visible", timeout=OPTION_WAIT_MS)
     except Exception:
-        raise FillError(f"no option “{value}” for “{fill.label}”")
+        raise FillError(f"no matching option for “{fill.label}”")
     texts = [t.strip() for t in await options.all_inner_texts()]
     want = _norm(value)
     index = next((i for i, t in enumerate(texts) if _norm(t) == want), None)
     if index is None and loose:  # a country ("India +91") or a place ("Bengaluru, Karnataka, India")
         index = next((i for i, t in enumerate(texts) if _norm(t).startswith(want)), None)
     if index is None:
-        raise FillError(f"no option “{value}” for “{fill.label}”")
+        raise FillError(f"no matching option for “{fill.label}”")
     await options.nth(index).click()
 
 
@@ -90,7 +91,7 @@ async def _check(page: Page, fill: Fill) -> None:
     for value in fill.value:
         cb = labels.get(_norm(value))
         if cb is None:
-            raise FillError(f"no option “{value}” for “{fill.label}”")
+            raise FillError(f"no matching option for “{fill.label}”")
         await cb.check()
 
 
@@ -116,8 +117,11 @@ async def challenge(page: Page) -> bool:
         fr = frames.nth(i)
         src = (await fr.get_attribute("src") or "") + " " + (await fr.get_attribute("title") or "")
         if any(k in src.lower() for k in _CHALLENGE_FRAMES) or "security challenge" in src.lower():
-            box = await fr.bounding_box()
-            if box and box["width"] > 20 and box["height"] > 20:
+            if not await fr.is_visible():
+                continue
+            box = await fr.bounding_box()  # a parked challenge frame sits off-screen (top: -10000px)
+            if box and box["width"] > 20 and box["height"] > 20 and box["x"] + box["width"] > 0 \
+                    and box["y"] + box["height"] > 0:
                 return True
     return False
 
@@ -146,7 +150,8 @@ async def outcome(page: Page, wait_s: float = 30.0, poll_s: float = 0.5) -> str:
     waited = 0.0
     while True:
         text = await page_text(page)
-        if _THANKS.search(text):
+        # The form's own text may mention "received your application": only a page without it counts.
+        if _THANKS.search(text) and not await page.locator("#application-form:visible").count():
             return "applied"
         if _CODE_PAGE.search(text) and await page.locator("input:visible").count():
             return "code"
@@ -160,14 +165,21 @@ async def outcome(page: Page, wait_s: float = 30.0, poll_s: float = 0.5) -> str:
         waited += poll_s
 
 
+_CODE_INPUT = ("input[id*=security i]:visible, input[name*=security i]:visible, input[aria-label*=code i]:visible, "
+               "input[id*=code i]:visible")
+
+
 async def enter_code(page: Page, code: str) -> None:
-    cells = page.locator("input[id^=security-input]:visible")
+    """Type the code into the code box(es) only; never into another field."""
+    cells = page.locator(_CODE_INPUT)
     n = await cells.count()
+    if n == 0:
+        raise FillError("no security code box on the page")
     if n > 1:
         for i, ch in enumerate(code[:n]):
             await cells.nth(i).fill(ch)
     else:
-        await page.locator("input:visible").first.fill(code)
+        await cells.first.fill(code)
     await page.get_by_role("button", name=re.compile(r"submit", re.I)).first.click()
 
 

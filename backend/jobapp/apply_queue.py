@@ -16,8 +16,8 @@ from . import mailer, push
 from .answers import AnswerBank
 from .browser import BrowserManager
 from .locks import PortalLocks
-from .models import (AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
-                     PortalState)
+from .models import (OFF_UNTIL_SET, AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
+                     PortalState, Profile)
 from .pacing import is_active, seconds_until_active
 from .portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
                            supports_apply)
@@ -502,7 +502,16 @@ class ApplyQueue:
             log.exception("queueing the recruiter mail for application %s failed", app.id)
 
     @staticmethod
-    def _hand_off(session: Session, app: Application, url: str) -> tuple[str, str]:
+    def _handoff_wanted(session: Session, app: Application, kind: str) -> bool:
+        """The owner queued this job by hand, or the profile lets that robot apply on its own."""
+        from .portals.linkedin.linkcheck import _queued_by
+
+        if _queued_by(session, app.id) == "owner":
+            return True
+        profile = session.get(Profile, app.profile_id) if app.profile_id else None
+        return profile is not None and profile.auto_apply_for(kind)
+
+    def _hand_off(self, session: Session, app: Application, url: str) -> tuple[str, str]:
         """The job has no Easy Apply: its Apply link is where it is applied. Workday goes to the Workday
         queue; any other site becomes a company-site job for the owner. Never counted as applied."""
         from .ingest import upsert_handoff_company
@@ -510,9 +519,14 @@ class ApplyQueue:
         job = app.job
         job.external_url, job.external_kind = url, external_kind(url)
         if job.external_kind in HANDOFF_KINDS:
-            app.status, app.last_error = "queued", ""
             upsert_handoff_company(session, url, job.company, job.portal)
-            return "queued", f"handed off to {job.external_kind.capitalize()}"
+            to = job.external_kind.capitalize()
+            if job.external_kind in OFF_UNTIL_SET and not self._handoff_wanted(session, app, job.external_kind):
+                # Queued automatically for Easy Apply; that robot's auto-apply is off: it waits in Review.
+                app.status, app.last_error = "matched", ""
+                return "routed", f"Apply link goes to {to}; {to} auto-apply is off"
+            app.status, app.last_error = "queued", ""
+            return "queued", f"handed off to {to}"
         app.status, app.last_error = "matched", NOT_EASY_APPLY
         return "failed", NOT_EASY_APPLY
 

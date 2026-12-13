@@ -896,7 +896,7 @@ async def test_source_without_token_needs_token_no_http(session, profile_row, mo
 
 async def test_inline_source_stores_all_matches(session, profile_row):
     posts = [posting(f"L{i}", portal="linkedin", company=f"Co{i}", url=f"https://www.linkedin.com/jobs/view/{i}",
-                     external_url="https://boards.greenhouse.io/x/jobs/1") for i in range(30)]
+                     external_url=f"https://boards.greenhouse.io/x/jobs/{i + 1}") for i in range(30)]
 
     async def boom():
         raise AssertionError("delay awaited")

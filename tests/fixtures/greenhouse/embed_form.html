@@ -28,6 +28,7 @@
  <div class="field-wrapper"><label id="question_105-label" for="question_105">Why do you want to join Globex?*</label><textarea id="question_105" aria-invalid="false"></textarea></div>
  <div class="select" data-options='["Man","Woman","I prefer not to say"]'><label id="gender-label" for="gender">Gender</label>
   <div class="select__control"><div class="select__single-value"></div><input id="gender" class="select__input" role="combobox" aria-expanded="false" value=""/></div></div>
+ <p class="privacy">We keep your data once we have received your application, as our privacy notice explains.</p>
  <div class="application--submit"><button type="submit" class="btn btn--pill">Submit application</button></div>
  <div class="application--turnstile"></div>
 </form>
@@ -77,6 +78,14 @@
     if (mode === "captcha") {
       var f = document.createElement("iframe"); f.src = "about:blank#challenges.cloudflare.com"; f.title = "Widget containing a Cloudflare security challenge";
       f.style.width = "300px"; f.style.height = "65px"; document.querySelector(".application--turnstile").appendChild(f); return;
+    }
+    if (mode === "code_single") {
+      document.getElementById("app").innerHTML = '<input id="first_name" value="Asha"/><div class="security-code"><p>Enter the security code we emailed you.</p>' +
+        '<input id="security_code" aria-label="Security code"/><button type="button" id="code-submit">Submit application</button></div>';
+      document.getElementById("code-submit").addEventListener("click", function () {
+        window.__FIRST = document.getElementById("first_name").value;
+        window.__CODE = document.getElementById("security_code").value; if (window.__CODE === "Xq7Lm2Pa") thanks(); });
+      return;
     }
     if (mode === "code") {
       document.getElementById("app").innerHTML = '<div class="security-code"><h2>Security code</h2><p>We sent a security code to your email. Enter it to submit your application.</p>' +

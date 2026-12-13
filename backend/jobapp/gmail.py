@@ -264,13 +264,15 @@ def _greenhouse_sender(from_header: str) -> bool:
     return domain is not None and any(domain == d or domain.endswith("." + d) for d in GREENHOUSE_SENDER_DOMAINS)
 
 
-async def find_greenhouse_code(client, company: str, since: datetime, timeout_s: float = 180,
+async def find_greenhouse_code(client, company: str | tuple[str, ...], since: datetime, timeout_s: float = 180,
                                poll_s: float = 10, sleep=asyncio.sleep) -> str | None:
     """The security code Greenhouse mailed for an application to `company` since `since` (the submit
-    click), waiting up to `timeout_s`. Only Greenhouse's own senders, only mail naming the company."""
+    click), waiting up to `timeout_s`. Only Greenhouse's own senders, only mail naming the company
+    (any of its names: the job's own spelling and the board's may differ)."""
     if since.tzinfo is None:
         since = since.replace(tzinfo=timezone.utc)
-    want = re.sub(r"\s+", " ", company or "").strip().lower()
+    names = (company,) if isinstance(company, str) else tuple(company)
+    wants = [w for w in (re.sub(r"\s+", " ", n or "").strip().lower() for n in names) if len(w) >= 2]
     waited = 0.0
     while True:
         for msg_id in await client.search(GREENHOUSE_CODE_QUERY, 10):
@@ -280,7 +282,8 @@ async def find_greenhouse_code(client, company: str, since: datetime, timeout_s:
             if not _greenhouse_sender(sender):
                 continue
             text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", body)))
-            if not want or want not in f"{subject} {text}".lower():
+            haystack = f"{subject} {text}".lower()
+            if not any(w in haystack for w in wants):
                 continue
             for pattern in _GH_CODE:
                 m = pattern.search(text)

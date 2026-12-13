@@ -76,3 +76,13 @@ def test_a_failed_greenhouse_job_can_be_taken_over_on_greenhouse_only():
     assert not takeover_eligible(SimpleNamespace(job=job, status="failed", last_error="Submitted but no confirmation seen"))
     assert host_allowed("greenhouse", "https://job-boards.greenhouse.io/embed/job_app?for=capco&token=1")
     assert not host_allowed("greenhouse", "https://evil.example.com/")
+
+
+def test_a_greenhouse_job_that_may_be_submitted_is_never_requeued():
+    from jobapp.api.applications import queue_block
+    from jobapp.models import Application
+
+    job = Job(portal="naukri", portal_job_id="1", title="DS", company="Capco", url="https://naukri.com/1",
+              external_url="https://job-boards.greenhouse.io/capco/jobs/1", external_kind="greenhouse")
+    assert queue_block(Application(job=job, status="failed", last_error="Submitted but no confirmation seen"))
+    assert queue_block(Application(job=job, status="failed", last_error="CAPTCHA on Capco — apply manually")) is None
