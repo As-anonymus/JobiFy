@@ -1,0 +1,25 @@
+{"id": 8419107, "title": "Senior Data Scientist", "company_name": "Globex",
+ "questions": [
+  {"label": "First Name", "required": true, "fields": [{"name": "first_name", "type": "input_text", "values": []}]},
+  {"label": "Last Name", "required": true, "fields": [{"name": "last_name", "type": "input_text", "values": []}]},
+  {"label": "Preferred First Name", "required": false, "fields": [{"name": "preferred_name", "type": "input_text", "values": []}]},
+  {"label": "Email", "required": true, "fields": [{"name": "email", "type": "input_text", "values": []}]},
+  {"label": "Phone", "required": true, "fields": [{"name": "phone", "type": "input_text", "values": []}]},
+  {"label": "Resume/CV", "required": true, "fields": [{"name": "resume", "type": "input_file", "values": []}, {"name": "resume_text", "type": "textarea", "values": []}]},
+  {"label": "Cover Letter", "required": false, "fields": [{"name": "cover_letter", "type": "input_file", "values": []}, {"name": "cover_letter_text", "type": "textarea", "values": []}]},
+  {"label": "LinkedIn Profile", "required": false, "fields": [{"name": "question_101", "type": "input_text", "values": []}]},
+  {"label": "Notice period", "required": true, "fields": [{"name": "question_102", "type": "input_text", "values": []}]},
+  {"label": "How many years of experience do you have?", "required": true, "fields": [{"name": "question_103", "type": "multi_value_single_select", "values": [{"label": "Less than 6 years", "value": 1}, {"label": "6 years or more", "value": 2}]}]},
+  {"label": "Which tools do you use?", "required": false, "fields": [{"name": "question_104[]", "type": "multi_value_multi_select", "values": [{"label": "Python", "value": 11}, {"label": "Spark", "value": 12}, {"label": "Excel", "value": 13}]}]},
+  {"label": "Why do you want to join Globex?", "required": true, "fields": [{"name": "question_105", "type": "textarea", "values": []}]},
+  {"label": "Anything else?", "required": false, "fields": [{"name": "question_106", "type": "textarea", "values": []}]}
+ ],
+ "location_questions": [
+  {"label": "Location (City)", "required": true, "fields": [{"name": "location", "type": "input_text", "values": []}]},
+  {"label": "Latitude", "required": true, "fields": [{"name": "latitude", "type": "input_hidden", "values": []}]}
+ ],
+ "demographic_questions": {"header": "Voluntary", "questions": [
+  {"id": 501, "label": "Gender", "required": false, "type": "multi_value_single_select",
+   "answer_options": [{"id": 1, "label": "Man", "free_form": false}, {"id": 2, "label": "Woman", "free_form": false}, {"id": 3, "label": "I prefer not to say", "free_form": false}]}
+ ]},
+ "compliance": null}
