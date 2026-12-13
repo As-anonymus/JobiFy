@@ -48,7 +48,9 @@ class _Planner:
 
     def lookup(self, q: Question, *also: str, exact_only: bool = False):
         for text in (q.text, *also):
-            got = self.bank.resolve(Question(text, q.kind, q.options), exact_only=exact_only)
+            ask = Question(text, q.kind, q.options)
+            # An exact label/alias hit also counts (one-word questions like "Country" never match fuzzily).
+            got = self.bank.resolve(ask, exact_only=exact_only) or self.bank.resolve(ask, exact_only=True)
             if got is not None:
                 self.used.append(got.entry_id)
                 return got.value
@@ -82,6 +84,10 @@ class _Planner:
                 self.fills.append(Fill("email", "text", email, label))
             elif name in _STANDARD:
                 self.ask(name, "text", Question(label), required, _STANDARD[name])
+                if name == "phone":  # the phone's country picker (not in the API's list)
+                    country = self.lookup(Question("Country"))
+                    if country:
+                        self.fills.append(Fill("country", "choice", country, "Country"))
             elif ftype == "input_file":
                 if required and self.blocker is None:
                     self.blocker = f"Greenhouse asks for a file upload: {label}"

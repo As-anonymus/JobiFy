@@ -4,23 +4,35 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import os
 import random
+import re
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 import httpx
 from sqlalchemy import select
 
+from jobapp import gmail
+from jobapp.config import Settings, get_settings
 from jobapp.matching import ProfileSpec
 from jobapp.models import GreenhouseCompany
-from jobapp.portals.base import JobDetail, JobPosting, PortalError
-from jobapp.portals.greenhouse.urls import GreenhouseJob, api_base, job_page_url
+from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError
+from jobapp.portals.greenhouse import form
+from jobapp.portals.greenhouse.plan import plan_answers
+from jobapp.portals.greenhouse.urls import GreenhouseJob, api_base, embed_url, job_page_url, parse_job_url
 from jobapp.portals.text import strip_html
+from jobapp.resume_versions import resume_for
 from jobapp.timeutil import now_utc
 
 if TYPE_CHECKING:
+    from playwright.async_api import Page
+
     from jobapp.answers import AnswerBank
     from jobapp.models import Job
+    from jobapp.takeover import TakeoverSession
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +42,11 @@ BACKOFF_MAX = timedelta(hours=6)
 GAP_SECONDS = (2.0, 5.0)
 NOT_A_BOARD = "Not a Greenhouse board"
 TIMEOUT = 30.0
+APPLY_DEADLINE_SECONDS = 300
+CODE_WAIT_SECONDS = 180.0
+PAGE_BUDGET_S = 10.0
+SUBMITTED_UNCONFIRMED = "Submitted but no confirmation seen"
+JOB_CLOSED = "Job closed on Greenhouse"
 
 
 class BoardFailure(Exception):
@@ -67,13 +84,17 @@ class GreenhouseAdapter:
     name = "greenhouse"
     details_inline = True  # the board list carries the description
 
-    def __init__(self, session_factory, *, http: httpx.AsyncClient | None = None, settings=None, browser=None,
-                 now: Callable[[], datetime] = now_utc, sleep: Callable[[float], Awaitable] = asyncio.sleep,
-                 rng: random.Random | None = None) -> None:
+    def __init__(self, session_factory, *, http: httpx.AsyncClient | None = None, settings: Settings | None = None,
+                 browser=None, now: Callable[[], datetime] = now_utc,
+                 sleep: Callable[[float], Awaitable] = asyncio.sleep, rng: random.Random | None = None,
+                 open_apply_page: Callable[[], Awaitable[Page]] | None = None,
+                 security_code: Callable[[str, datetime, float], Awaitable[str | None]] | None = None) -> None:
         self._session_factory = session_factory
         self._http = http
         self._settings = settings
         self._browser = browser
+        self._open_apply_page = open_apply_page or self._browser_page
+        self._security_code = security_code or self._gmail_code
         self._now = now
         self._sleep = sleep
         self._rng = rng or random.Random()
@@ -135,3 +156,139 @@ class GreenhouseAdapter:
 
     async def fetch_details(self, posting: JobPosting) -> JobDetail:
         return JobDetail(description=posting.description, external_url=posting.external_url)
+
+    # ---- apply -----------------------------------------------------------------------------------
+
+    async def _browser_page(self) -> Page:
+        from jobapp.browser import open_page
+
+        return await open_page(await self._browser.context("greenhouse"))
+
+    async def _gmail_code(self, company: str, since: datetime, timeout_s: float) -> str | None:
+        async with httpx.AsyncClient(timeout=30) as http:
+            client = gmail.build_gmail_client(self._settings or get_settings(), http)
+            return await gmail.find_greenhouse_code(client, company, since, timeout_s=timeout_s)
+
+    def _resume(self, job: Job, settings: Settings) -> Path | None:
+        if not settings.resume_path:
+            return None
+        if self._session_factory is None:
+            return Path(settings.resume_path)
+        with self._session_factory() as session:
+            return resume_for(session, getattr(job, "id", None), settings)
+
+    async def _questions(self, gh: GreenhouseJob) -> dict | ApplyResult:
+        try:
+            r = await self._client().get(f"{api_base(gh.token, gh.api_host)}/jobs/{gh.job_id}",
+                                         params={"questions": "true"})
+        except httpx.HTTPError as exc:
+            return ApplyResult("failed", reason=f"Couldn't read the job's questions ({type(exc).__name__})")
+        if r.status_code == 404:
+            return ApplyResult("failed", reason=JOB_CLOSED, closed=True)
+        if r.status_code != 200:
+            return ApplyResult("failed", reason=f"Couldn't read the job's questions (HTTP {r.status_code})")
+        try:
+            body = r.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return ApplyResult("failed", reason="Couldn't read the job's questions")
+        return body
+
+    async def apply(self, job: Job, bank: AnswerBank, *, takeover: TakeoverSession | None = None) -> ApplyResult:
+        """Plan every answer from the job's public question list, then fill Greenhouse's own form and
+        submit. Unknown required questions come back as needs_answer before any page opens. A
+        challenge stops the robot (Take over hands the page to the owner when one is running)."""
+        settings = self._settings or get_settings()
+        gh = parse_job_url(job.url if job.portal == "greenhouse" else job.external_url)
+        if gh is None:
+            return ApplyResult("failed", reason="Not a Greenhouse job link")
+        resume = self._resume(job, settings)
+        if resume is None or not resume.is_file() or not os.access(resume, os.R_OK):
+            return ApplyResult("failed", reason=f"Resume file not found: {settings.resume_path}")
+        questions = await self._questions(gh)
+        if isinstance(questions, ApplyResult):
+            return questions
+        plan = plan_answers(questions, bank, resume, settings.owner_email)
+        used = list(plan.used_entry_ids)
+        if plan.blocker:
+            return ApplyResult("failed", reason=plan.blocker, used_entry_ids=used)
+        if plan.unknown:
+            return ApplyResult("needs_answer", questions=list(plan.unknown), used_entry_ids=used)
+        page = None
+        submitted = False
+        try:
+            async with asyncio.timeout(APPLY_DEADLINE_SECONDS):
+                page = await self._open_apply_page()
+                result, submitted = await self._run(page, job, gh, plan.fills, used, takeover)
+        except TimeoutError:
+            result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED if submitted
+                                 else f"Apply took longer than {APPLY_DEADLINE_SECONDS} s")
+        except Exception as exc:
+            log.exception("Greenhouse apply for %s crashed", job.company)
+            result = ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED if submitted
+                                 else f"Unexpected error: {type(exc).__name__}")
+        if page is not None:
+            if result.outcome == "failed" and result.screenshot is None:
+                try:
+                    result = replace(result, screenshot=await asyncio.wait_for(page.screenshot(), PAGE_BUDGET_S))
+                except Exception:
+                    pass
+            if result.outcome != "applied":
+                try:
+                    result = replace(result, page_html=await asyncio.wait_for(page.content(), PAGE_BUDGET_S))
+                except Exception:
+                    pass
+            try:
+                await asyncio.wait_for(page.close(), PAGE_BUDGET_S)
+            except Exception:
+                log.debug("closing the Greenhouse apply page failed")
+        log.info("Greenhouse apply for %s: %s %s", job.company, result.outcome, result.reason)
+        return result
+
+    async def _run(self, page: Page, job: Job, gh: GreenhouseJob, fills, used: list[int],
+                   takeover: TakeoverSession | None) -> tuple[ApplyResult, bool]:
+        from jobapp.takeover import drive, submit_guard
+
+        async def handover(result: ApplyResult) -> ApplyResult:
+            if takeover is None:
+                return result
+            return await drive(takeover, page, result, confirmed=lambda: self._confirmed(page), resume=None)
+
+        captcha = ApplyResult("failed", reason=f"CAPTCHA on {job.company} — apply manually", used_entry_ids=used)
+        await page.goto(embed_url(gh), wait_until="domcontentloaded")
+        if await form.closed(page):
+            return ApplyResult("failed", reason=JOB_CLOSED, closed=True), False
+        if await form.challenge(page):
+            return await handover(captcha), False
+        try:
+            await form.fill_form(page, fills)
+        except form.FillError as exc:
+            return await handover(ApplyResult("failed", reason=f"Couldn't fill the form: {exc}", used_entry_ids=used)), False
+        if await form.challenge(page):
+            return await handover(captcha), False
+        clicked = self._now()
+        async with submit_guard(takeover):
+            await page.get_by_role("button", name=re.compile(r"submit application", re.I)).first.click()
+        state = await form.outcome(page)
+        if state == "code":
+            code = await self._security_code(job.company, clicked, CODE_WAIT_SECONDS)
+            if not code:
+                return ApplyResult("failed", reason=f"No Greenhouse security code for {job.company} in Gmail within 3 min",
+                                   used_entry_ids=used), True
+            async with submit_guard(takeover):
+                await form.enter_code(page, code)
+            state = await form.outcome(page)
+        if state == "applied":
+            return ApplyResult("applied", used_entry_ids=used), True
+        if state == "challenge":
+            return await handover(captcha), True
+        if state == "errors":
+            errors = "; ".join(await form.field_errors(page)) or "the form shows errors"
+            return await handover(ApplyResult("failed", reason=f"Greenhouse refused the form: {errors}",
+                                              used_entry_ids=used)), True
+        return ApplyResult("failed", reason=SUBMITTED_UNCONFIRMED, used_entry_ids=used), True
+
+    @staticmethod
+    async def _confirmed(page: Page) -> bool:
+        return await form.outcome(page, wait_s=0) == "applied"

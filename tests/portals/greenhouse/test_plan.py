@@ -73,3 +73,8 @@ def test_demographic_questions_only_from_the_bank():
 def test_missing_name_in_the_bank_is_asked():
     rows = bank(**{"First name": ""})
     assert "First Name" in {q.text for q in plan_answers(QS, rows, RESUME, EMAIL).unknown}
+
+
+def test_the_phone_country_comes_from_the_bank():
+    assert by_id(plan_answers(QS, bank(Country="India"), RESUME, EMAIL))["country"] == Fill("country", "choice", "India", "Country")
+    assert "country" not in by_id(plan_answers(QS, bank(), RESUME, EMAIL))  # not asked: the page says if it needs one

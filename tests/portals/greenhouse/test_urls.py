@@ -61,3 +61,16 @@ def test_a_naukri_job_linking_to_greenhouse_is_applied_by_greenhouse():
     assert portal_label(job) == "Naukri → Greenhouse"
     own = Job(portal="greenhouse", portal_job_id="capco:1", title="DS", company="Capco", url="u")
     assert apply_portal(own) == "greenhouse" and can_queue(own)
+
+
+def test_a_failed_greenhouse_job_can_be_taken_over_on_greenhouse_only():
+    from types import SimpleNamespace
+
+    from jobapp.takeover import host_allowed, takeover_eligible
+
+    job = Job(portal="naukri", portal_job_id="1", title="DS", company="Capco", url="https://naukri.com/1",
+              external_url="https://job-boards.greenhouse.io/capco/jobs/1", external_kind="greenhouse")
+    assert takeover_eligible(SimpleNamespace(job=job, status="failed", last_error="CAPTCHA on Capco — apply manually"))
+    assert not takeover_eligible(SimpleNamespace(job=job, status="failed", last_error="Submitted but no confirmation seen"))
+    assert host_allowed("greenhouse", "https://job-boards.greenhouse.io/embed/job_app?for=capco&token=1")
+    assert not host_allowed("greenhouse", "https://evil.example.com/")

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html><head><title>Job Application for Senior Data Scientist at Globex</title></head>
+<body>
+<!-- Hand-built stand-in for job-boards.greenhouse.io/embed/job_app (structure copied from a public page:
+     text inputs by id, react-select comboboxes, checkbox fieldsets, a visually hidden resume input). -->
+<div id="app">
+<form id="application-form" class="application--form">
+ <div class="field-wrapper"><label id="first_name-label" for="first_name">First Name*</label><input id="first_name" type="text" aria-required="true" aria-invalid="false"/><p id="first_name-error"></p></div>
+ <div class="field-wrapper"><label id="last_name-label" for="last_name">Last Name*</label><input id="last_name" type="text" aria-required="true" aria-invalid="false"/><p id="last_name-error"></p></div>
+ <div class="field-wrapper"><label id="email-label" for="email">Email*</label><input id="email" type="text" aria-required="true" aria-invalid="false"/><p id="email-error"></p></div>
+ <fieldset class="phone-input">
+  <div class="select" data-options='["India +91","Indonesia +62","United States +1"]'><label id="country-label" for="country">Country*</label>
+   <div class="select__control"><div class="select__single-value"></div><input id="country" class="select__input" role="combobox" aria-expanded="false" aria-invalid="false" value=""/></div></div>
+  <label id="phone-label" for="phone">Phone*</label><input id="phone" type="tel" aria-invalid="false"/><p id="phone-error"></p>
+ </fieldset>
+ <div class="select" data-location="1"><label id="candidate-location-label" for="candidate-location">Location (City)*</label>
+  <div class="select__control"><div class="select__single-value"></div><input id="candidate-location" class="select__input" role="combobox" aria-expanded="false" aria-invalid="false" value=""/></div></div>
+ <div class="file-upload" role="group"><div class="label upload-label">Resume/CV*</div><button type="button">Attach</button><input id="resume" class="visually-hidden" type="file" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"/></div>
+ <div class="field-wrapper"><label id="question_101-label" for="question_101">LinkedIn Profile</label><input id="question_101" type="text" aria-invalid="false"/></div>
+ <div class="field-wrapper"><label id="question_102-label" for="question_102">Notice period*</label><input id="question_102" type="text" aria-invalid="false"/><p id="question_102-error"></p></div>
+ <div class="select" data-options='["Less than 6 years","6 years or more"]'><label id="question_103-label" for="question_103">How many years of experience do you have?*</label>
+  <div class="select__control"><div class="select__single-value"></div><input id="question_103" class="select__input" role="combobox" aria-expanded="false" aria-invalid="false" value=""/></div></div>
+ <fieldset class="checkbox" id="question_104[]"><legend>Which tools do you use?</legend>
+  <div><input type="checkbox" id="question_104[]_11"/><label for="question_104[]_11">Python</label></div>
+  <div><input type="checkbox" id="question_104[]_12"/><label for="question_104[]_12">Spark</label></div>
+  <div><input type="checkbox" id="question_104[]_13"/><label for="question_104[]_13">Excel</label></div>
+ </fieldset>
+ <div class="field-wrapper"><label id="question_105-label" for="question_105">Why do you want to join Globex?*</label><textarea id="question_105" aria-invalid="false"></textarea></div>
+ <div class="select" data-options='["Man","Woman","I prefer not to say"]'><label id="gender-label" for="gender">Gender</label>
+  <div class="select__control"><div class="select__single-value"></div><input id="gender" class="select__input" role="combobox" aria-expanded="false" value=""/></div></div>
+ <div class="application--submit"><button type="submit" class="btn btn--pill">Submit application</button></div>
+ <div class="application--turnstile"></div>
+</form>
+</div>
+<script>
+(function () {
+  function menuFor(box) { var m = box.querySelector(".select__menu"); if (!m) { m = document.createElement("div"); m.className = "select__menu"; m.setAttribute("role", "listbox"); box.appendChild(m); } return m; }
+  function optionsFor(box, typed) {
+    if (box.dataset.location) return typed.length < 3 ? [] : [typed[0].toUpperCase() + typed.slice(1) + ", Karnataka, India", typed[0].toUpperCase() + typed.slice(1) + " Rural, Karnataka, India"];
+    return JSON.parse(box.dataset.options).filter(function (o) { return o.toLowerCase().indexOf(typed.toLowerCase()) >= 0; });
+  }
+  function render(box, input) {
+    var m = menuFor(box); m.innerHTML = "";
+    optionsFor(box, input.value).forEach(function (o) {
+      var d = document.createElement("div"); d.className = "select__option"; d.setAttribute("role", "option"); d.textContent = o;
+      d.addEventListener("mousedown", function (e) { e.preventDefault(); box.querySelector(".select__single-value").textContent = o; input.value = ""; m.innerHTML = ""; input.setAttribute("aria-expanded", "false"); });
+      m.appendChild(d);
+    });
+    input.setAttribute("aria-expanded", "true");
+  }
+  document.querySelectorAll(".select").forEach(function (box) {
+    var input = box.querySelector("input[role=combobox]");
+    ["focus", "input", "click"].forEach(function (ev) { input.addEventListener(ev, function () { setTimeout(function () { render(box, input); }, 30); }); });
+    input.addEventListener("blur", function () { setTimeout(function () { menuFor(box).innerHTML = ""; }, 50); });
+  });
+  function chosen(id) { return document.getElementById(id).closest(".select").querySelector(".select__single-value").textContent; }
+  function thanks() { document.getElementById("app").innerHTML = "<h1>Thank you for applying.</h1><p>Your application has been received.</p>"; }
+  document.getElementById("application-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var mode = window.__MODE || "ok";
+    var missing = [];
+    if (!document.getElementById("first_name").value) missing.push("first_name");
+    if (!document.getElementById("resume").files.length) missing.push("resume");
+    if (!chosen("question_103")) missing.push("question_103");
+    if (!chosen("candidate-location")) missing.push("candidate-location");
+    if (!chosen("country")) missing.push("country");
+    window.__SUBMITTED = { first_name: document.getElementById("first_name").value, country: chosen("country"),
+      location: chosen("candidate-location"), years: chosen("question_103"), gender: chosen("gender"),
+      tools: Array.from(document.querySelectorAll("input[type=checkbox]:checked")).map(function (c) { return c.id; }),
+      resume: document.getElementById("resume").files.length ? document.getElementById("resume").files[0].name : "" };
+    if (mode === "errors") missing.push("email");
+    if (missing.length) {
+      missing.forEach(function (id) { var el = document.getElementById(id); el.setAttribute("aria-invalid", "true");
+        var err = document.getElementById(id + "-error"); if (err) err.textContent = id === "email" ? "Enter a valid email" : "This field is required"; });
+      return;
+    }
+    if (mode === "captcha") {
+      var f = document.createElement("iframe"); f.src = "about:blank#challenges.cloudflare.com"; f.title = "Widget containing a Cloudflare security challenge";
+      f.style.width = "300px"; f.style.height = "65px"; document.querySelector(".application--turnstile").appendChild(f); return;
+    }
+    if (mode === "code") {
+      document.getElementById("app").innerHTML = '<div class="security-code"><h2>Security code</h2><p>We sent a security code to your email. Enter it to submit your application.</p>' +
+        [0,1,2,3,4,5,6,7].map(function (i) { return '<input id="security-input-' + i + '" maxlength="1" aria-label="Security code character ' + (i + 1) + '"/>'; }).join("") +
+        '<button type="button" id="code-submit">Submit application</button></div>';
+      document.getElementById("code-submit").addEventListener("click", function () {
+        var code = [0,1,2,3,4,5,6,7].map(function (i) { return document.getElementById("security-input-" + i).value; }).join("");
+        window.__CODE = code; if (code === "Xq7Lm2Pa") thanks();
+      });
+      return;
+    }
+    thanks();
+  });
+})();
+</script>
+</body></html>

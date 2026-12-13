@@ -1,0 +1,177 @@
+"""Drive Greenhouse's hosted application form (job-boards.greenhouse.io/embed/job_app): text inputs by
+id, react-select comboboxes (type, then pick the matching option), checkbox fieldsets and the resume
+file input. Never solves or works around a challenge: `challenge()` only reports one."""
+from __future__ import annotations
+
+import asyncio
+import re
+
+from playwright.async_api import Page
+
+from jobapp.portals.greenhouse.plan import Fill
+
+OPTION_WAIT_MS = 4000
+_THANKS = re.compile(r"thank you for applying|application (has been |was )?(submitted|received)|"
+                     r"we('ve| have) received your application", re.I)
+_CODE_PAGE = re.compile(r"security code", re.I)
+_CLOSED = re.compile(r"no longer accepting applications|job (is )?no longer (open|available)|"
+                     r"(job|page) (was )?not found", re.I)
+_CHALLENGE_FRAMES = ("challenges.cloudflare.com", "recaptcha/api2/bframe", "hcaptcha.com")
+
+
+class FillError(Exception):
+    pass
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip().lower()
+
+
+def _attr(name: str, value: str) -> str:
+    return f'[{name}="' + value.replace("\\", "\\\\").replace('"', '\\"') + '"]'
+
+
+def _css_id(field_id: str) -> str:
+    return _attr("id", field_id)
+
+
+# The question list's field name and the form's element id, where they differ.
+_PAGE_IDS = {"location": "candidate-location"}
+
+
+async def _combobox(page: Page, fill: Fill):
+    for field_id in (_PAGE_IDS.get(fill.field_id), fill.field_id):
+        box = page.locator(f"input{_css_id(field_id)}[role=combobox]") if field_id else None
+        if box is not None and await box.count():
+            return box.first
+    if fill.label:  # demographic questions have no stable id: find the combobox by its label
+        by_label = page.get_by_role("combobox", name=fill.label, exact=True)
+        if await by_label.count():
+            return by_label.first
+    return None
+
+
+async def _pick(page: Page, fill: Fill, value: str, loose: bool) -> None:
+    box = await _combobox(page, fill)
+    if box is None:
+        raise FillError(f"no field for “{fill.label}”")
+    await box.click()
+    await box.fill("")
+    await box.type(value if loose else value[:40], delay=20)
+    options = page.locator("[role=option]:visible")
+    try:
+        await options.first.wait_for(state="visible", timeout=OPTION_WAIT_MS)
+    except Exception:
+        raise FillError(f"no option “{value}” for “{fill.label}”")
+    texts = [t.strip() for t in await options.all_inner_texts()]
+    want = _norm(value)
+    index = next((i for i, t in enumerate(texts) if _norm(t) == want), None)
+    if index is None and loose:  # a country ("India +91") or a place ("Bengaluru, Karnataka, India")
+        index = next((i for i, t in enumerate(texts) if _norm(t).startswith(want)), None)
+    if index is None:
+        raise FillError(f"no option “{value}” for “{fill.label}”")
+    await options.nth(index).click()
+
+
+async def _check(page: Page, fill: Fill) -> None:
+    group = page.locator(f"fieldset{_css_id(fill.field_id)}")
+    if not await group.count():
+        for value in fill.value:  # a multi-select combobox
+            await _pick(page, fill, value, loose=False)
+        return
+    boxes = group.locator("input[type=checkbox]")
+    labels = {}
+    for i in range(await boxes.count()):
+        cb = boxes.nth(i)
+        cb_id = await cb.get_attribute("id") or ""
+        label = group.locator("label" + _attr("for", cb_id))
+        text = await label.first.inner_text() if cb_id and await label.count() else ""
+        labels[_norm(text)] = cb
+    for value in fill.value:
+        cb = labels.get(_norm(value))
+        if cb is None:
+            raise FillError(f"no option “{value}” for “{fill.label}”")
+        await cb.check()
+
+
+async def fill_form(page: Page, fills: tuple[Fill, ...]) -> None:
+    for f in fills:
+        if f.kind == "file":
+            await page.locator(f"input[type=file]{_css_id(f.field_id)}").set_input_files(str(f.value))
+        elif f.kind == "text":
+            field = page.locator(_css_id(f.field_id))
+            if not await field.count():
+                raise FillError(f"no field for “{f.label}”")
+            await field.first.fill(str(f.value))
+        elif f.kind in ("choice", "location"):
+            await _pick(page, f, str(f.value), loose=f.kind == "location" or f.field_id == "country")
+        elif f.kind == "multi":
+            await _check(page, f)
+
+
+async def challenge(page: Page) -> bool:
+    """A visible CAPTCHA / bot check (Cloudflare Turnstile, reCAPTCHA challenge, hCaptcha)."""
+    frames = page.locator("iframe")
+    for i in range(await frames.count()):
+        fr = frames.nth(i)
+        src = (await fr.get_attribute("src") or "") + " " + (await fr.get_attribute("title") or "")
+        if any(k in src.lower() for k in _CHALLENGE_FRAMES) or "security challenge" in src.lower():
+            box = await fr.bounding_box()
+            if box and box["width"] > 20 and box["height"] > 20:
+                return True
+    return False
+
+
+async def page_text(page: Page) -> str:
+    try:
+        return await page.locator("body").inner_text(timeout=3000)
+    except Exception:
+        return ""
+
+
+async def field_errors(page: Page) -> list[str]:
+    out: list[str] = []
+    for el in await page.locator("[aria-invalid=true]").all():
+        el_id = await el.get_attribute("id") or ""
+        err = page.locator(_css_id(f"{el_id}-error")) if el_id else None
+        text = (await err.first.inner_text()).strip() if err is not None and await err.count() else ""
+        label = page.locator("label" + _attr("for", el_id)) if el_id else None
+        name = (await label.first.inner_text()).strip().rstrip("*") if label is not None and await label.count() else el_id
+        out.append(f"{name}: {text}" if text else name)
+    return [e for e in dict.fromkeys(out) if e]
+
+
+async def outcome(page: Page, wait_s: float = 30.0, poll_s: float = 0.5) -> str:
+    """After Submit: "applied", "code", "errors", "challenge", or "unknown" when nothing settled."""
+    waited = 0.0
+    while True:
+        text = await page_text(page)
+        if _THANKS.search(text):
+            return "applied"
+        if _CODE_PAGE.search(text) and await page.locator("input:visible").count():
+            return "code"
+        if await challenge(page):
+            return "challenge"
+        if await page.locator("[aria-invalid=true]").count():
+            return "errors"
+        if waited >= wait_s:
+            return "unknown"
+        await asyncio.sleep(poll_s)
+        waited += poll_s
+
+
+async def enter_code(page: Page, code: str) -> None:
+    cells = page.locator("input[id^=security-input]:visible")
+    n = await cells.count()
+    if n > 1:
+        for i, ch in enumerate(code[:n]):
+            await cells.nth(i).fill(ch)
+    else:
+        await page.locator("input:visible").first.fill(code)
+    await page.get_by_role("button", name=re.compile(r"submit", re.I)).first.click()
+
+
+async def closed(page: Page) -> bool:
+    if await page.locator("#application-form, form").count():
+        return False
+    return bool(_CLOSED.search(await page_text(page)))

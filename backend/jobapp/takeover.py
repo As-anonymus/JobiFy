@@ -20,7 +20,7 @@ from .portals.base import SUBMIT_UNCONFIRMED, ApplyResult, apply_portal, can_que
 
 log = logging.getLogger(__name__)
 
-TAKEOVER_PORTALS = ("naukri", "workday", "linkedin")
+TAKEOVER_PORTALS = ("naukri", "workday", "linkedin", "greenhouse")
 ELIGIBLE_STATUSES = ("needs_answer", "failed")
 
 # Host allowlist per portal: the domain and its subdomains.
@@ -28,6 +28,7 @@ ALLOWED_DOMAINS: dict[str, tuple[str, ...]] = {
     "naukri": ("naukri.com",),
     "workday": ("myworkdayjobs.com", "myworkday.com", "workday.com"),
     "linkedin": ("linkedin.com",),
+    "greenhouse": ("greenhouse.io",),
 }
 
 # Company-site take over: hiring platforms always allowed (subdomains included), plus the job's own site.

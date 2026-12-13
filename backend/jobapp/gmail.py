@@ -251,3 +251,42 @@ async def find_verification_link(client, host: str, since: datetime, timeout_s: 
             return None
         await sleep(poll_s)
         waited += poll_s
+
+
+GREENHOUSE_SENDER_DOMAINS = ("greenhouse-mail.io", "greenhouse.io")
+GREENHOUSE_CODE_QUERY = "newer_than:1d from:(greenhouse-mail.io OR greenhouse.io) \"security code\""
+_GH_CODE = (re.compile(r"security code field on your application[^:]{0,80}:\s*([A-Za-z0-9]{6,12})\b", re.I),
+            re.compile(r"security code[^:\n]{0,60}:\s*([A-Za-z0-9]{6,12})\b", re.I))
+
+
+def _greenhouse_sender(from_header: str) -> bool:
+    domain = _sender_domain(from_header)
+    return domain is not None and any(domain == d or domain.endswith("." + d) for d in GREENHOUSE_SENDER_DOMAINS)
+
+
+async def find_greenhouse_code(client, company: str, since: datetime, timeout_s: float = 180,
+                               poll_s: float = 10, sleep=asyncio.sleep) -> str | None:
+    """The security code Greenhouse mailed for an application to `company` since `since` (the submit
+    click), waiting up to `timeout_s`. Only Greenhouse's own senders, only mail naming the company."""
+    if since.tzinfo is None:
+        since = since.replace(tzinfo=timezone.utc)
+    want = re.sub(r"\s+", " ", company or "").strip().lower()
+    waited = 0.0
+    while True:
+        for msg_id in await client.search(GREENHOUSE_CODE_QUERY, 10):
+            if await client.internal_date(msg_id) < since:
+                continue
+            sender, subject, body = await client.get_text(msg_id)
+            if not _greenhouse_sender(sender):
+                continue
+            text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", body)))
+            if not want or want not in f"{subject} {text}".lower():
+                continue
+            for pattern in _GH_CODE:
+                m = pattern.search(text)
+                if m:
+                    return m.group(1)
+        if waited >= timeout_s:
+            return None
+        await sleep(poll_s)
+        waited += poll_s

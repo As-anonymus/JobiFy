@@ -311,3 +311,44 @@ async def test_company_domain_mail_counts_only_for_its_exact_careers_host():
     assert await find("x@tvh.com", "https://wd3.myworkday.com/tvh/activate/abc") is None
     # nor for another company's careers host
     assert await find("x@tvh.com", "https://hp.wd5.myworkdayjobs.com/x/activate/1", "hp.wd5.myworkdayjobs.com") is None
+
+
+GH_SENDER = "Greenhouse <no-reply@us.greenhouse-mail.io>"
+GH_BODY = ("Hi, Copy and paste this code into the security code field on your application to Globex: "
+           "Xq7Lm2Pa  If you did not apply, ignore this email.")
+
+
+class FakeGhMail(FakeGmail):
+    def __init__(self, messages):
+        super().__init__({k: (v[0], v[2]) for k, v in messages.items()})
+        self.senders = {k: v[1] for k, v in messages.items()}
+
+    async def get_text(self, msg_id):
+        return (self.senders[msg_id], "Security code for your application to Globex", self.messages[msg_id][1])
+
+
+async def test_find_greenhouse_code_reads_the_code_after_submit():
+    from jobapp.gmail import find_greenhouse_code
+
+    since = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
+    ms = int(since.timestamp() * 1000)
+    client = FakeGhMail({"old": (ms - 60_000, GH_SENDER, GH_BODY.replace("Xq7Lm2Pa", "OLDCODE1")),
+                         "new": (ms + 5_000, GH_SENDER, GH_BODY)})
+    assert await find_greenhouse_code(client, "Globex", since, timeout_s=0) == "Xq7Lm2Pa"
+    assert "greenhouse" in client.searches[0]
+
+
+async def test_find_greenhouse_code_ignores_other_senders_and_companies():
+    from jobapp.gmail import find_greenhouse_code
+
+    since = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
+    ms = int(since.timestamp() * 1000) + 5_000
+    spoof = FakeGhMail({"a": (ms, "Greenhouse <no-reply@greenhouse-mail.io.evil.com>", GH_BODY)})
+    assert await find_greenhouse_code(spoof, "Globex", since, timeout_s=0) is None
+    other = FakeGhMail({"a": (ms, GH_SENDER, GH_BODY.replace("Globex", "Initech"))})
+    other.get_text = lambda mid: _subject(other, mid, "Security code for your application to Initech")
+    assert await find_greenhouse_code(other, "Globex", since, timeout_s=0) is None
+
+
+async def _subject(client, msg_id, subject):
+    return (client.senders[msg_id], subject, client.messages[msg_id][1])
