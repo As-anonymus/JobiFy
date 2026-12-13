@@ -114,7 +114,7 @@ async def test_every_board_failing_is_a_portal_error(engine):
         await make(engine, lambda req: httpx.Response(500)).discover(PROFILE)
 
 
-async def test_eu_boards_use_the_eu_api(engine):
+async def test_eu_boards_are_listed_by_the_one_public_api(engine):
     add_board(engine, token="nice", api_host="boards-api.eu.greenhouse.io")
     seen = []
 
@@ -123,4 +123,4 @@ async def test_eu_boards_use_the_eu_api(engine):
         return httpx.Response(200, json={"jobs": []})
 
     await make(engine, handler).discover(PROFILE)
-    assert seen == ["boards-api.eu.greenhouse.io"]
+    assert seen == ["boards-api.greenhouse.io"]

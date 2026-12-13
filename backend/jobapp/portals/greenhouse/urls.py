@@ -1,6 +1,6 @@
 """Greenhouse job and board links. Job pages live on job-boards / boards (EU: *.eu.greenhouse.io) as
 /{token}/jobs/{id} or /embed/job_app?for={token}&token={id}; the public Job Board API is on
-boards-api(.eu).greenhouse.io."""
+boards-api.greenhouse.io for every board (an EU board is marked by api_host EU_API, for its form host)."""
 from __future__ import annotations
 
 import re
@@ -70,7 +70,9 @@ def embed_url(job: GreenhouseJob) -> str:
 
 
 def api_base(token: str, api_host: str) -> str:
-    return f"https://{api_host}/v1/boards/{token}"
+    """The public Job Board API serves every board, EU ones included, from one host: the stored
+    api_host (EU_API) only marks an EU board, whose application form lives on the EU host."""
+    return f"https://{US_API}/v1/boards/{token}"
 
 
 def job_page_url(job: GreenhouseJob) -> str:

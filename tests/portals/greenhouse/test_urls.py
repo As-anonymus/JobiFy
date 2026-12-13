@@ -45,6 +45,8 @@ def test_embed_and_api_urls():
     assert embed_url(job) == "https://job-boards.greenhouse.io/embed/job_app?for=capco&token=8419107"
     assert embed_url(GreenhouseJob("nice", "5", EU)) == "https://job-boards.eu.greenhouse.io/embed/job_app?for=nice&token=5"
     assert api_base("capco", US) == "https://boards-api.greenhouse.io/v1/boards/capco"
+    # Greenhouse has one public API host; EU boards differ only in their form host (seen live 2026-12-13).
+    assert api_base("nice", EU) == "https://boards-api.greenhouse.io/v1/boards/nice"
 
 
 def test_external_kind_names_greenhouse():
