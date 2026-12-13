@@ -89,6 +89,11 @@ CONFIRMATION_TITLE = "Apply Confirmation"
 CONFIRMATION_TEXT = ".acp-header-container .applied-job-content .job-title-text"
 CONFIRMATION_MARKER = "Applied to"
 
+# --- Applies page (observed 2026-12-13): loads page 1 of the owner's applies with a status trail per job.
+APPLIES_URL = "https://www.naukri.com/myapply/historypage"
+APPLIES_MARKER = "/applyapi/v5/history?"
+APPLIES_EVERY_HOURS = 6
+
 # --- Inbox invites (observed live 2026-12-05, docs/naukri-invites-notes.md) ---
 INBOX_URL = "https://www.naukri.com/mnjuser/inbox"
 # The inbox page POSTs this on load; its JSON lists the invites.

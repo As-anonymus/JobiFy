@@ -208,6 +208,32 @@ class NaukriAdapter:
         self._log_inbox(data)
         return [replace(p, found_via="invite") for p in parse_invites(data, datetime.now(timezone.utc))]
 
+    def applies_due(self, now: datetime) -> bool:
+        due = getattr(self, "_applies_next", None)
+        return due is None or now >= due
+
+    async def read_applies(self, now: datetime):
+        """Recruiter actions on the newest applies, or None when read less than APPLIES_EVERY_HOURS ago."""
+        from datetime import timedelta
+
+        from jobapp.portals.naukri.applies import parse_applies
+        from jobapp.timeutil import local_tz
+
+        if not self.applies_due(now):
+            return None
+        self._applies_next = now + timedelta(hours=S.APPLIES_EVERY_HOURS)  # a failed read waits too
+        ctx = await self._browser.context(self.name)
+        page = await open_page(ctx)
+        try:
+            status, data, final_url = await self._capture_json(page, S.APPLIES_URL, S.APPLIES_MARKER)
+        finally:
+            await self._close(page)
+        if _is_login_wall(status, final_url):
+            raise PortalNeedsLogin("Naukri login required")
+        if status != 200 or data is None:
+            raise PortalError(f"applies page returned {'HTTP ' + str(status) if status != 200 else 'no list'}")
+        return parse_applies(data, local_tz())
+
     @staticmethod
     def _log_inbox(data: dict) -> None:
         """One line per inbox item the scan does not take, with why (company and title only, never the message)."""

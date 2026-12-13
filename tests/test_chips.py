@@ -44,3 +44,8 @@ def test_takeover_chips_only_while_current():
 
 def test_followed_up_chip_follows_mail_sent():
     assert chips_for("applied", ["followed_up", "mail_sent", "applied"]) == ["applied", "mail_sent", "followed_up"]
+
+
+def test_not_shortlisted_shows_as_a_chip_from_history():
+    from jobapp.chips import chips_for
+    assert chips_for("applied", ["applied", "viewed", "not_shortlisted"]) == ["applied", "viewed", "not_shortlisted"]

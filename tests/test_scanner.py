@@ -1275,3 +1275,39 @@ async def test_no_closed_count_when_nothing_closed(session, profile_row):
             return 0
 
     assert "closed" not in await run_scan(session, Quiet(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
+
+
+async def test_scan_records_recruiter_actions_from_the_applies_read(session, profile_row, make_job):
+    from jobapp.models import ApplicationEvent
+    from jobapp.portals.naukri.applies import RecruiterAction
+
+    j = make_job(portal="naukri", portal_job_id="777")
+    session.add(Application(job_id=j.id, status="applied"))
+    session.commit()
+
+    class Reading(FakeAdapter):
+        reads = 0
+
+        def applies_due(self, now):
+            return True
+
+        async def read_applies(self, now):
+            self.reads += 1
+            return [RecruiterAction("777", "viewed", NOW)]
+
+    adapter = Reading(postings=[posting("N1")])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert adapter.reads == 1 and stats["recruiter_actions"] == 1
+    assert session.scalars(select(ApplicationEvent.kind).where(ApplicationEvent.kind == "viewed")).all() == ["viewed"]
+
+
+async def test_a_failing_applies_read_keeps_the_scan(session, profile_row):
+    class Broken(FakeAdapter):
+        def applies_due(self, now):
+            return True
+
+        async def read_applies(self, now):
+            raise PortalError("applies page returned HTTP 500")
+
+    stats = await run_scan(session, Broken(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
+    assert stats["new"] == 1 and stats["applies_error"] == "applies page returned HTTP 500"

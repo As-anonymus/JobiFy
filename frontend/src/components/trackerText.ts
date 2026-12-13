@@ -7,6 +7,7 @@ const EVENT_TEXT: Record<string, string> = {
   followed_up: "Followed up",
   mail_failed: "Email not sent",
   viewed: "Recruiter viewed",
+  not_shortlisted: "Not shortlisted",
   replied: "Recruiter replied",
   replied_probable: "Possible reply",
   failed: "Apply failed",

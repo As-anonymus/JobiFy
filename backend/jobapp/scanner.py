@@ -240,6 +240,23 @@ async def run_scan(
                 closed = 0
             if closed:
                 stats["closed"] = closed
+        if hasattr(adapter, "read_applies") and adapter.applies_due(now):
+            from .portals.naukri.applies import note_recruiter_actions
+
+            if not inline:
+                await profile_delay()
+            try:
+                actions = await adapter.read_applies(now)
+            except PortalNeedsLogin:
+                raise
+            except Exception as e:  # the scan's matches are already stored
+                log.warning("applies read of %s failed", adapter.name, exc_info=True)
+                stats["applies_error"] = str(e) or type(e).__name__
+                actions = None
+            if actions:
+                noted = note_recruiter_actions(session, actions, now)
+                if noted:
+                    stats["recruiter_actions"] = noted
     except PortalNeedsLogin:
         session.rollback()
         if state.health != "needs_login":

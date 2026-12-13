@@ -14,3 +14,9 @@ def test_wanted_filters_urls():
     assert not wanted("https://www.naukri.com/static/invite.js")
     assert not wanted("https://www.naukri.com/inbox/logo.png?v=1")
     assert not wanted("https://static.naukimg.com/invite/font.woff2")
+
+
+def test_wanted_takes_other_keywords():
+    from jobapp.portals.naukri.invites_probe import wanted
+    assert wanted("https://www.naukri.com/myapply/historypage", ("myapply",))
+    assert not wanted("https://www.naukri.com/myapply/historypage")

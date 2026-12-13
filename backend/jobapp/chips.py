@@ -1,6 +1,6 @@
 CHIP_ORDER = (
     "queued", "applying", "applied", "mail_sent", "followed_up", "viewed", "replied", "replied_probable",
-    "interview", "rejected", "offer", "failed", "takeover_queued", "takeover",
+    "not_shortlisted", "interview", "rejected", "offer", "failed", "takeover_queued", "takeover",
 )
 CHIP_LABELS = {"followed_up": "Followed up", "takeover": "Taking over", "takeover_queued": "Take over queued"}
 _STATUS_CHIPS = ("queued", "applying", "interview", "rejected", "offer", "failed", "takeover_queued", "takeover")
