@@ -536,3 +536,15 @@ def test_review_card_shows_fit_and_missing_skills(owner_client, session, make_ap
     assert r["ready"][0]["fit"] == 50 and r["ready"][0]["missing_skills"] == ["Kubernetes", "Airflow"]
     tracker_card = owner_client.get(f"/api/applications/{done.id}").json()
     assert tracker_card["fit"] is None and tracker_card["missing_skills"] == []
+
+
+def test_review_reads_the_resume_once_per_request(owner_client, session, make_application, monkeypatch):
+    import jobapp.fit as fit
+
+    calls = []
+    monkeypatch.setattr(fit, "default_resume_text", lambda s: calls.append(1) or "Python")
+    for _ in range(3):
+        make_application(status="matched").job.skills = ["Python"]
+    session.commit()
+    r = owner_client.get("/api/review").json()
+    assert [c["fit"] for c in r["ready"]] == [100, 100, 100] and len(calls) == 1

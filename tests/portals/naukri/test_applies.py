@@ -97,3 +97,28 @@ async def test_read_applies_login_wall_and_errors(monkeypatch):
     with pytest.raises(PortalError):
         await a.read_applies(NOW)
     assert await a.read_applies(NOW + timedelta(minutes=1)) is None  # a failed read also waits
+
+
+def test_note_skips_jobs_not_applied_to(session, make_job):
+    j = make_job(portal="naukri", portal_job_id="8")
+    a = Application(job_id=j.id, status="matched")
+    session.add(a)
+    session.commit()
+    assert note_recruiter_actions(session, [RecruiterAction("8", "viewed", NOW)], NOW) == 0
+
+
+def test_note_never_dates_an_event_in_the_future(session, make_job):
+    j = make_job(portal="naukri", portal_job_id="9")
+    session.add(Application(job_id=j.id, status="interview"))
+    session.commit()
+    note_recruiter_actions(session, [RecruiterAction("9", "viewed", NOW + timedelta(hours=3))], NOW)
+    assert session.scalars(select(ApplicationEvent.at)).one().replace(tzinfo=timezone.utc) == NOW
+
+
+async def test_read_applies_reads_naukri_times_as_india_time(monkeypatch):
+    import jobapp.timeutil as tu
+
+    monkeypatch.setattr(tu, "local_tz", lambda: timezone.utc)  # the Mac set to another zone
+    a, _ = adapter(monkeypatch, data=BODY)
+    acts = await a.read_applies(NOW)
+    assert acts[0].at == datetime(2026, 12, 13, 15, 30, tzinfo=timezone.utc)

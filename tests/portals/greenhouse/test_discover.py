@@ -134,6 +134,7 @@ async def test_review_jobs_gone_from_a_fetched_board_are_closed(engine, session,
     gh = "https://job-boards.greenhouse.io/globex/jobs/"
 
     def app(job, status):
+        job.first_seen_at = NOW - timedelta(days=1)  # stored before this scan's fetch
         a = Application(job_id=job.id, status=status)
         session.add(a)
         session.flush()
@@ -170,4 +171,52 @@ async def test_a_failed_board_closes_nothing(engine, session, make_job):
     adapter = make(engine, lambda req: httpx.Response(500))
     with pytest.raises(PortalError):
         await adapter.discover(PROFILE)
+    assert await adapter.sweep_closed(session, NOW) == 0 and a.status == "matched"
+
+
+def _review_job(session, make_job, job_id="999"):
+    from jobapp.models import Application
+
+    j = make_job(portal="greenhouse", portal_job_id=f"globex:{job_id}",
+                 url=f"https://job-boards.greenhouse.io/globex/jobs/{job_id}")
+    j.first_seen_at = NOW - timedelta(days=1)
+    a = Application(job_id=j.id, status="matched")
+    session.add(a)
+    session.commit()
+    return a
+
+
+async def test_an_empty_board_list_closes_nothing(engine, session, make_job):
+    add_board(engine)
+    a = _review_job(session, make_job)
+    adapter = make(engine, lambda req: httpx.Response(200, json={"jobs": []}))
+    await adapter.discover(PROFILE)
+    assert await adapter.sweep_closed(session, NOW) == 0 and a.status == "matched"
+
+
+async def test_a_listed_job_with_no_title_is_not_closed(engine, session, make_job):
+    add_board(engine)
+    a = _review_job(session, make_job, "4242")
+    body = {"jobs": [*BOARD["jobs"], {"id": 4242, "title": ""}]}
+    adapter = make(engine, lambda req: httpx.Response(200, json=body))
+    await adapter.discover(PROFILE)
+    assert await adapter.sweep_closed(session, NOW) == 0 and a.status == "matched"
+
+
+async def test_an_old_fetch_is_not_swept_by_a_later_scan(engine, session, make_job):
+    add_board(engine)
+    adapter = make(engine, lambda req: httpx.Response(200, json=BOARD))
+    await adapter.discover(PROFILE)  # fetched, but this scan never reached its sweep
+    a = _review_job(session, make_job)
+    # the next scan starts an hour later; its board is not due, so nothing is fetched in it
+    assert await adapter.sweep_closed(session, NOW + timedelta(hours=1)) == 0 and a.status == "matched"
+
+
+async def test_a_job_stored_after_the_fetch_is_not_closed(engine, session, make_job):
+    add_board(engine)
+    adapter = make(engine, lambda req: httpx.Response(200, json=BOARD))
+    await adapter.discover(PROFILE)
+    a = _review_job(session, make_job)
+    a.job.first_seen_at = NOW + timedelta(minutes=1)
+    session.commit()
     assert await adapter.sweep_closed(session, NOW) == 0 and a.status == "matched"

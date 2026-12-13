@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone, tzinfo
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobapp.models import Application, ApplicationEvent, Job
 
+# Only jobs the owner has applied to get recruiter actions (not Review or Skipped cards).
+APPLIED_STATUSES = ("applied", "interview", "rejected", "offer")
+# Naukri's dates carry no zone; they are India time whatever the Mac's zone is.
+NAUKRI_TZ = ZoneInfo("Asia/Kolkata")
 # statusValue text (case ignored) -> event kind
 _KINDS = {"application viewed": "viewed", "not shortlisted": "not_shortlisted"}
 
@@ -46,12 +51,12 @@ def note_recruiter_actions(session: Session, actions: list[RecruiterAction], now
     for act in actions:
         app = session.scalar(select(Application).join(Job, Application.job_id == Job.id)
                              .where(Job.portal == "naukri", Job.portal_job_id == act.job_id))
-        if app is None:
+        if app is None or app.status not in APPLIED_STATUSES:
             continue
         if session.scalar(select(ApplicationEvent.id).where(ApplicationEvent.application_id == app.id,
                                                             ApplicationEvent.kind == act.kind).limit(1)):
             continue
-        session.add(ApplicationEvent(application_id=app.id, kind=act.kind, source="naukri", at=act.at or now))
+        session.add(ApplicationEvent(application_id=app.id, kind=act.kind, source="naukri", at=min(act.at or now, now)))
         added += 1
     session.commit()
     return added

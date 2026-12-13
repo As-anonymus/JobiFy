@@ -49,7 +49,7 @@ FIT_STATUSES = (*REVIEW_STATUSES, "queued")  # fit is for deciding; the Tracker 
 def card(app: Application) -> ApplicationCard:
     events = sorted(app.events, key=lambda e: (e.at, e.id))
     applied = next((e.at for e in events if e.kind == "applied"), None)
-    fit_pct, missing = (fit.fit_for(app.job, fit.default_resume_text(object_session(app)))
+    fit_pct, missing = (fit.fit_for(app.job, *fit.for_session(object_session(app)))
                         if app.status in FIT_STATUSES else (None, []))
     return ApplicationCard.model_validate({
         "id": app.id,

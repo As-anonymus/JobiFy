@@ -331,3 +331,49 @@ async def test_sweep_stops_when_workday_blocks(engine, session, make_job):
         session.add(Application(job_id=j.id, status="matched"))
     session.commit()
     assert await ad.sweep_closed(session, NOW) == 0 and len(pages.calls) == 1
+
+
+async def test_sweep_stamps_unreadable_urls_so_they_never_hog_the_slots(engine, session, make_job):
+    from jobapp.models import Application
+
+    pages = FakePages({})
+    ad = make(engine, pages, [])
+    bad = make_job(portal="naukri", external_kind="workday", external_url="https://x.wd1.myworkdayjobs.com/")
+    session.add(Application(job_id=bad.id, status="matched"))
+    session.commit()
+    await ad.sweep_closed(session, NOW)
+    session.expire_all()
+    assert bad.link_checked_at is not None and pages.calls == []
+
+
+async def test_sweep_spaces_page_loads_like_discovery(engine, session, make_job):
+    from jobapp.models import Application
+
+    sleeps = []
+    ad = make(engine, FakePages({}), sleeps)
+    for i, host in enumerate(("a.wd1.myworkdayjobs.com", "b.wd1.myworkdayjobs.com")):
+        j = make_job(portal="workday", portal_job_id=f"x:R{i}", url=f"https://{host}/en-US/S/job/P/R{i}")
+        session.add(Application(job_id=j.id, status="matched"))
+    session.commit()
+    await ad.sweep_closed(session, NOW)
+    assert len(sleeps) == 1 and sleeps[0] >= 60  # the global gap before the second company's page
+
+
+async def test_sweep_leaves_a_job_the_owner_moved_while_it_was_loading(engine, session, make_job):
+    from jobapp.models import Application
+
+    j = make_job(portal="workday", portal_job_id="g:R1", url="https://g.wd1.myworkdayjobs.com/en-US/S/job/P/R1")
+    a = Application(job_id=j.id, status="matched")
+    session.add(a)
+    session.commit()
+
+    class OwnerActs(FakePages):
+        async def capture(self, url, *, path, method):
+            with Session(engine) as other:
+                other.get(Application, a.id).status = "applied"
+                other.commit()
+            return Captured(404, None)
+
+    assert await make(engine, OwnerActs({}), []).sweep_closed(session, NOW) == 0
+    session.expire_all()
+    assert a.status == "applied"

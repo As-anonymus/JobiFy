@@ -216,8 +216,7 @@ class NaukriAdapter:
         """Recruiter actions on the newest applies, or None when read less than APPLIES_EVERY_HOURS ago."""
         from datetime import timedelta
 
-        from jobapp.portals.naukri.applies import parse_applies
-        from jobapp.timeutil import local_tz
+        from jobapp.portals.naukri.applies import NAUKRI_TZ, parse_applies
 
         if not self.applies_due(now):
             return None
@@ -232,7 +231,7 @@ class NaukriAdapter:
             raise PortalNeedsLogin("Naukri login required")
         if status != 200 or data is None:
             raise PortalError(f"applies page returned {'HTTP ' + str(status) if status != 200 else 'no list'}")
-        return parse_applies(data, local_tz())
+        return parse_applies(data, NAUKRI_TZ)
 
     @staticmethod
     def _log_inbox(data: dict) -> None:

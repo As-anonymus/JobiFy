@@ -293,15 +293,21 @@ class WorkdayAdapter:
             parts = urlparse(url or "")
             segs = [s for s in parts.path.split("/") if s]
             if "job" not in segs or segs.index("job") == 0 or not parts.hostname:
+                app.job.link_checked_at = now  # unreadable: not picked again before tomorrow
+                session.commit()
                 continue
             site, tenant = segs[segs.index("job") - 1], parts.hostname.split(".")[0]
             try:
+                await self._gap()  # the same spacing as discovery, across companies
                 cap = await self._capture_job(url, tenant, site)
             except PortalError as exc:
                 log.info("Workday closed-job check stopped: %s", exc)
                 break
+            if cap.status == 200 and cap.body is None:
+                continue  # no answer seen (timeout): try again next scan
             app.job.link_checked_at = now
-            if cap.status in (404, 410):
+            session.refresh(app)  # the owner may have applied or skipped it during the load
+            if cap.status in (404, 410) and app.status in CLOSABLE_STATUSES:
                 close_application(session, app, now, "workday")
                 closed += 1
             session.commit()  # before the next load: its own session may write the company's backoff
