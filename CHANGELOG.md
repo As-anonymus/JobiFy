@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- README: a "Before your first Workday application" checklist of the answers to fill in first.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed

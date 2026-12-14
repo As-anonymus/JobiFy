@@ -173,6 +173,46 @@ user-only Tailscale setup in [docs/setup.md §3b](docs/setup.md).
 
 Keep the Mac plugged in and awake (System Settings → Energy → prevent automatic sleeping).
 
+### Before your first Workday application
+
+The Workday robot only uses answers you saved; it never guesses. Anything missing sends the job to
+**Review → Needs answer**, so filling these in first saves several stops. Open **Profile → Answers**
+and fill in:
+
+**About you**
+- [ ] **First name**, **Last name**
+- [ ] **Phone number**: the number only, without the country code (for example `9876543210`)
+- [ ] **Country phone code**: as Workday lists it, for example `India (+91)`
+- [ ] **Country**: for example `India`. Greenhouse forms use it too, for the phone's country.
+- [ ] **Address line 1**, **City**, **State** (for example `Maharashtra`), **Postal code**
+- [ ] **LinkedIn URL**
+
+**Your job**
+- [ ] **Notice period** (for example `30 days`)
+- [ ] **Current CTC** and **Expected CTC**: numbers only, no commas or words (for example `1800000`)
+- [ ] **Total experience (years)**: a number (for example `6`)
+- [ ] **Current location**, **Willing to relocate**, **Authorised to work in India**
+
+**Education and source**
+- [ ] **Degree** (for example `Bachelor's Degree`) and **Field of study** (for example `Computer Science`)
+- [ ] **How did you hear about us** (for example `LinkedIn`)
+
+Two answers come pre-filled: phone device type is **Mobile**, and "Have you worked here before?" is
+**No**. Change them in the same list if they don't fit you.
+
+Also check:
+- [ ] **Gmail is connected** (Profile → Connections). Workday sends a link to confirm each new account,
+  and the robot reads it from your inbox. It creates one account per company and keeps the password
+  in your Mac's Keychain.
+- [ ] **Your resume is in `data/resume/`** (step 6). It is uploaded to every application exactly as it is.
+
+**Tips**
+- For a pick-from-a-list question, write your answer the way the form's option reads. If it doesn't
+  match any option, the robot asks you instead of picking one.
+- The first Workday form will also ask things that differ by company, such as screening questions
+  and the voluntary gender, ethnicity, veteran and disability questions. Answer them once in
+  *Needs answer*; they are saved and reused for later jobs.
+
 ---
 
 ## Tests
