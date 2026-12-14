@@ -95,3 +95,17 @@ test("a year answer is edited as four digits", async () => {
   await waitFor(() => expect(calls.find((c) => c[0] === "PUT")).toBeTruthy());
   expect(calls.find((c) => c[0] === "PUT")![2]).toMatchObject({ answer: "2015", kind: "year" });
 });
+
+test("the editor opens in place of the row being edited, and only one is open at a time", async () => {
+  mockFetch({ ...base, "/api/answers?q=": ANSWERS });
+  renderAt("/profile/answers");
+  await userEvent.click(await screen.findByLabelText("Edit Current CTC (LPA)"));
+  const editor = screen.getByRole("dialog", { name: "Edit answer" });
+  const rows = [...document.querySelectorAll(".card.list > *")];
+  expect(rows.indexOf(editor)).toBe(1);  // the second row's place, not above the list
+  expect(screen.queryByLabelText("Edit Current CTC (LPA)")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByLabelText("Edit Notice period"));
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect([...document.querySelectorAll(".card.list > *")].indexOf(screen.getByRole("dialog"))).toBe(0);
+  expect(screen.getByLabelText("Edit Current CTC (LPA)")).toBeInTheDocument();
+});

@@ -41,7 +41,7 @@ function Editor({ entry, onClose }: { entry: AnswerEntry | null; onClose: () => 
   const set = <K extends keyof AnswerInput>(k: K, v: AnswerInput[K]) => setF((p) => ({ ...p, [k]: v }));
 
   return (
-    <div className="card sheet" role="dialog" aria-label={entry ? "Edit answer" : "Add answer"}>
+    <div className="card sheet" role="dialog" aria-label={entry ? "Edit answer" : "Add answer"} ref={scrollIntoView}>
       <label className="field">
         <span className="k">Label</span>
         <input value={f.label} onChange={(e) => set("label", e.target.value)} />
@@ -88,6 +88,9 @@ function Editor({ entry, onClose }: { entry: AnswerEntry | null; onClose: () => 
   );
 }
 
+/** Bring a freshly opened form into view (on a phone the row may sit near the bottom of the screen). */
+const scrollIntoView = (el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+
 export default function AnswerBank() {
   const [q, setQ] = useState("");
   const [revealed, setRevealed] = useState<Set<number>>(new Set());
@@ -106,13 +109,17 @@ export default function AnswerBank() {
         <button type="button" className="pill acc" onClick={() => setEditing("new")}>+ Add</button>
       </div>
       <input className="search" type="search" aria-label="Search answers" placeholder="Search saved answers" value={q} onChange={(e) => setQ(e.target.value)} />
-      {editing && <Editor key={editing === "new" ? "new" : editing.id} entry={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing === "new" && <Editor key="new" entry={null} onClose={() => setEditing(null)} />}
       {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
       {data && data.length === 0 && <p className="muted">No answers yet.</p>}
       {data && data.length > 0 && (
         <div className="card list">
           {data.map((a) => {
             const hidden = a.sensitive && a.answer !== "" && !revealed.has(a.id);
+            // Edited in place: the form takes this row's spot, so it opens where the owner tapped.
+            if (editing !== null && editing !== "new" && editing.id === a.id) {
+              return <Editor key={a.id} entry={editing} onClose={() => setEditing(null)} />;
+            }
             return (
               <div className="li top" key={a.id}>
                 <div className="main">

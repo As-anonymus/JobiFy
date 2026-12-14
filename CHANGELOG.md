@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- Answer bank: **Edit** opens the form in place of the row you tapped (scrolled into view), not above
+  the list, and editing another row closes the first.
+
 ## [0.6.3] - 2026-12-14
 
 Graceful failures: a card says Failed only when the robot really broke.
