@@ -11,6 +11,9 @@ from playwright.async_api import Page
 from jobapp.portals.greenhouse.plan import Fill
 
 OPTION_WAIT_MS = 4000
+# After the resume upload, Greenhouse reads the file and re-renders the contact fields (seen on NiCE,
+# 2026-12-14: first/last name, email, phone and country came back empty). Wait for that, up to this long.
+PARSE_WAIT_MS = 10000
 _THANKS = re.compile(r"thank you for applying|application (has been |was )?(submitted|received)|"
                      r"we('ve| have) received your application", re.I)
 _CODE_PAGE = re.compile(r"security code", re.I)
@@ -56,14 +59,17 @@ async def _pick(page: Page, fill: Fill, value: str, loose: bool) -> None:
     box = await _combobox(page, fill)
     if box is None:
         raise FillError(f"no field for “{fill.label}”")
-    await box.click()
-    await box.fill("")
-    await box.type(value if loose else value[:40], delay=20)
     options = page.locator("[role=option]:visible")
-    try:
-        await options.first.wait_for(state="visible", timeout=OPTION_WAIT_MS)
-    except Exception:
-        raise FillError(f"no matching option for “{fill.label}”")
+    for attempt in range(2):  # a re-render (resume parsing) can swallow the first open
+        await box.click()
+        await box.fill("")
+        await box.type(value if loose else value[:40], delay=20)
+        try:
+            await options.first.wait_for(state="visible", timeout=OPTION_WAIT_MS)
+            break
+        except Exception:
+            if attempt:
+                raise FillError(f"no matching option for “{fill.label}”")
     texts = [t.strip() for t in await options.all_inner_texts()]
     want = _norm(value)
     index = next((i for i, t in enumerate(texts) if _norm(t) == want), None)
@@ -95,19 +101,59 @@ async def _check(page: Page, fill: Fill) -> None:
         await cb.check()
 
 
+async def _fill_one(page: Page, f: Fill) -> None:
+    if f.kind == "text":
+        field = page.locator(_css_id(f.field_id))
+        if not await field.count():
+            raise FillError(f"no field for “{f.label}”")
+        await field.first.fill(str(f.value))
+    elif f.kind in ("choice", "location"):
+        await _pick(page, f, str(f.value), loose=f.kind == "location" or f.field_id == "country")
+    elif f.kind == "multi":
+        await _check(page, f)
+
+
+async def _chosen(page: Page, f: Fill) -> str:
+    """The value a combobox shows now ("" when nothing is chosen or it can't be read)."""
+    box = await _combobox(page, f)
+    if box is None:
+        return ""
+    # the dropdown's own box: react-select's "select__control" (live) or the fixture's "select"
+    own = ("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' select__control ')"
+           " or contains(concat(' ', normalize-space(@class), ' '), ' select ')][1]")
+    shown = box.locator(own).locator("xpath=.//*[contains(@class,'select__single-value')]")
+    try:
+        return (await shown.first.inner_text(timeout=1000)).strip() if await shown.count() else ""
+    except Exception:
+        return ""
+
+
+async def _empty(page: Page, f: Fill) -> bool:
+    if f.kind == "text":
+        field = page.locator(_css_id(f.field_id))
+        return bool(await field.count()) and not (await field.first.input_value()).strip()
+    if f.kind in ("choice", "location"):
+        return not await _chosen(page, f)
+    return False
+
+
 async def fill_form(page: Page, fills: tuple[Fill, ...]) -> None:
-    for f in fills:
-        if f.kind == "file":
-            await page.locator(f"input[type=file]{_css_id(f.field_id)}").set_input_files(str(f.value))
-        elif f.kind == "text":
-            field = page.locator(_css_id(f.field_id))
-            if not await field.count():
-                raise FillError(f"no field for “{f.label}”")
-            await field.first.fill(str(f.value))
-        elif f.kind in ("choice", "location"):
-            await _pick(page, f, str(f.value), loose=f.kind == "location" or f.field_id == "country")
-        elif f.kind == "multi":
-            await _check(page, f)
+    """Files first (Greenhouse reads the resume and may reset the contact fields), then the rest; then any
+    field found empty again is filled once more."""
+    files = [f for f in fills if f.kind == "file"]
+    for f in files:
+        await page.locator(f"input[type=file]{_css_id(f.field_id)}").set_input_files(str(f.value))
+    if files:
+        try:
+            await page.wait_for_load_state("networkidle", timeout=PARSE_WAIT_MS)
+        except Exception:
+            pass  # still busy: the check below refills what the parse cleared
+    rest = [f for f in fills if f.kind != "file"]
+    for f in rest:
+        await _fill_one(page, f)
+    for f in rest:
+        if await _empty(page, f):
+            await _fill_one(page, f)
 
 
 async def challenge(page: Page) -> bool:

@@ -54,6 +54,12 @@
     ["focus", "input", "click"].forEach(function (ev) { input.addEventListener(ev, function () { setTimeout(function () { render(box, input); }, 30); }); });
     input.addEventListener("blur", function () { setTimeout(function () { menuFor(box).innerHTML = ""; }, 50); });
   });
+  // mode "parse": like live Greenhouse boards (NiCE, 2026-12-14), a resume upload starts parsing, which
+  // re-renders the contact fields empty a moment later.
+  document.getElementById("resume").addEventListener("change", function () {
+    if (window.__MODE !== "parse") return;
+    setTimeout(function () { ["first_name", "last_name", "email", "phone"].forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ""; }); }, 300);
+  });
   function chosen(id) { return document.getElementById(id).closest(".select").querySelector(".select__single-value").textContent; }
   function thanks() { document.getElementById("app").innerHTML = "<h1>Thank you for applying.</h1><p>Your application has been received.</p>"; }
   document.getElementById("application-form").addEventListener("submit", function (e) {

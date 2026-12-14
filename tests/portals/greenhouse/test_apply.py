@@ -215,3 +215,25 @@ async def test_challenge_needs_a_visible_on_screen_frame(ctx, style, expected):
     p = await ctx.new_page()
     await p.set_content(f'<iframe src="https://www.google.com/recaptcha/enterprise/bframe?k=x" style="{style}"></iframe>')
     assert await challenge(p) is expected
+
+
+
+async def test_resume_parsing_never_wipes_the_contact_fields(ctx, tmp_path):
+    ad = adapter(ctx, tmp_path, mode="parse")
+    r = await ad.apply(job(), bank())
+    assert r.outcome == "applied", r.reason
+    s = await submitted(ad)
+    assert s["first_name"] == "Asha" and s["resume"] == "resume.pdf"
+
+
+async def test_an_empty_dropdown_reads_as_empty_even_when_another_is_chosen(ctx, tmp_path):
+    from jobapp.portals.greenhouse.form import _chosen
+    from jobapp.portals.greenhouse.plan import Fill
+
+    p = await ctx.new_page()
+    await p.goto("https://job-boards.greenhouse.io/embed/job_app?for=globex&token=8419107")
+    first = p.locator(".select__single-value").first
+    await first.evaluate("e => e.textContent = 'Yes'")
+    boxes = await p.locator("input[role=combobox]").evaluate_all("els => els.map(e => e.id)")
+    assert await _chosen(p, Fill(boxes[0], "choice", "Yes", "q")) == "Yes"
+    assert await _chosen(p, Fill(boxes[1], "choice", "No", "q")) == ""
