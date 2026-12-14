@@ -568,6 +568,16 @@ describe("Home dashboard", () => {
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/resume"]));
   });
 
+  test("a source stopped after failures in a row offers Resume, which posts to its resume route", async () => {
+    const stopped = { health: "error", last_error: "Stopped after 3 failures in a row: A button couldn't be clicked" };
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(stopped), "POST /api/portals/naukri/resume": 204 });
+    renderAt("/");
+    const card = within(await screen.findByRole("article", { name: "Naukri" }));
+    expect(card.queryByRole("button", { name: "Pause Naukri" })).not.toBeInTheDocument();
+    await userEvent.click(card.getByRole("button", { name: "Resume Naukri" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/resume"]));
+  });
+
   test("the activity feed shows the server's text and links an application's event to its job", async () => {
     const items = [
       { id: "e5", at: new Date(Date.now() - 2 * 60000).toISOString(), kind: "applied", text: "Applied to Platform Engineer at Orbit", app_id: 9, portal: "naukri" },

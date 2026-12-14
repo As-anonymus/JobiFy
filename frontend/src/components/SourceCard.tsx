@@ -15,6 +15,10 @@ export function statusOf(p: PortalHealth, paused: boolean): { cls: string; text:
   return { cls: "ok", text: "Online" };
 }
 
+/** Paused, or its apply queue stopped after failures in a row: either way the card offers Resume. */
+export const resumable = (p: PortalHealth) =>
+  !!p.paused || (p.health === "error" && (p.last_error ?? "").startsWith("Stopped after"));
+
 const REASONS: Record<string, string> = {
   blocked: "blocked", too_old: "too old", work_mode: "work mode", job_type: "job type", company_type: "company type",
   location: "location", experience: "experience", salary: "salary", keywords: "few keywords", invite_rules: "invite rules",
@@ -85,8 +89,8 @@ export function SourceCard({ p, globalPaused, scanning, onScan, onTogglePause, t
             {queueing ? "Queueing…" : `Queue all (${ready})`}
           </button>
         )}
-        <button className="pill acc" type="button" aria-label={`${p.paused ? "Resume" : "Pause"} ${name}`} disabled={toggling} onClick={onTogglePause}>
-          {p.paused ? "Resume" : "Pause"}
+        <button className="pill acc" type="button" aria-label={`${resumable(p) ? "Resume" : "Pause"} ${name}`} disabled={toggling} onClick={onTogglePause}>
+          {resumable(p) ? "Resume" : "Pause"}
         </button>
       </div>
     </article>

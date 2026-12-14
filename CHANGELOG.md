@@ -19,6 +19,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 - Failure messages on cards are one short, plain line (for example "A button on the page couldn't be
   clicked") instead of the browser's multi-line call log. The full text goes to the server log.
+- A source stopped after failures in a row shows **Resume** on its card, and that Resume clears the
+  stop for that source only. Before, the card offered Pause and only the main Resume cleared it.
 
 ## [0.6.1] - 2026-12-14
 

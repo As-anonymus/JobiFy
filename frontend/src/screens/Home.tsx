@@ -15,7 +15,7 @@ import { MetricCard, pctChange } from "../components/MetricCard";
 import { PipelineBar } from "../components/PipelineBar";
 import { RecommendedJobs } from "../components/RecommendedJobs";
 import { Carousel } from "../components/Carousel";
-import { SourceCard, loginText, portalName, statusOf } from "../components/SourceCard";
+import { SourceCard, loginText, portalName, statusOf, resumable } from "../components/SourceCard";
 import { postingUrl } from "../components/JobCard";
 import { useToast } from "../components/ToastHost";
 
@@ -407,7 +407,7 @@ export default function Home() {
               globalPaused={worker.paused}
               scanning={p.scanning || p.portal in watch || (scan.isPending && scan.variables === p.portal)}
               onScan={() => scan.mutate(p.portal)}
-              onTogglePause={() => sourcePause.mutate({ portal: p.portal, paused: !!p.paused })}
+              onTogglePause={() => sourcePause.mutate({ portal: p.portal, paused: resumable(p) })}
               toggling={sourcePause.isPending && sourcePause.variables?.portal === p.portal}
               onQueueAll={() => queueAll.mutate(p.portal)}
               queueing={queueAll.isPending && queueAll.variables === p.portal}

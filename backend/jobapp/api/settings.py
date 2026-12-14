@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from jobapp.scanner import STOPPED_PREFIX
 from jobapp.api.schemas import AppSettingsIn, AppSettingsOut, PortalSettingsIn, PortalSettingsOut
 from jobapp.auth import require_owner
 from jobapp.db import get_session
@@ -131,7 +132,12 @@ def pause_portal(portal: str, request: Request, session: Session = Depends(get_s
 
 @router.post("/portals/{portal}/resume", status_code=204)
 def resume_portal(portal: str, request: Request, session: Session = Depends(get_session)):
-    _source_state(session, portal).paused = False
+    state = _source_state(session, portal)
+    state.paused = False
+    # Resume on a source's card also clears that source's apply stop ("Stopped after N failures in a
+    # row"); a scan error clears itself on the next good scan, and a login wall stays until login.
+    if state.health == "error" and (state.last_error or "").startswith(STOPPED_PREFIX):
+        state.health, state.last_error = "ok", ""
     session.commit()
     queue = request.app.state.apply_queue
     if queue is not None and portal in request.app.state.portals and (portal not in SOURCE_PORTALS or portal == "linkedin"):

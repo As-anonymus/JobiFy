@@ -137,3 +137,27 @@ def test_linkedin_pacing_defaults_and_login_ok(owner_client, session):
     assert owner_client.post("/api/portals/linkedin/login-ok").status_code == 204
     session.refresh(st)
     assert st.health == "ok"
+
+
+def test_a_source_cards_resume_clears_only_that_sources_apply_stop_and_kicks_it(owner_client, session):
+    owner_client.app.state.apply_queue = queue = _Queue()
+    for portal in ("naukri", "workday"):
+        st = session.get(PortalState, portal)
+        st.health, st.last_error = "error", "Stopped after 3 failures in a row: A button couldn't be clicked"
+    session.commit()
+    assert owner_client.post("/api/portals/naukri/resume").status_code == 204
+    naukri, workday = session.get(PortalState, "naukri"), session.get(PortalState, "workday")
+    session.refresh(naukri), session.refresh(workday)
+    assert (naukri.health, naukri.last_error) == ("ok", "")
+    assert workday.health == "error"  # another source's stop is its own business
+    assert queue.kicks == ["naukri"]
+
+
+def test_a_source_cards_resume_leaves_a_scan_error_and_a_login_wall(owner_client, session):
+    st = session.get(PortalState, "naukri")
+    for health, error in (("error", "Scan timed out"), ("needs_login", "Naukri login required")):
+        st.health, st.last_error = health, error
+        session.commit()
+        owner_client.post("/api/portals/naukri/resume")
+        session.refresh(st)
+        assert (st.health, st.last_error) == (health, error)
