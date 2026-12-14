@@ -226,3 +226,7 @@ CAPTCHA = ('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="capt
 CANDIDATE_HOME = '[data-automation-id="CandidateHomePage"]'
 SUCCESS_MODAL_HEADING = '[data-automation-id="candidateHomeTaskModal"] h2'  # "Application Submitted"
 FINALIZE_PATH_SUFFIX = "/finalize"  # POST .../jobapplication/<appId>/finalize → 200 (#310)
+
+# Plain-text headings a click "outside" may land on to close a list that ignores Escape (live Verizon
+# 2026-12-14): the step title (h3) and section titles (h4), then the job title (h2). Never links or buttons.
+OUTSIDE_CLICK_TARGETS = 'h3[tabindex="-1"], h4[id$="-section"], h2[data-automation-id="jobTitleHeading"]'

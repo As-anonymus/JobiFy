@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Fixed
 - Naukri: the new cookie banner ("Consent required") is accepted when it covers a click. It was
   blocking the chat's **Save** button, so chatbot applications failed with a click timeout.
+- Workday: a search list that ignores Escape (Verizon's Citizenship) is closed with a click on a plain
+  heading after its options are read. Left open, it covered the dropdown next to it (Gender).
 
 ## [0.6.1] - 2026-12-14
 

@@ -1061,6 +1061,24 @@ class PlaywrightStepDriver:
             "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())")
         return container, box, popup, tuple(x for x in labels if x), None
 
+    async def _click_outside(self) -> bool:
+        """Click a page heading that nothing covers (Workday lists close on a click outside them).
+        Headings are plain text, so the click changes nothing else. False when none is clear."""
+        headings = self._page.locator(S.OUTSIDE_CLICK_TARGETS)
+        for i in range(await headings.count()):
+            h = headings.nth(i)
+            clear = await h.evaluate("""el => {
+                const r = el.getBoundingClientRect();
+                if (!r.width || !r.height) return false;
+                el.scrollIntoView({block: 'center'});
+                const s = el.getBoundingClientRect(), hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2);
+                return !!hit && el.contains(hit);
+            }""")
+            if clear:
+                await h.click(timeout=ACTION_TIMEOUT_MS)
+                return True
+        return False
+
     @staticmethod
     async def _pills(container) -> list[str]:
         return await container.locator(S.PROMPT_PILL).evaluate_all(
@@ -1080,9 +1098,13 @@ class PlaywrightStepDriver:
             try:
                 await box.fill("", timeout=ACTION_TIMEOUT_MS)  # leave nothing behind: no selection, no search
                 await box.press("Escape", timeout=ACTION_TIMEOUT_MS)
-                await _poll(lambda: _gone(popup), CLOSE_TIMEOUT_S)
+                closed = await _poll(lambda: _gone(popup), CLOSE_TIMEOUT_S)
+                if not closed and await self._click_outside():  # live Verizon: this list ignores Escape
+                    closed = await _poll(lambda: _gone(popup), CLOSE_TIMEOUT_S)
             except PlaywrightError as e:
                 raise FillError(f"Could not search the options of '{f.label}'") from e
+            if not closed:  # left open, it covers the fields next to it and their clicks fail
+                raise FillError(f"The options list of '{f.label}' did not close")
         else:
             await self._dismiss(box)
         try:

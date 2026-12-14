@@ -60,12 +60,15 @@ const el = (tag, attrs = {}, text) => {
   return e;
 };
 function closeListbox() {
-  document.querySelectorAll('[data-popper-placement]').forEach(p => p.remove());
+  document.querySelectorAll('[data-popper-placement]').forEach(p => {
+    if (!(window.__STICKY_PROMPT && p.querySelector('[data-automation-id="responsiveMonikerPrompt"]'))) p.remove();
+  });
   document.querySelectorAll('button[aria-haspopup="listbox"][aria-expanded="true"]').forEach(b => {
     b.removeAttribute('aria-expanded'); b.removeAttribute('aria-controls');
   });
 }
 function openListbox(btn) {
+  if (window.__STICKY_PROMPT && document.querySelector('[data-automation-id="responsiveMonikerPrompt"]')) return;
   const id = 'z' + (++seq);
   btn.setAttribute('aria-expanded', 'true');
   btn.setAttribute('aria-controls', id);
@@ -188,8 +191,14 @@ document.addEventListener('click', (e) => {
   const input = e.target.closest('[data-automation-id="multiSelectContainer"] input');
   if (input) showPrompt(input, false);
 });
+// Live Verizon 2026-12-14: a prompt that ignores Escape closes on a click outside it (Workday's
+// data-behavior-click-outside-close), and while it is open the dropdown next to it cannot open.
+document.addEventListener('mousedown', (e) => {
+  if (window.__STICKY_PROMPT && !e.target.closest('[data-popper-placement], [data-automation-id="multiSelectContainer"]'))
+    closePrompt();
+}, true);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closeListbox(); closePrompt(); }
+  if (e.key === 'Escape') { closeListbox(); if (!window.__STICKY_PROMPT) closePrompt(); }
   if (e.key === 'Enter' && e.target.closest('[data-automation-id="multiSelectContainer"]')) showPrompt(e.target, true);
 });
 })();
@@ -1055,3 +1064,29 @@ async def test_read_step_waits_for_loading_sections_before_reading(page):
     """)
     step = await read(page)
     assert by_key(step)["country"].value == "India"
+
+
+# The open list sits over the dropdown above it (it opened upward), so a click on that dropdown hits the list.
+COVERING_PROMPT = """window.__STICKY_PROMPT = true;
+new MutationObserver(() => document.querySelectorAll('[data-popper-placement]').forEach(p => {
+  if (!p.querySelector('[data-automation-id="responsiveMonikerPrompt"]') || p.dataset.placed) return;
+  const r = document.querySelector('#education-191--degree').getBoundingClientRect();
+  p.dataset.placed = '1';
+  Object.assign(p.style, {position: 'fixed', left: (r.left - 20) + 'px', top: (r.top - 20) + 'px',
+                          width: (r.width + 40) + 'px', height: (r.height + 40) + 'px', background: '#fff', zIndex: 9999});
+})).observe(document.body, {childList: true, subtree: true});"""
+
+
+async def test_a_prompt_that_ignores_escape_is_closed_after_its_options_are_read(page):
+    # Live Verizon 2026-12-14: reading Citizenship's options left its list open over Gender, whose
+    # "Male" then could not be chosen. A list that ignores Escape closes on a click outside it.
+    await load(page, "07_my_experience.html", COVERING_PROMPT)
+    step = await read(page)
+    field = next(f for f in step.fields if f.label.startswith("Field of Study"))
+    assert await form.PlaywrightStepDriver(page).prompt_options(field, "Biology") == ("Biology",)
+    assert await page.locator('[data-automation-id="responsiveMonikerPrompt"]').count() == 0
+    bank = AnswerBank([E(1, "Degree", "Bachelors", ["degree"], "choice"),
+                       E(2, "Field of study", "Biology", ["field of study"], "choice")])
+    out = await fill_step(page, await read(page), bank, no_sleep)
+    assert out.unsupported is None and out.unknown == () and set(out.filled) == {1, 2}
+    assert await text(page, "#education-191--degree") == "Bachelors"
