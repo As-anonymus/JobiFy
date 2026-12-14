@@ -56,6 +56,16 @@
   });
   // mode "parse": like live Greenhouse boards (NiCE, 2026-12-14), a resume upload starts parsing, which
   // re-renders the contact fields empty a moment later.
+  // Like live boards: the attached file's name shows under the button. Mode "late": the form gets ready
+  // only after 1.5 s (live NiCE, 2026-12-14); a file attached before then is dropped.
+  var ready = window.__MODE !== "late";
+  if (!ready) setTimeout(function () { ready = true; document.getElementById("resume").value = ""; }, 1500);
+  document.getElementById("resume").addEventListener("change", function () {
+    var input = this;
+    if (!ready || !input.files.length) return;
+    var shown = document.getElementById("resume-name") || document.createElement("span");
+    shown.id = "resume-name"; shown.textContent = input.files[0].name; input.parentNode.appendChild(shown);
+  });
   document.getElementById("resume").addEventListener("change", function () {
     if (window.__MODE !== "parse") return;
     setTimeout(function () { ["first_name", "last_name", "email", "phone"].forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ""; }); }, 300);

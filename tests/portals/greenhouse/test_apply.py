@@ -237,3 +237,11 @@ async def test_an_empty_dropdown_reads_as_empty_even_when_another_is_chosen(ctx,
     boxes = await p.locator("input[role=combobox]").evaluate_all("els => els.map(e => e.id)")
     assert await _chosen(p, Fill(boxes[0], "choice", "Yes", "q")) == "Yes"
     assert await _chosen(p, Fill(boxes[1], "choice", "No", "q")) == ""
+
+
+
+async def test_a_resume_attached_before_the_form_is_ready_is_attached_again(ctx, tmp_path):
+    ad = adapter(ctx, tmp_path, mode="late")
+    r = await ad.apply(job(), bank())
+    assert r.outcome == "applied", r.reason
+    assert (await submitted(ad))["resume"] == "resume.pdf"

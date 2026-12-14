@@ -24,7 +24,12 @@ function NeedsAnswer({ card, busy, onAnswer, onAction }: { card: ApplicationCard
       <button type="button" className="btn" disabled={busy} onClick={() => onAction("skip")}>Skip</button>
       <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Mark applied</button>
       <TakeoverButton card={card} className="btn" />
-      <button type="button" className="btn pri" disabled={busy} onClick={onAnswer}>Answer questions</button>
+      {card.pending_questions.length > 0 ? (
+        <button type="button" className="btn pri" disabled={busy} onClick={onAnswer}>Answer questions</button>
+      ) : (
+        // Finished by hand with no confirmation seen: nothing to answer. Mark applied if it went through.
+        <button type="button" className="btn pri" disabled={busy} onClick={() => onAction("apply")}>Apply again</button>
+      )}
     </div>
   );
 }
@@ -418,7 +423,8 @@ export default function Review() {
           <ReviewCard
             key={c.id}
             card={c}
-            note={seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago` : undefined}
+            note={seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago`
+              : c.status === "needs_answer" && c.pending_questions.length === 0 && c.last_error ? c.last_error : undefined}
             action={seg === "ready" ? quickAction(c) : null}
             onMore={c.status !== "skipped" || postingUrl(c) ? () => setMenuFor(c.id) : undefined}
           >

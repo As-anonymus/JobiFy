@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from pathlib import Path
 
 from playwright.async_api import Page
 
@@ -14,6 +15,9 @@ OPTION_WAIT_MS = 4000
 # After the resume upload, Greenhouse reads the file and re-renders the contact fields (seen on NiCE,
 # 2026-12-14: first/last name, email, phone and country came back empty). Wait for that, up to this long.
 PARSE_WAIT_MS = 10000
+# The attached file's name shows under the button once the form has it; a file attached before the form is
+# ready is dropped silently (live NiCE, 2026-12-14).
+ATTACH_WAIT_MS = 5000
 _THANKS = re.compile(r"thank you for applying|application (has been |was )?(submitted|received)|"
                      r"we('ve| have) received your application", re.I)
 _CODE_PAGE = re.compile(r"security code", re.I)
@@ -137,23 +141,45 @@ async def _empty(page: Page, f: Fill) -> bool:
     return False
 
 
+async def _file_shown(page: Page, f: Fill, timeout_ms: int) -> bool:
+    try:
+        await page.get_by_text(Path(str(f.value)).name).first.wait_for(state="visible", timeout=timeout_ms)
+        return True
+    except Exception:
+        return False
+
+
+async def _attach(page: Page, f: Fill) -> None:
+    """Attach the file and see its name on the page; once more if the form dropped it."""
+    for _ in range(2):
+        field = page.locator(f"input[type=file]{_css_id(f.field_id)}")
+        if not await field.count():
+            raise FillError(f"no field for “{f.label}”")
+        await field.first.set_input_files(str(f.value))
+        if await _file_shown(page, f, ATTACH_WAIT_MS):
+            return
+    raise FillError(f"the file didn't attach for “{f.label}”")
+
+
 async def fill_form(page: Page, fills: tuple[Fill, ...]) -> None:
-    """Files first (Greenhouse reads the resume and may reset the contact fields), then the rest; then any
-    field found empty again is filled once more."""
+    """Wait for the form to be ready (a late start wipes what was typed and drops attached files), attach
+    the files, fill the rest, then fill again anything found empty and re-attach a file no longer shown."""
+    try:
+        await page.wait_for_load_state("networkidle", timeout=PARSE_WAIT_MS)
+    except Exception:
+        pass  # still busy: the checks below catch what a late start undoes
     files = [f for f in fills if f.kind == "file"]
     for f in files:
-        await page.locator(f"input[type=file]{_css_id(f.field_id)}").set_input_files(str(f.value))
-    if files:
-        try:
-            await page.wait_for_load_state("networkidle", timeout=PARSE_WAIT_MS)
-        except Exception:
-            pass  # still busy: the check below refills what the parse cleared
+        await _attach(page, f)
     rest = [f for f in fills if f.kind != "file"]
     for f in rest:
         await _fill_one(page, f)
     for f in rest:
         if await _empty(page, f):
             await _fill_one(page, f)
+    for f in files:
+        if not await _file_shown(page, f, 500):
+            await _attach(page, f)
 
 
 async def challenge(page: Page) -> bool:

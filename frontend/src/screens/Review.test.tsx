@@ -971,3 +971,19 @@ describe("sort by fit", () => {
     expect(sortCards([a, b, c], "fit").map((x) => x.id)).toEqual([3, 1, 2]);
   });
 });
+
+describe("finished by hand without a confirmation", () => {
+  const handDone = { ...CARD_NEEDS_ANSWER, pending_questions: [], last_error: "Finished by hand, but no confirmation was seen — check the portal" };
+
+  test("offers Mark applied and Apply again, not an empty question list", async () => {
+    const calls = mockFetch({ ...base, "/api/review": rv([], [handDone]), "POST /api/applications/3/apply": { ...handDone, status: "queued" } });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: /^Needs answer/ }));
+    const c = await card(handDone.job.title);
+    expect(within(c).queryByRole("button", { name: "Answer questions" })).toBeNull();
+    expect(within(c).getByText(handDone.last_error)).toBeInTheDocument();
+    expect(within(c).getByRole("button", { name: "Mark applied" })).toBeInTheDocument();
+    await userEvent.click(within(c).getByRole("button", { name: "Apply again" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/3/apply"]));
+  });
+});
