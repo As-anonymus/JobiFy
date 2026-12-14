@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 - README: a "Before your first Workday application" checklist of the answers to fill in first.
 
+### Fixed
+- Naukri: the new cookie banner ("Consent required") is accepted when it covers a click. It was
+  blocking the chat's **Save** button, so chatbot applications failed with a click timeout.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed

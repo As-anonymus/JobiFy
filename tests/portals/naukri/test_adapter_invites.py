@@ -80,6 +80,8 @@ async def test_apply_maps_mid_chatbot_401_to_needs_login(monkeypatch):
     class Page:
         def on(self, *a): pass
         def remove_listener(self, *a): pass
+        def locator(self, *a): return None
+        async def add_locator_handler(self, *a): pass
 
     class Ctx:
         async def new_page(self): return Page()

@@ -393,6 +393,9 @@ class NaukriAdapter:
         self._takeover = takeover  # one apply at a time per portal (the lock): read by the submit guards
         ctx = await self._browser.context(self.name)
         page = await open_page(ctx)
+        # Whenever the cookie banner covers a click, accept it first, then the click goes ahead.
+        await page.add_locator_handler(page.locator(S.CONSENT_BANNER),
+                                       lambda banner: banner.locator(S.CONSENT_ACCEPT).click())
         traffic = ApplyTraffic(job.portal_job_id)
         page.on("response", traffic.on_response)
         try:

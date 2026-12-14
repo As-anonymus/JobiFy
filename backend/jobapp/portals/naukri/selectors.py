@@ -72,6 +72,10 @@ INPUT_CONTAINER = ".chatbot_SendMessageContainer"
 HIDDEN_CLASS = "d-none"
 # The "Save" (send) control: div.send carries .disabled until the input has text.
 SEND_ENABLED = "div.send:not(.disabled) > div.sendMsg"
+# Cookie banner (live 2026-12-14): a dialog over the page that swallows clicks (the chatbot's Save) until
+# dismissed. "Accept all" is the filled button; the other one is "Other options".
+CONSENT_BANNER = "div.nI-cMp-consent-banner"
+CONSENT_ACCEPT = "button.nI-cMp-consent-btn-filled"
 # Never click these: the close icon abandons the questionnaire; the pencil edits a sent answer.
 NEVER_CLICK = ".crossIcon, .chatbot_Nav, .editMsg"
 # Message bubbles: option labels are never looked for inside these.

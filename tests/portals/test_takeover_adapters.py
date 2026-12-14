@@ -39,6 +39,12 @@ class Page:
     def on(self, *a):
         pass
 
+    def locator(self, *a):
+        return None
+
+    async def add_locator_handler(self, *a):
+        pass
+
     def remove_listener(self, *a):
         pass
 

@@ -453,3 +453,24 @@ async def test_login_wall_raises_needs_login(context, wall):
     with pytest.raises(PortalNeedsLogin):
         await adapter(context).apply(job(CHATBOT_JOB_ID), AnswerBank([]))
     assert open_pages(context) == []
+
+
+# Naukri's cookie banner (live markup, 2026-12-14): it covers the page and swallows clicks until dismissed.
+CONSENT_BANNER = """<script>
+setTimeout(() => document.body.insertAdjacentHTML('beforeend',
+  '<div role="dialog" class="nI-cMp-consent-banner" aria-label="Consent required" ' +
+  'style="position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.4)">' +
+  '<button type="button" class="nI-cMp-consent-btn nI-cMp-consent-btn-filled" ' +
+  'onclick="this.closest(\\'.nI-cMp-consent-banner\\').remove()">Accept all</button>' +
+  '<button type="button" class="nI-cMp-consent-btn">Other options</button></div>'), 250);
+</script>"""
+
+
+async def test_the_cookie_banner_is_dismissed_when_it_covers_the_chatbot(context):
+    site = FakeNaukri(CHATBOT_JOB_ID, apply_body=fixture_body("apply_chatbot.json"), extra=CONSENT_BANNER,
+                      responds=[fixture_body(n) for n in ("respond_q2.json", "respond_q3.json", "respond_done.json")])
+    await site.install(context)
+    bank = AnswerBank([number_entry(1, "python", "5"), number_entry(2, "sql", "4"), number_entry(3, "aws", "2")])
+    r = await adapter(context).apply(job(CHATBOT_JOB_ID), bank)
+    assert r.outcome == "applied", r.reason
+    assert site.sent_answers == ["5", "4", "2"]
