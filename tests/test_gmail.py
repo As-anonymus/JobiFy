@@ -360,3 +360,23 @@ async def test_find_greenhouse_code_accepts_any_of_the_company_names():
     since = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
     client = FakeGhMail({"a": (int(since.timestamp() * 1000) + 5_000, GH_SENDER, GH_BODY)})
     assert await find_greenhouse_code(client, ("Globex India Pvt Ltd", "Globex"), since, timeout_s=0) == "Xq7Lm2Pa"
+
+
+async def test_find_greenhouse_code_takes_a_mail_stamped_just_before_the_click():
+    # Live NiCE, 2026-12-14: the mail's time is whole seconds (13:12:42.000); Submit was clicked at 13:12:42.4.
+    from jobapp.gmail import find_greenhouse_code
+
+    since = datetime(2026, 12, 13, 10, 0, 0, 400_000, tzinfo=timezone.utc)
+    ms = int(since.timestamp() * 1000)
+    client = FakeGhMail({"now": (ms - 400, GH_SENDER, GH_BODY)})
+    assert await find_greenhouse_code(client, "Globex", since, timeout_s=0) == "Xq7Lm2Pa"
+
+
+async def test_find_greenhouse_code_prefers_the_newest_mail():
+    from jobapp.gmail import find_greenhouse_code
+
+    since = datetime(2026, 12, 13, 10, 0, tzinfo=timezone.utc)
+    ms = int(since.timestamp() * 1000)
+    client = FakeGhMail({"earlier": (ms - 10_000, GH_SENDER, GH_BODY.replace("Xq7Lm2Pa", "EARLIER1")),
+                         "latest": (ms + 3_000, GH_SENDER, GH_BODY)})
+    assert await find_greenhouse_code(client, "Globex", since, timeout_s=0) == "Xq7Lm2Pa"

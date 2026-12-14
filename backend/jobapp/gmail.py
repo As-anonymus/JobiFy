@@ -6,7 +6,7 @@ import re
 import time
 from email.utils import getaddresses
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import httpx
@@ -254,6 +254,10 @@ async def find_verification_link(client, host: str, since: datetime, timeout_s: 
 
 
 GREENHOUSE_SENDER_DOMAINS = ("greenhouse-mail.io", "greenhouse.io")
+# Mail times can be whole seconds and the sender's clock may lag: a code mailed for this submit can be stamped
+# a moment before the click (live NiCE 2026-12-14: 13:12:42.000 for a click at 13:12:42.x). Attempts are
+# minutes apart, so this slack never reaches an earlier attempt's code.
+GREENHOUSE_CODE_SLACK = timedelta(seconds=30)
 GREENHOUSE_CODE_QUERY = "newer_than:1d from:(greenhouse-mail.io OR greenhouse.io) \"security code\""
 _GH_CODE = (re.compile(r"security code field on your application[^:]{0,80}:\s*([A-Za-z0-9]{6,12})\b", re.I),
             re.compile(r"security code[^:\n]{0,60}:\s*([A-Za-z0-9]{6,12})\b", re.I))
@@ -274,9 +278,11 @@ async def find_greenhouse_code(client, company: str | tuple[str, ...], since: da
     names = (company,) if isinstance(company, str) else tuple(company)
     wants = [w for w in (re.sub(r"\s+", " ", n or "").strip().lower() for n in names) if len(w) >= 2]
     waited = 0.0
+    earliest = since - GREENHOUSE_CODE_SLACK
     while True:
-        for msg_id in await client.search(GREENHOUSE_CODE_QUERY, 10):
-            if await client.internal_date(msg_id) < since:
+        dated = [(await client.internal_date(m), m) for m in await client.search(GREENHOUSE_CODE_QUERY, 10)]
+        for at, msg_id in sorted(dated, key=lambda d: d[0], reverse=True):  # newest first
+            if at < earliest:
                 continue
             sender, subject, body = await client.get_text(msg_id)
             if not _greenhouse_sender(sender):
