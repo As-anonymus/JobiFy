@@ -338,7 +338,7 @@ async def test_adapter_own_timeout_is_an_ordinary_error(session, make_applicatio
     await q._run("naukri")
     session.expire_all()
     row = session.get(Application, app.id)
-    assert row.status == "failed" and row.last_error == "Unexpected error: page.goto: Timeout 30000ms exceeded"
+    assert row.status == "failed" and row.last_error == "The page didn't respond in time"
     assert browser.dropped == []
 
 
@@ -868,3 +868,15 @@ async def test_external_result_greenhouse_stays_queued_when_the_owner_queued_it(
     await _li_queue(session, tmp_path, li)._run("linkedin")
     session.expire_all()
     assert session.get(Application, app.id).status == "queued"
+
+
+async def test_a_failure_with_a_browser_call_log_is_saved_as_one_plain_line(session, make_application, make_queue):
+    app = make_application(status="queued")
+    raw = ("Unexpected error: Locator.click: Timeout 5000ms exceeded.\nCall log:\n"
+           "  - waiting for locator(\"div.chatbot_Drawer\")\n")
+    await make_queue(FakeApplyAdapter([ApplyResult("failed", reason=raw, screenshot=b"png")]))._run("naukri")
+    session.expire_all()
+    plain = "A button on the page couldn't be clicked (something covered it or it didn't respond)"
+    assert session.get(Application, app.id).last_error == plain
+    [ev] = _events(session, app.id, "failed")
+    assert ev.detail == plain

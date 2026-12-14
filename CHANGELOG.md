@@ -16,6 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Workday: a search list that ignores Escape (Verizon's Citizenship) is closed with a click on a plain
   heading after its options are read. Left open, it covered the dropdown next to it (Gender).
 
+### Changed
+- Failure messages on cards are one short, plain line (for example "A button on the page couldn't be
+  clicked") instead of the browser's multi-line call log. The full text goes to the server log.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed

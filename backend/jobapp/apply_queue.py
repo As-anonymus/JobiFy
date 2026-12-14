@@ -5,6 +5,7 @@ import asyncio
 import logging
 import random
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from .locks import PortalLocks
 from .models import (OFF_UNTIL_SET, AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
                      PortalState, Profile)
 from .pacing import is_active, seconds_until_active
+from .reasons import plain_reason
 from .portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
                            supports_apply)
 from .scanner import DROP_TIMEOUT_SECONDS, STOPPED_PREFIX, needs_login_message
@@ -367,7 +369,7 @@ class ApplyQueue:
         if streak >= BREAKER_LIMIT:
             log.error("stopping %s applies after %s failures in a row", state.portal, streak)
             state.health = "error"
-            state.last_error = f"{STOPPED_PREFIX} {streak} failures in a row: {result.reason}"
+            state.last_error = plain_reason(f"{STOPPED_PREFIX} {streak} failures in a row: {result.reason}")
             streak = 0
         return streak
 
@@ -442,6 +444,11 @@ class ApplyQueue:
                 *, takeover: TakeoverSession | None = None) -> None:
         now = now_utc()
         app.updated_at = now
+        if result is not None and result.reason:
+            short = plain_reason(result.reason)
+            if short != result.reason:  # the card gets one plain line; the full text stays in the log
+                log.info("application %s: %s", app.id, result.reason)
+                result = replace(result, reason=short)
         # The page held whatever the owner typed: no screenshot or HTML of an attempt they drove.
         handed = takeover is not None and takeover.handed_over
         if result is None:
