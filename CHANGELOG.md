@@ -1,0 +1,137 @@
+# Changelog
+
+All notable changes to JobiFy are listed here, newest first.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/): while the version starts with `0.`, a minor release
+(`0.x.0`) adds features and a patch release (`0.x.y`) only fixes things.
+
+## [Unreleased]
+
+## [0.6.1] - 2026-12-14
+
+### Fixed
+- Greenhouse: the phone's Country picker is filled from the saved "Country" answer even when it was
+  saved as a multiple-choice answer (from a Workday form). Before this, Country was skipped and every
+  application failed with "Country: Select a country". If there is no Country answer, the app now asks
+  for one before opening the form.
+- Greenhouse: the security-code email is found even when Gmail stamps it a fraction of a second
+  before the Submit click. The newest code is used when there are several.
+- Greenhouse: the robot waits for the form to finish loading before attaching the resume, checks the
+  file shows as attached, and refills any field the resume parser cleared.
+- Review: a job finished by hand without a confirmation shows **Apply again** instead of an empty
+  "Needs answer" card.
+
+## [0.6.0] - 2026-12-13
+
+Free matching and insights: no AI and no paid services.
+
+### Added
+- Skill synonyms: a keyword matches a skill's other names, from a built-in list of about 135 groups
+  (for example "ML" and "Machine Learning").
+- Resume fit: each card in Review shows a fit percentage and up to six skills the job asks for that
+  your resume doesn't mention, with a **Best fit** sort.
+- Closed-job sweep: scans move Review jobs that Greenhouse or Workday took down to Skipped.
+- Analytics by keyword and by company type: applied, replies, interviews and reply rate.
+- Naukri recruiter actions: "Application viewed" and "Not shortlisted" from Naukri's Applies page
+  reach the Tracker.
+- Naukri inbox reads log why each invite was skipped (company and title only).
+
+### Fixed
+- Safer closed-job sweeps, paced Workday checks, and recruiter actions only for applied jobs (in
+  India time).
+- Greenhouse robot review fixes: submitted state, deadline, Take over pause, dedupe, code-mail
+  company names.
+- Greenhouse EU boards are listed through the one public API host.
+- Workday search fields offer the list's own options when the saved answer is missing; Workday
+  verification mail is accepted from the company's own domain.
+- Apify read timeouts are retried and failed sources retry after 3 hours.
+- **Queue all** respects the current minimum score; failed jobs can be skipped.
+
+## [0.5.0] - 2026-12-13
+
+### Added
+- Greenhouse: a new source that scans company boards through the public Job Board API, a Greenhouse
+  companies screen, and an apply robot. The robot answers from the answer bank before any page opens,
+  fills the embedded form, reads the security code from Gmail, stops on a challenge and offers
+  Take over.
+- Links from LinkedIn and posts are followed through `lnkd.in` short links and ad-tracking redirects
+  to the real apply page; Greenhouse links go to the Greenhouse robot.
+- Company ratings and tags on job cards.
+- Source cards show today's funnel, the next apply, a stuck warning and **Queue all**.
+- Review sort switch: Best match or Newest, remembered.
+- MIT license and a public README with a setup guide.
+
+### Fixed
+- A failed scan no longer holds the apply queue.
+- Workday jobs are scored on their description, not the title alone.
+
+## [0.4.0] - 2026-12-11
+
+### Added
+- Visual overhaul: a dark-first design, a new Home dashboard with live activity, restyled Review,
+  Tracker and Profile screens, a Kanban board and an Analytics page.
+- Take over: a live remote browser on your phone, for LinkedIn and company-site jobs. The resume is
+  attached and you confirm the submit.
+- LinkedIn Apply-link check: a daily check that feeds company sites into the Workday list.
+- Resume versions and tailoring previews.
+- Interview dates, an Upcoming list and web push notifications.
+- Recruiter mail: emails to recruiters with one automatic follow-up and reply tracking, a Mail tracker
+  and Gmail send settings.
+- Help page with search, and an Ask box grounded in the guide, from a floating chat bubble on every
+  screen.
+- Naukri Neo's suggested jobs reach Review as "Neo picks" (read only, twice a day).
+- Jobs the employer has closed are skipped; a job applies at once after its questions are answered.
+- Review: source filter, a compact multi-select filter sheet and a filter count badge.
+
+## [0.3.0] - 2026-12-10
+
+### Added
+- Job sources through Apify (free tier): LinkedIn jobs, company careers pages and LinkedIn hiring
+  posts, with budget and usage tracking.
+- LinkedIn Easy Apply robot, capped at 10 a day with 5–15 minute gaps, and a login helper for the
+  app's LinkedIn browser profile.
+- Naukri Recommended Jobs tabs are read during scans.
+- Redesign phase 1: design tokens, four-tab navigation, a Profile hub, Home with Needs you, today and
+  pipeline, Review search, filters and segments, a Job details page with step-by-step answers, and a
+  Tracker with swipe to change status and Undo.
+- Each job shows where it was found.
+
+## [0.2.0] - 2026-12-08
+
+### Added
+- Workday: watched companies, discovery through each careers page's JSON with per-company backoff,
+  and an apply robot that creates the account, verifies it through Gmail and fills each step from the
+  answer bank (dates with a picker, "I currently work here").
+- Gmail connection (read-only) for Workday verification links.
+- Naukri → Workday handoff, routing and cross-portal dedupe.
+- Naukri invites: Pro invites from the last 2 days are read, matched by hard rules and applied from
+  the inbox.
+- Workday companies and Connections screens.
+
+### Fixed
+- Sign-in on the Mac returns to `127.0.0.1`; sign-in from the phone returns to the Tailscale URL.
+- Saved answers are not asked again for questionnaire choices listed without options.
+
+## [0.1.0] - 2026-12-04
+
+First version.
+
+### Added
+- Owner-only Google sign-in; the server listens on `127.0.0.1` only.
+- Search profiles with matching, scoring, a minimum CTC and company-type filters.
+- Naukri discovery on a randomized schedule with pacing and active hours.
+- Answer bank with aliases and a careful matcher that asks instead of guessing.
+- Paced apply queue with a daily cap, pause, login handling and auto-queue on match.
+- Naukri apply through the job page and its chatbot.
+- Phone-friendly PWA: Home, Review, Tracker, application details, Profiles, Answer bank and
+  Settings.
+- launchd service and a setup guide.
+
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/As-anonymus/JobiFy/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/As-anonymus/JobiFy/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/As-anonymus/JobiFy/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/As-anonymus/JobiFy/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/As-anonymus/JobiFy/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/As-anonymus/JobiFy/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/As-anonymus/JobiFy/releases/tag/v0.1.0

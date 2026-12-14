@@ -1,5 +1,7 @@
 # JobiFy
 
+**Version 0.6.1** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
+
 **Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
 profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
 it already knows every answer), and tracks everything afterwards. You use it from a phone-friendly web
@@ -197,6 +199,18 @@ docs/                setup guide, designs and plans
 This is a personal project. Automated use may be against the terms of service of some job sites
 (LinkedIn, for example, prohibits automated activity). You are responsible for how you use it with
 your own accounts.
+
+## Versions and changelog
+
+JobiFy uses [Semantic Versioning](https://semver.org/). Each release has a Git tag (`v0.6.1`) and a
+GitHub release, and [CHANGELOG.md](CHANGELOG.md) lists what changed in each version. The version
+number lives in `pyproject.toml` (backend) and `frontend/package.json` (app); both are bumped together.
+
+To make a release:
+
+1. Move the notes under **Unreleased** in `CHANGELOG.md` into a new version section with today's date.
+2. Set the same version in `pyproject.toml`, `frontend/package.json` and `frontend/package-lock.json`.
+3. Commit, then tag and push: `git tag -a v0.7.0 -m "v0.7.0" && git push origin main --tags`.
 
 ## License
 
