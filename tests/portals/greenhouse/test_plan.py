@@ -24,7 +24,7 @@ def by_id(plan):
 
 def test_standard_fields_resume_and_bank_answers():
     plan = plan_answers(QS, bank(**{"How many years of experience do you have?": "6 years or more",
-                                    "Why do you want to join Globex?": "Data work"}), RESUME, EMAIL)
+                                    "Why do you want to join Globex?": "Data work", "Country": "India"}), RESUME, EMAIL)
     f = by_id(plan)
     assert (f["first_name"].value, f["last_name"].value, f["email"].value, f["phone"].value) == ("Asha", "Rao", EMAIL, "9000000000")
     assert f["resume"] == Fill("resume", "file", str(RESUME), "Resume/CV")
@@ -38,7 +38,7 @@ def test_standard_fields_resume_and_bank_answers():
 
 
 def test_a_required_question_the_bank_cannot_answer_is_asked_with_its_options():
-    plan = plan_answers(QS, bank(), RESUME, EMAIL)
+    plan = plan_answers(QS, bank(Country="India"), RESUME, EMAIL)
     asked = {q.text: q for q in plan.unknown}
     assert set(asked) == {"How many years of experience do you have?", "Why do you want to join Globex?"}
     assert asked["How many years of experience do you have?"].kind == "choice"
@@ -77,4 +77,20 @@ def test_missing_name_in_the_bank_is_asked():
 
 def test_the_phone_country_comes_from_the_bank():
     assert by_id(plan_answers(QS, bank(Country="India"), RESUME, EMAIL))["country"] == Fill("country", "choice", "India", "Country")
-    assert "country" not in by_id(plan_answers(QS, bank(), RESUME, EMAIL))  # not asked: the page says if it needs one
+    missing = plan_answers(QS, bank(), RESUME, EMAIL)  # asked before the page is opened, never skipped silently
+    assert "country" not in by_id(missing) and "Country" in [q.text for q in missing.unknown]
+
+
+def test_a_country_saved_as_a_choice_answer_is_used_as_written():
+    # Workday saved "Country" as a choice; the phone's country picker has no options in Greenhouse's API.
+    b = AnswerBank([AnswerEntry(id=1, label="Country", aliases=["country"], kind="choice", answer="India", sensitive=False),
+                    AnswerEntry(id=2, label="Country phone code", aliases=["country phone code"], kind="text",
+                                answer="India (+91)", sensitive=False)])
+    p = plan_answers(QS, b, RESUME, EMAIL)
+    assert by_id(p)["country"] == Fill("country", "choice", "India", "Country") and 1 in p.used_entry_ids
+
+
+def test_the_country_phone_code_answer_is_the_fallback():
+    b = AnswerBank([AnswerEntry(id=2, label="Country phone code", aliases=["country phone code"], kind="text",
+                                answer="India (+91)", sensitive=False)])
+    assert by_id(plan_answers(QS, b, RESUME, EMAIL))["country"].value == "India"

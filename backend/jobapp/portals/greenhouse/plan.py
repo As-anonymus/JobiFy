@@ -56,6 +56,20 @@ class _Planner:
                 return got.value
         return None
 
+    def phone_country(self) -> str | None:
+        """The phone picker's country: the bank's "Country" answer as written (it may be saved as a choice,
+        and the picker's options aren't in the API), else "Country phone code" without its "(+91)"."""
+        found = self.lookup(Question("Country"))
+        if found:
+            return found
+        for label in ("Country", "Country phone code"):
+            e = self.bank.match_exact(Question(label))
+            answer = re.sub(r"\s*\(.*$", "", e.answer).strip() if e is not None and e.answer else ""
+            if answer:
+                self.used.append(e.id)
+                return answer
+        return None
+
     def ask(self, field_id: str, kind: FillKind, q: Question, required: bool, *also: str,
             exact_only: bool = False) -> None:
         value = self.lookup(q, *also, exact_only=exact_only)
@@ -85,9 +99,11 @@ class _Planner:
             elif name in _STANDARD:
                 self.ask(name, "text", Question(label), required, _STANDARD[name])
                 if name == "phone":  # the phone's country picker (not in the API's list)
-                    country = self.lookup(Question("Country"))
+                    country = self.phone_country()
                     if country:
                         self.fills.append(Fill("country", "choice", country, "Country"))
+                    else:  # ask now: a missing country only shows up as an error after Submit
+                        self.unknown.append(Question("Country"))
             elif ftype == "input_file":
                 if required and self.blocker is None:
                     self.blocker = f"Greenhouse asks for a file upload: {label}"
