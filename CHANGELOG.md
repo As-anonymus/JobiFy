@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-14
+
 ### Added
 - README: a "Before your first Workday application" checklist of the answers to fill in first.
 
@@ -142,7 +144,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/As-anonymus/JobiFy/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/As-anonymus/JobiFy/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/As-anonymus/JobiFy/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/As-anonymus/JobiFy/compare/v0.4.0...v0.5.0
