@@ -548,3 +548,16 @@ def test_review_reads_the_resume_once_per_request(owner_client, session, make_ap
     session.commit()
     r = owner_client.get("/api/review").json()
     assert [c["fit"] for c in r["ready"]] == [100, 100, 100] and len(calls) == 1
+
+
+def test_the_owners_apply_clears_a_quiet_retrys_wait_and_count(owner_client, session, make_application):
+    from datetime import timedelta
+    from jobapp.models import Application
+    from jobapp.timeutil import now_utc
+    a = make_application(status="failed")
+    a.auto_retries, a.retry_at = 2, now_utc() + timedelta(minutes=30)
+    session.commit()
+    assert owner_client.post(f"/api/applications/{a.id}/apply").status_code == 200
+    session.expire_all()
+    row = session.get(Application, a.id)
+    assert (row.status, row.auto_retries, row.retry_at) == ("queued", 0, None)

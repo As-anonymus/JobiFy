@@ -34,3 +34,43 @@ def test_readable_reasons_pass_through_and_long_ones_are_cut():
 
 def test_only_the_first_line_of_a_multi_line_reason_is_kept():
     assert plain_reason("Something failed\nTraceback (most recent call last):\n  File x") == "Something failed"
+
+
+from jobapp.reasons import failure_kind  # noqa: E402
+
+
+def test_temporary_failures_from_live_reasons():
+    for reason in ("Unexpected error: Page.goto: net::ERR_INTERNET_DISCONNECTED at https://x",
+                   "Unexpected error: page.goto: Timeout 30000ms exceeded",
+                   "Apply took longer than 240 s", "No apply response from Naukri",
+                   "Unexpected error: Target page, context or browser has been closed",
+                   "Could not open the job page: net::ERR_NETWORK_CHANGED"):
+        assert failure_kind(reason) == "temporary", reason
+
+
+def test_needs_you_failures_from_live_reasons():
+    for reason in ("HP needs: Are you located in US?", "Haleon needs: Upload a file (5MB max)",
+                   "Workday sign-in failed for TVH"):
+        assert failure_kind(reason) == "needs_you", reason
+
+
+def test_not_applicable_and_broken():
+    assert failure_kind("Not Easy Apply") == "not_applicable"
+    for reason in ("Unexpected error: Locator.click: Timeout 5000ms exceeded.\nCall log: …",
+                   "Could not choose 'Male' for 'Gender'", "Apply button not found", ""):
+        assert failure_kind(reason) == "broken", reason
+
+
+def test_a_possibly_submitted_application_is_never_temporary():
+    for reason in ("Submitted but no confirmation seen: no Greenhouse security code for NiCE in Gmail within 3 min",
+                   "Submitted — no confirmation seen; check LinkedIn's Applied jobs",
+                   "Submitted but no confirmation seen: Apply took longer than 240 s"):
+        assert failure_kind(reason) == "broken", reason
+
+
+def test_on_linkedin_only_a_page_that_never_opened_is_temporary():
+    # A LinkedIn timeout or closed browser may follow the Submit click without saying so.
+    assert failure_kind("Could not open the job page: net::ERR_INTERNET_DISCONNECTED", "linkedin") == "temporary"
+    assert failure_kind("Apply took longer than 240 s", "linkedin") == "broken"
+    assert failure_kind("Unexpected error: Target page, context or browser has been closed", "linkedin") == "broken"
+    assert failure_kind("Apply took longer than 240 s", "naukri") == "temporary"

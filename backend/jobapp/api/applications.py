@@ -102,6 +102,8 @@ def _change(session: Session, app: Application, allowed: tuple[str, ...], new_st
     now = now_utc()
     app.status = new_status
     app.updated_at = now
+    if new_status == "queued":  # the owner's own queueing: no quiet-retry wait or count carried over
+        app.auto_retries, app.retry_at = 0, None
     session.add(ApplicationEvent(application_id=app.id, kind=kind, source=source, detail=event_detail, at=now))
     session.commit()
     session.refresh(app)

@@ -331,14 +331,14 @@ def test_default_apply_timeout_is_5_minutes():
     assert apply_queue.APPLY_TIMEOUT_SECONDS == 5 * 60
 
 
-async def test_adapter_own_timeout_is_an_ordinary_error(session, make_application, make_queue):
+async def test_adapter_own_timeout_is_an_ordinary_temporary_error(session, make_application, make_queue):
     app = make_application(status="queued")
     browser = RecordingBrowser()
     q = make_queue(FakeApplyAdapter([TimeoutError("page.goto: Timeout 30000ms exceeded")]), browser=browser)
     await q._run("naukri")
     session.expire_all()
     row = session.get(Application, app.id)
-    assert row.status == "failed" and row.last_error == "The page didn't respond in time"
+    assert (row.status, row.auto_retries) == ("queued", 1) and row.last_error == "The page didn't respond in time"
     assert browser.dropped == []
 
 
@@ -426,8 +426,8 @@ async def _run_n(session, q, n):
 async def test_three_portal_failures_in_a_row_stop_the_portal(session, make_application, make_queue):
     apps = [make_application(status="queued", score=100 - i) for i in range(4)]
     adapter = FakeApplyAdapter([RuntimeError("Chrome failed to launch"),
-                                ApplyResult("failed", reason="No apply response from Naukri"),
-                                ApplyResult("failed", reason="Could not open the job page: net::ERR")])
+                                ApplyResult("failed", reason="Unexpected apply response (HTTP 500)"),
+                                ApplyResult("failed", reason="Could not open the job page: no Apply button")])
     q = make_queue(adapter)
     await _run_n(session, q, 2)
     assert session.get(PortalState, "naukri").health == "ok"
@@ -435,7 +435,7 @@ async def test_three_portal_failures_in_a_row_stop_the_portal(session, make_appl
     session.expire_all()
     state = session.get(PortalState, "naukri")
     assert state.health == "error"
-    assert state.last_error == "Stopped after 3 failures in a row: Could not open the job page: net::ERR"
+    assert state.last_error == "Stopped after 3 failures in a row: Could not open the job page: no Apply button"
     assert [_status(session, a) for a in apps] == ["failed", "failed", "failed", "queued"]
     assert ApplyQueue.wait_reason(session, "naukri") == state.last_error
     # held: the next run neither applies nor reschedules
@@ -569,7 +569,7 @@ async def test_failed_commit_counts_the_job_once(session, make_application, make
     monkeypatch.setattr(q, "_next_gap", flaky_gap)
     await _run_n(session, q, 2)
     session.expire_all()
-    assert q._failure_streak["naukri"] == 2 and session.get(PortalState, "naukri").health == "ok"
+    assert len(q._failure_streak["naukri"]) == 2 and session.get(PortalState, "naukri").health == "ok"
     await _run_n(session, q, 1)
     session.expire_all()
     assert session.get(PortalState, "naukri").health == "error"
@@ -880,3 +880,58 @@ async def test_a_failure_with_a_browser_call_log_is_saved_as_one_plain_line(sess
     assert session.get(Application, app.id).last_error == plain
     [ev] = _events(session, app.id, "failed")
     assert ev.detail == plain
+
+
+
+# --- graceful failures (docs/superpowers/specs/2026-12-14-graceful-failures-design.md) ---
+TEMP = ApplyResult("failed", reason="No apply response from Naukri")
+
+
+async def test_a_temporary_failure_is_retried_quietly_twice_then_fails(session, make_application, make_queue, at):
+    app = make_application(status="queued")
+    q = make_queue(FakeApplyAdapter([TEMP, TEMP, TEMP]))
+    await _run_n(session, q, 1)
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert (row.status, row.auto_retries, row.retry_at) == ("queued", 1, NOW + timedelta(minutes=10))
+    assert _events(session, app.id, "failed") == [] and len(_events(session, app.id, "retry_later")) == 1
+    await _run_n(session, q, 1)  # not before its time
+    assert _status(session, app) == "queued" and session.get(Application, app.id).auto_retries == 1
+    assert q.scheduled[-1] == ("naukri", NOW + timedelta(minutes=10))  # wakes for the retry
+    at(NOW + timedelta(minutes=10))
+    await _run_n(session, q, 1)
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert (row.status, row.auto_retries, row.retry_at) == ("queued", 2, NOW + timedelta(minutes=40))
+    at(NOW + timedelta(minutes=40))
+    await _run_n(session, q, 1)
+    session.expire_all()
+    row = session.get(Application, app.id)
+    assert (row.status, row.auto_retries, row.retry_at) == ("failed", 0, None)
+    assert row.last_error == "Tried 3 times: No apply response from Naukri"
+    assert session.get(PortalState, "naukri").health == "ok"
+
+
+async def test_needs_you_goes_to_needs_answer_and_not_applicable_is_skipped(session, make_application, make_queue):
+    hp = make_application(status="queued", score=90)
+    li = make_application(status="queued", score=80)
+    q = make_queue(FakeApplyAdapter([ApplyResult("failed", reason="HP needs: Are you located in US?"),
+                                     ApplyResult("failed", reason="Not Easy Apply")]))
+    await _run_n(session, q, 2)
+    session.expire_all()
+    a, b = session.get(Application, hp.id), session.get(Application, li.id)
+    assert (a.status, a.pending_questions, a.last_error) == ("needs_answer", [], "HP needs: Are you located in US?")
+    assert (b.status, b.last_error) == ("skipped", "Not Easy Apply")
+
+
+async def test_one_job_failing_again_and_again_never_stops_the_site(session, make_application, make_queue):
+    app = make_application(status="queued")
+    boom = ApplyResult("failed", reason="Unexpected error: boom")
+    q = make_queue(FakeApplyAdapter([boom, boom, boom]))
+    for _ in range(3):
+        await _run_n(session, q, 1)
+        session.expire_all()
+        row = session.get(Application, app.id)
+        row.status = "queued"  # the owner taps Retry
+        session.commit()
+    assert session.get(PortalState, "naukri").health == "ok"

@@ -132,6 +132,9 @@ class Application(Base):
     priority: Mapped[bool] = mapped_column(default=False)
     last_error: Mapped[str] = mapped_column(default="")
     screenshot_path: Mapped[str | None] = mapped_column(default=None)
+    # A temporary failure is retried quietly: how many times so far, and not before when (UTC).
+    auto_retries: Mapped[int] = mapped_column(default=0, server_default="0")
+    retry_at: Mapped[datetime | None] = _tstamp(default=None)
     interview_at: Mapped[datetime | None] = _tstamp(default=None)  # UTC; the owner enters it in local time
     interview_note: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)

@@ -7,6 +7,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-14
+
+Graceful failures: a card says Failed only when the robot really broke.
+
+### Changed
+- Every failed apply is sorted into one of four kinds:
+  - **Temporary** (internet dropped, a page that didn't load, no response from the site): the job goes
+    back to the queue and is retried quietly after 10 minutes, then 30. Only a third failure shows as
+    Failed, with "Tried 3 times: …".
+  - **Needs you** ("HP needs: Are you located in US?", a file upload, a Workday sign-in): the job goes to
+    **Needs answer** with the reason, where **Apply again** and Take over are offered.
+  - **Not applicable** (not Easy Apply, with no company link): Skipped.
+  - **Broken** (the robot couldn't handle the page): Failed, as before.
+- Anything that may already have been submitted is never retried automatically. On LinkedIn, only a
+  job page that never opened counts as temporary.
+- The safety stop counts **different jobs**: one job failing again and again, or temporary problems,
+  never stop a whole site. It still stops after 3 different jobs fail in a row.
+- Tapping Apply or Retry yourself clears any quiet-retry wait.
+
 ## [0.6.2] - 2026-12-14
 
 ### Added
@@ -144,7 +163,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/As-anonymus/JobiFy/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/As-anonymus/JobiFy/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/As-anonymus/JobiFy/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/As-anonymus/JobiFy/compare/v0.5.0...v0.6.0

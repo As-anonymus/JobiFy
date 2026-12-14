@@ -13,6 +13,7 @@ const EVENT_TEXT: Record<string, string> = {
   failed: "Apply failed",
   queued: "Queued",
   requeued: "Queued again",
+  retry_later: "Will retry shortly",
   answered: "Answers sent",
   needs_answer: "Needs answers",
   invited: "Recruiter invite",

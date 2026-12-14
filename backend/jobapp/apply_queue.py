@@ -20,7 +20,7 @@ from .locks import PortalLocks
 from .models import (OFF_UNTIL_SET, AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
                      PortalState, Profile)
 from .pacing import is_active, seconds_until_active
-from .reasons import plain_reason
+from .reasons import failure_kind, plain_reason
 from .portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
                            supports_apply)
 from .scanner import DROP_TIMEOUT_SECONDS, STOPPED_PREFIX, needs_login_message
@@ -42,6 +42,9 @@ PORTAL_FAILURE_PREFIXES = (SUBMIT_UNCONFIRMED, "Unexpected error", "Unexpected a
                            "Could not open the job page", "Apply took longer than")
 
 NOT_EASY_APPLY = "Not Easy Apply \u2014 apply on the company site"
+# Quiet retries of a temporary failure: at most AUTO_RETRIES, after these delays.
+AUTO_RETRIES = 2
+RETRY_DELAYS = (timedelta(minutes=10), timedelta(minutes=30))
 PAUSED = "Paused"
 OUTSIDE_HOURS = "Outside active hours"
 CAP_REACHED = "Daily cap reached"
@@ -136,7 +139,8 @@ class ApplyQueue:
         self._skip_gap: set[str] = set()  # the owner is waiting (answered / took over): next run skips the gap
         self._applying: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
-        self._failure_streak: dict[str, int] = {}
+        # Per portal, the different jobs that failed in a row (the stop counts jobs, not attempts).
+        self._failure_streak: dict[str, list[int]] = {}
         self._stopping = False
 
     # -- lifecycle -------------------------------------------------------------------------
@@ -313,11 +317,14 @@ class ApplyQueue:
             self._skip_gap.discard(portal)
             app = session.scalar(
                 select(Application).join(Job, Job.id == Application.job_id)
-                .where(routed_to(portal), Application.status == "queued")
+                .where(routed_to(portal), Application.status == "queued",
+                       or_(Application.retry_at.is_(None), Application.retry_at <= now))
                 .order_by(Application.priority.desc(), Application.score.desc(), Application.id)
                 .limit(1))
-            if app is None:
-                return None
+            if app is None:  # only jobs waiting for a quiet retry (or none): wake for the first of them
+                return session.scalar(
+                    select(func.min(Application.retry_at)).join(Job, Job.id == Application.job_id)
+                    .where(routed_to(portal), Application.status == "queued", Application.retry_at > now))
         app_id = app.id
         app.status, app.updated_at = ("takeover" if takeover else "applying"), now
         session.commit()  # committed before the apply is awaited, so nothing else can pick this job
@@ -338,7 +345,7 @@ class ApplyQueue:
             return state.next_apply_at or now_utc() if self.queued_count(session, portal) else None
         try:
             self._record(session, portal, app, result, takeover=takeover)
-            streak = self._note_outcome(state, result)
+            streak = self._note_outcome(state, result, app_id)
             state.next_apply_at = self._next_gap(ps)
             session.commit()
             # Only once committed: if the commit fails, _record_failure counts this job instead.
@@ -354,23 +361,25 @@ class ApplyQueue:
             return self._record_failure(portal, app_id, result, e)
         return state.next_apply_at if self.queued_count(session, portal) else None
 
-    def _note_outcome(self, state: PortalState, result: ApplyResult | None) -> int:
-        """The portal's new count of portal-level failures in a row (the caller stores it once its
-        commit succeeds); at BREAKER_LIMIT stop the portal on `state`. A success (or a question for
-        the owner, which also means the apply flow works) resets the count."""
-        current = self._failure_streak.get(state.portal, 0)
+    def _note_outcome(self, state: PortalState, result: ApplyResult | None, app_id: int) -> list[int]:
+        """The portal's new run of different jobs with portal-level failures in a row (the caller stores
+        it once its commit succeeds); at BREAKER_LIMIT jobs stop the portal on `state`. A success (or a
+        question for the owner, which also means the apply flow works) resets it. A temporary failure,
+        or the same job failing again, leaves it as it is."""
+        current = self._failure_streak.get(state.portal, [])
         if result is None:  # login wall: the portal is already stopped as needs_login
             return current
         if result.outcome in ("applied", "needs_answer"):
-            return 0
-        if result.outcome != "failed" or not is_portal_failure(result.reason):
+            return []
+        if (result.outcome != "failed" or not is_portal_failure(result.reason)
+                or failure_kind(result.reason, state.portal) != "broken" or app_id in current):
             return current
-        streak = current + 1
-        if streak >= BREAKER_LIMIT:
-            log.error("stopping %s applies after %s failures in a row", state.portal, streak)
+        streak = [*current, app_id]
+        if len(streak) >= BREAKER_LIMIT:
+            log.error("stopping %s applies after %s failures in a row", state.portal, len(streak))
             state.health = "error"
-            state.last_error = plain_reason(f"{STOPPED_PREFIX} {streak} failures in a row: {result.reason}")
-            streak = 0
+            state.last_error = plain_reason(f"{STOPPED_PREFIX} {len(streak)} failures in a row: {result.reason}")
+            streak = []
         return streak
 
     def _next_gap(self, ps: PortalSettings) -> datetime:
@@ -387,7 +396,7 @@ class ApplyQueue:
             app.status, app.last_error, app.updated_at = "failed", reason, now
             session.add(ApplicationEvent(application_id=app_id, kind="failed", source=portal, detail=reason, at=now))
             state = _portal_state(session, portal)
-            streak = self._note_outcome(state, ApplyResult("failed", reason=reason))
+            streak = self._note_outcome(state, ApplyResult("failed", reason=reason), app_id)
             state.next_apply_at = self._next_gap(_portal_settings(session, portal))
             session.commit()
             self._failure_streak[portal] = streak
@@ -444,6 +453,24 @@ class ApplyQueue:
                 *, takeover: TakeoverSession | None = None) -> None:
         now = now_utc()
         app.updated_at = now
+        app.retry_at = None
+        kind_of = (failure_kind(result.reason, portal) if result is not None and result.outcome == "failed"
+                   and not result.closed and not result.external_url else None)
+        if kind_of == "temporary" and takeover is None and app.auto_retries < AUTO_RETRIES:
+            app.auto_retries += 1
+            app.status, app.retry_at = "queued", now + RETRY_DELAYS[app.auto_retries - 1]
+            app.last_error = plain_reason(result.reason)
+            log.info("application %s: retrying at %s after: %s", app.id, app.retry_at, result.reason)
+            session.add(ApplicationEvent(application_id=app.id, kind="retry_later", source=portal,
+                                         detail=app.last_error, at=now))
+            return
+        if kind_of == "temporary":
+            result = replace(result, reason=f"Tried {app.auto_retries + 1} times: {plain_reason(result.reason)}")
+        elif kind_of == "needs_you":
+            result = replace(result, outcome="needs_answer", questions=())
+        elif kind_of == "not_applicable":
+            result = replace(result, closed=True)  # Skipped, like a closed job
+        app.auto_retries = 0
         if result is not None and result.reason:
             short = plain_reason(result.reason)
             if short != result.reason:  # the card gets one plain line; the full text stays in the log
