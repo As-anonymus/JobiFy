@@ -155,13 +155,14 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
 
 def _mount_frontend(app: FastAPI, dist: Path) -> None:
-    """Serve the built PWA: /assets, top-level dist files, and index.html for every other GET."""
+    """Serve the built PWA: /assets, /logos, top-level dist files, and index.html for every other GET."""
     index = dist / "index.html"
     if not index.is_file():
         return
     dist = dist.resolve()
-    if (dist / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+    for folder in ("assets", "logos"):  # logos: the site icons on Home's source cards
+        if (dist / folder).is_dir():
+            app.mount(f"/{folder}", StaticFiles(directory=dist / folder), name=folder)
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:

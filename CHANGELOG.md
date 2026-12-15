@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-15
+
+### Fixed
+- Source icons didn't show: the server only served the app's top-level files, so the icons
+  (in a subfolder) came back as the app's page. Icons now live in `logos/` and are served from there.
+
 ## [0.8.0] - 2026-12-15
 
 Instahyre, source icons, and Skip for queued jobs.
@@ -189,7 +195,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/As-anonymus/JobiFy/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/As-anonymus/JobiFy/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/As-anonymus/JobiFy/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/As-anonymus/JobiFy/compare/v0.6.2...v0.6.3

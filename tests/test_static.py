@@ -30,3 +30,13 @@ def test_serves_assets_and_top_level_files(tmp_path, settings_factory):
 def test_no_dist_means_no_spa(tmp_path, settings_factory):
     c = TestClient(create_app(settings_factory(frontend_dist=tmp_path / "none")))
     assert c.get("/tracker").status_code == 404
+
+
+def test_serves_the_source_icons_folder(tmp_path, settings_factory):
+    (tmp_path / "logos").mkdir()
+    (tmp_path / "logos" / "naukri.png").write_bytes(b"\x89PNG icon")
+    c = _client(tmp_path, settings_factory)
+    r = c.get("/logos/naukri.png")
+    assert r.content == b"\x89PNG icon" and r.headers["content-type"] == "image/png"
+    assert c.get("/logos/missing.png").status_code == 404
+    assert c.get("/logos/../index.html").text == "<html>app</html>"  # no climbing out of the folder

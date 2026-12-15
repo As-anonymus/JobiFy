@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { logoColor } from "./JobCard";
 
-// Each site's icon, bundled in public/sources (the phone never fetches it from the site). Company careers
+// Each site's icon, bundled in public/logos (the phone never fetches it from the site). Company careers
 // pages have no single site: they keep the letter badge.
 const ICONS: Record<string, string> = {
   naukri: "naukri", workday: "workday", linkedin: "linkedin", linkedin_posts: "linkedin",
   greenhouse: "greenhouse", instahyre: "instahyre", indeed: "indeed",
 };
 
-export const sourceIcon = (portal: string): string | null => (ICONS[portal] ? `/sources/${ICONS[portal]}.png` : null);
+export const sourceIcon = (portal: string): string | null => (ICONS[portal] ? `/logos/${ICONS[portal]}.png` : null);
 
 /** The source's icon, or its first letter on a coloured badge when there is none (or it fails to load). */
 export function SourceLogo({ portal, name }: { portal: string; name: string }) {
