@@ -1,6 +1,6 @@
 # JobiFy
 
-**Version 0.6.3** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
+**Version 0.7.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
 
 **Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
 profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
@@ -20,7 +20,7 @@ part for you and leaves the decisions to you.
 
 | Area | What JobiFy does |
 |---|---|
-| **Finding jobs** | Scans **Naukri** (search, recommendations, invites), **LinkedIn** jobs and posts and company **careers** pages (through Apify), **Workday** career sites, and **Greenhouse** job boards. Each job is scored against your keywords and filtered by location, work mode, experience, pay, company type, posting age and blocked words. |
+| **Finding jobs** | Scans **Naukri** (search, recommendations, invites), **LinkedIn** jobs and posts and company **careers** pages and **Indeed** (through Apify), **Workday** career sites, and **Greenhouse** job boards. Each job is scored against your keywords and filtered by location, work mode, experience, pay, company type, posting age and blocked words. |
 | **Review** | A swipe-style list of new matches with filters, sorting (best match / newest), a match score, company ratings and tags (Fortune 500, MNC, startup, agency…), and one-tap **Apply** or **Skip**. |
 | **Applying** | Works in your own Chrome: Naukri's chatbot questions, LinkedIn Easy Apply, Workday forms (account creation and email verification included) and Greenhouse forms (email security code included). |
 | **Answer bank** | Every question you answer is remembered, so it is asked only once. Unknown questions go to *Needs answer*; nothing is ever guessed. |
@@ -67,7 +67,7 @@ outline below covers everything in order.
 - A Mac (Apple Silicon) with **Python 3.13** and **Google Chrome**.
 - **Node 22 LTS** (only to build the phone app).
 - A **Google account** (sign-in, and optionally Gmail).
-- Optional: **Tailscale** (phone access away from home), an **Apify** account (LinkedIn and careers
+- Optional: **Tailscale** (phone access away from home), an **Apify** account (LinkedIn, Indeed and careers
   sources; the free tier is enough), an **AI API key** (resume tailoring and the help chat).
 
 ### 2. Get the code and install

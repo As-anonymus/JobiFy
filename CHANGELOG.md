@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
+Indeed jobs, and the browsers' security sandbox back on.
+
 ### Added
 - Indeed as a job source (through Apify): company-site jobs go to the Workday and Greenhouse robots; "Apply with Indeed" jobs open on Indeed with Mark applied.
 
@@ -175,7 +179,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/As-anonymus/JobiFy/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/As-anonymus/JobiFy/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/As-anonymus/JobiFy/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/As-anonymus/JobiFy/compare/v0.6.0...v0.6.1
