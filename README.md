@@ -1,6 +1,6 @@
 # JobiFy
 
-**Version 0.7.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
+**Version 0.8.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
 
 **Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
 profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
@@ -20,7 +20,7 @@ part for you and leaves the decisions to you.
 
 | Area | What JobiFy does |
 |---|---|
-| **Finding jobs** | Scans **Naukri** (search, recommendations, invites), **LinkedIn** jobs and posts and company **careers** pages and **Indeed** (through Apify), **Workday** career sites, and **Greenhouse** job boards. Each job is scored against your keywords and filtered by location, work mode, experience, pay, company type, posting age and blocked words. |
+| **Finding jobs** | Scans **Naukri** (search, recommendations, invites), **LinkedIn** jobs and posts and company **careers** pages and **Indeed** (through Apify), **Workday** career sites, **Greenhouse** job boards, and your **Instahyre** matching feed. Each job is scored against your keywords and filtered by location, work mode, experience, pay, company type, posting age and blocked words. |
 | **Review** | A swipe-style list of new matches with filters, sorting (best match / newest), a match score, company ratings and tags (Fortune 500, MNC, startup, agency…), and one-tap **Apply** or **Skip**. |
 | **Applying** | Works in your own Chrome: Naukri's chatbot questions, LinkedIn Easy Apply, Workday forms (account creation and email verification included) and Greenhouse forms (email security code included). |
 | **Answer bank** | Every question you answer is remembered, so it is asked only once. Unknown questions go to *Needs answer*; nothing is ever guessed. |
@@ -126,6 +126,7 @@ Each command opens a Chrome window; log in yourself (OTP included). The window c
 ```bash
 .venv/bin/python -m jobapp.portals.naukri.login
 .venv/bin/python -m jobapp.portals.linkedin.login     # only for LinkedIn Easy Apply
+.venv/bin/python -m jobapp.portals.instahyre.login    # only for Instahyre
 ```
 
 Workday accounts are created by the app on each company's site; Greenhouse needs no account.

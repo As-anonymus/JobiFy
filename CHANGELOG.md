@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+Instahyre, source icons, and Skip for queued jobs.
+
 ### Added
 - **Instahyre**: the robot reads your Instahyre *matching* feed (Instahyre's own picks for your profile), filters it through your search profile, and applies with Instahyre's one-click **Apply now**. Starts in Review (turn on auto-apply per profile); 15 a day, 3–8 minutes apart. Sign in once with `.venv/bin/python -m jobapp.portals.instahyre.login`.
 - A **queued** job can be skipped from its screen (**Skip**, with Undo back to the queue). A Skip at the moment
@@ -185,7 +189,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/As-anonymus/JobiFy/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/As-anonymus/JobiFy/compare/v0.6.3...v0.7.0
 [0.6.3]: https://github.com/As-anonymus/JobiFy/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/As-anonymus/JobiFy/compare/v0.6.1...v0.6.2
