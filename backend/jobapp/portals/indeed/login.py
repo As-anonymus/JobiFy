@@ -1,4 +1,4 @@
-"""Owner login bootstrap: opens a headed Chrome on the app's own Indeed profile so the owner can sign in
+"""Owner login bootstrap: opens a headed Microsoft Edge on the app's own Indeed profile so the owner can sign in
 (for discovery and Apply with Indeed). Run: .venv/bin/python -m jobapp.portals.indeed.login"""
 import asyncio
 import sys

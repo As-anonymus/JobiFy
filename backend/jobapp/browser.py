@@ -61,6 +61,11 @@ async def open_page(ctx: BrowserContext) -> Page:
         return await ctx.new_page()
 
 
+# Portals whose robot runs in another Chromium browser than Chrome, each in its own profile folder
+# (owner's call 2026-12-15: Indeed runs in Microsoft Edge).
+PORTAL_BROWSERS = {"indeed": ("msedge", "indeed-edge")}
+
+
 class BrowserManager:
     """Lazily starts Playwright and keeps one persistent Chrome context per portal."""
 
@@ -80,7 +85,8 @@ class BrowserManager:
                 return self._contexts[portal]
             if self._pw is None:
                 self._pw = await async_playwright().start()
-            user_data_dir = self._data_dir / "browser" / portal
+            channel, folder = PORTAL_BROWSERS.get(portal, ("chrome", portal))
+            user_data_dir = self._data_dir / "browser" / folder
             user_data_dir.mkdir(parents=True, exist_ok=True)
             # Owner-driven headed tools (login, recorders, probes) pass fit_window so the page fills the
             # real window and nothing (e.g. the chat's Save button) is cut off. Everything else, the app
@@ -88,7 +94,7 @@ class BrowserManager:
             screen = {"no_viewport": True} if self._fit_window else {"viewport": {"width": 1366, "height": 860}}
             ctx = await self._pw.chromium.launch_persistent_context(
                 str(user_data_dir),
-                channel="chrome",
+                channel=channel,
                 headless=self._headless,
                 **screen,
                 # Take over streams the tab to the phone while the window may sit behind others: keep the
