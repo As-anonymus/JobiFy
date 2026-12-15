@@ -20,7 +20,7 @@ describe("ProfileEdit", () => {
     expect(body.keywords).toEqual(["Data Scientist", "GenAI"]);
     expect(body.locations).toEqual(["Pune", "Mumbai"]);
     expect(body.work_modes).toEqual(["remote"]);
-    expect(body.portal_auto_apply).toEqual({ workday: false, greenhouse: false });
+    expect(body.portal_auto_apply).toEqual({ workday: false, greenhouse: false, instahyre: false });
     expect(await screen.findByRole("heading", { level: 2, name: "Profile" })).toBeInTheDocument();
   });
 

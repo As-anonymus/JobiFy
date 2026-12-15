@@ -56,6 +56,7 @@ const PORTAL_LABELS: Record<string, string> = {
   naukri: "Naukri",
   workday: "Workday",
   greenhouse: "Greenhouse",
+  instahyre: "Instahyre",
   linkedin: "LinkedIn",
   careers: "Company careers",
   linkedin_posts: "LinkedIn posts",

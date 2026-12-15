@@ -16,11 +16,11 @@ APPLICATION_STATUSES = (
 )
 # Portals with PortalSettings (pacing). linkedin is also a discovery source (SOURCE_PORTALS), on its own
 # Apify schedule: its apply settings never move it onto the browser scan loop.
-PORTALS = ("naukri", "workday", "linkedin", "greenhouse")
+PORTALS = ("naukri", "workday", "linkedin", "greenhouse", "instahyre")
 # Apify-backed discovery sources: own PortalState only, no apply caps or pacing fields.
 SOURCE_PORTALS = ("linkedin", "careers", "linkedin_posts", "indeed")
 # Portals whose auto-apply never follows the profile's overall switch: the owner turns them on.
-OFF_UNTIL_SET = ("greenhouse",)
+OFF_UNTIL_SET = ("greenhouse", "instahyre")
 
 
 def _tstamp(**kw):
@@ -45,7 +45,7 @@ class Profile(Base):
     min_score: Mapped[int] = mapped_column(default=40)
     min_ctc_lpa: Mapped[int | None] = mapped_column(default=None)
     auto_apply: Mapped[bool] = mapped_column(default=False)
-    portal_auto_apply: Mapped[dict] = mapped_column(JSON, default=lambda: {"workday": False, "greenhouse": False})
+    portal_auto_apply: Mapped[dict] = mapped_column(JSON, default=lambda: {"workday": False, "greenhouse": False, "instahyre": False})
     email_template: Mapped[str] = mapped_column(default="")
     archived: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
@@ -366,7 +366,9 @@ def _legacy_section_aliases(session: Session) -> None:
 # LinkedIn applies slowly: an account restriction is the risk, so a low cap and long gaps.
 PORTAL_SETTINGS_SEED = {"linkedin": {"daily_apply_cap": 10, "gap_min_seconds": 300, "gap_max_seconds": 900,
                                      "linkcheck_daily_cap": 20},
-                        "greenhouse": {"daily_apply_cap": 10, "gap_min_seconds": 180, "gap_max_seconds": 480}}
+                        "greenhouse": {"daily_apply_cap": 10, "gap_min_seconds": 180, "gap_max_seconds": 480},
+                        # Owner's call 2026-12-15: 15 a day, 3-8 minutes apart.
+                        "instahyre": {"daily_apply_cap": 15, "gap_min_seconds": 180, "gap_max_seconds": 480}}
 
 
 def ensure_defaults(session: Session) -> None:

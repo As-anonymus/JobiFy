@@ -29,8 +29,8 @@ def test_init_db_seeds_and_is_idempotent(engine):
     db.init_db(engine)
     db.init_db(engine)
     with Session(engine) as s:
-        assert s.query(PortalSettings).count() == 4
-        assert s.query(PortalState).count() == 7
+        assert s.query(PortalSettings).count() == 5
+        assert s.query(PortalState).count() == 8
         assert s.query(AppSettings).count() == 1
 
 
@@ -46,7 +46,7 @@ def test_profile_defaults(session):
     p = Profile(name="DS", keywords=["Data Scientist"])
     session.add(p)
     session.flush()
-    assert (p.posted_within_days, p.min_score, p.auto_apply, p.portal_auto_apply) == (3, 40, False, {"workday": False, "greenhouse": False})
+    assert (p.posted_within_days, p.min_score, p.auto_apply, p.portal_auto_apply) == (3, 40, False, {"workday": False, "greenhouse": False, "instahyre": False})
     assert p.block_words == [] and p.archived is False
     session.expire_all()
     assert session.get(Profile, p.id).created_at.tzinfo == timezone.utc
@@ -123,3 +123,14 @@ def test_greenhouse_portal_rows_are_seeded(session):
     ps = session.get(PortalSettings, "greenhouse")
     assert (ps.daily_apply_cap, ps.gap_min_seconds, ps.gap_max_seconds) == (10, 180, 480)
     assert session.get(PortalState, "greenhouse") is not None
+
+
+def test_instahyre_starts_in_review_at_15_a_day_3_to_8_minutes_apart(session):
+    """Owner's call 2026-12-15: Instahyre applies only after the owner turns it on."""
+    from jobapp.models import OFF_UNTIL_SET, PortalSettings, Profile, ensure_defaults
+    ensure_defaults(session)
+    ps = session.get(PortalSettings, "instahyre")
+    assert (ps.daily_apply_cap, ps.gap_min_seconds, ps.gap_max_seconds) == (15, 180, 480)
+    assert "instahyre" in OFF_UNTIL_SET
+    p = Profile(name="x", auto_apply=True)
+    assert not p.auto_apply_for("instahyre")

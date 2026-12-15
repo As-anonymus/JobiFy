@@ -1,0 +1,108 @@
+{
+ "meta": {
+  "offset": 0,
+  "limit": 10,
+  "total_count": 14,
+  "previous": "/api/v1/candidate_opportunities/candidate_matching?companies=&company_size=&industry_type=&interest_facet=0&job_categories=&job_functions=&job_type=&location=&limit=10&offset=20",
+  "next": "/api/v1/candidate_opportunities/candidate_matching?companies=&company_size=&industry_type=&interest_facet=0&job_categories=&job_functions=&job_type=&location=&limit=10&offset=40",
+  "filter_date": "2026-12-15T15:48:34"
+ },
+ "objects": [
+  {
+   "id": "-1",
+   "is_strong_match": true,
+   "is_location_match": true,
+   "job": {
+    "id": 446552,
+    "title": "AI Engineer",
+    "candidate_title": "AI Engineer",
+    "is_active": true,
+    "locations": "Bangalore",
+    "keywords": [
+     "Python",
+     "LLM",
+     "LLMs",
+     "RAG",
+     "Large Language Model",
+     "Large Language Models",
+     "Retrieval-Augmented Generation"
+    ],
+    "opportunity_url": "/job-446552-ai-engineer-at-anarock-bangalore/",
+    "hiring_company_name": "Anarock"
+   },
+   "employer": {
+    "id": 15650,
+    "company_name": "Anarock",
+    "employee_count": 1000,
+    "instahyre_note_short": "Anarock provides real estate services, including property sales, research, and valuations."
+   }
+  },
+  {
+   "id": "-1",
+   "is_strong_match": true,
+   "is_location_match": true,
+   "job": {
+    "id": 442770,
+    "title": "Data Scientist",
+    "candidate_title": "Data Scientist",
+    "is_active": true,
+    "locations": "Bangalore",
+    "keywords": [
+     "Machine Learning",
+     "Python",
+     "ML",
+     "Data Science",
+     "Data Scientist"
+    ],
+    "opportunity_url": "/job-442770-data-scientist-at-zoomcar-bangalore/",
+    "hiring_company_name": "Zoomcar"
+   },
+   "employer": {
+    "id": 344,
+    "company_name": "Zoomcar",
+    "employee_count": 200,
+    "instahyre_note_short": "Zoomcar connects car owners and renters through its self-drive car sharing platform."
+   }
+  },
+  {
+   "id": "-1",
+   "is_strong_match": true,
+   "is_location_match": true,
+   "job": {
+    "id": 446122,
+    "title": "Data Scientist",
+    "candidate_title": "Data Scientist",
+    "is_active": true,
+    "locations": "Bangalore",
+    "keywords": [
+     "Python",
+     "SQL",
+     "Machine Learning",
+     "ML"
+    ],
+    "opportunity_url": "/job-446122-data-scientist-at-geoiq-bangalore/",
+    "hiring_company_name": "GeoIQ"
+   },
+   "employer": {
+    "id": 30480,
+    "company_name": "GeoIQ",
+    "employee_count": 10,
+    "instahyre_note_short": "GeoIQ maps data on people, behaviors and businesses to reveal location potential."
+   }
+  },
+  {
+   "id": "-1",
+   "job": {
+    "id": 999001,
+    "title": "Closed role",
+    "is_active": false,
+    "locations": "Pune",
+    "keywords": [],
+    "opportunity_url": "/job-999001-closed/"
+   },
+   "employer": {
+    "company_name": "X"
+   }
+  }
+ ]
+}

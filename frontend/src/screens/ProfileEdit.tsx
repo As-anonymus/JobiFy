@@ -22,13 +22,13 @@ const BLANK: ProfileInput = {
   min_score: 40,
   min_ctc_lpa: null,
   auto_apply: false,
-  portal_auto_apply: { workday: false, greenhouse: false },
+  portal_auto_apply: { workday: false, greenhouse: false, instahyre: false },
   email_template: "",
 };
 
 const MODES: [WorkMode, string][] = [["remote", "Remote"], ["hybrid", "Hybrid"], ["office", "Office"]];
 const TYPES: [JobType, string][] = [["full_time", "Full-time"], ["contract", "Contract"]];
-const PORTALS: [string, string][] = [["naukri", "Naukri"], ["workday", "Workday"], ["greenhouse", "Greenhouse"]];
+const PORTALS: [string, string][] = [["naukri", "Naukri"], ["workday", "Workday"], ["greenhouse", "Greenhouse"], ["instahyre", "Instahyre"]];
 const OVERRIDES: [string, boolean | null][] = [["Follow", null], ["Auto", true], ["Review", false]];
 
 function Pills<T extends string>({ label, options, value, onChange }: {
@@ -191,8 +191,8 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
           <input type="checkbox" role="switch" aria-label="Auto-apply" checked={f.auto_apply} onChange={(e) => set("auto_apply", e.target.checked)} />
         </div>
         {PORTALS.map(([portal, name]) => {
-          // Greenhouse never follows the overall switch (backend OFF_UNTIL_SET): unset means Review.
-          const own = portal === "greenhouse";
+          // Greenhouse and Instahyre never follow the overall switch (backend OFF_UNTIL_SET): unset means Review.
+          const own = portal === "greenhouse" || portal === "instahyre";
           const cur = f.portal_auto_apply[portal] ?? (own ? false : null);
           return (
             <div className="set" key={portal}>

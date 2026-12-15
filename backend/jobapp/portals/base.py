@@ -158,7 +158,7 @@ def apply_portal(job: Job) -> str:
 SOURCE_LABELS = {"linkedin": "LinkedIn", "careers": "Company careers", "linkedin_posts": "LinkedIn post", "indeed": "Indeed"}
 # The portals whose jobs the apply queue can work (an adapter with `apply`); every other portal's
 # jobs are applied by the owner on the site.
-APPLY_PORTALS = ("naukri", "workday", "greenhouse")
+APPLY_PORTALS = ("naukri", "workday", "greenhouse", "instahyre")
 
 
 def is_linkedin_url(url: str | None) -> bool:

@@ -1,0 +1,140 @@
+"""Browser tests for the Instahyre robot: a throwaway headless Chrome over the scrubbed fixtures. Every request
+is answered by context.route; Chrome runs behind a dead proxy, so nothing can reach live Instahyre."""
+import json
+from types import SimpleNamespace
+
+import pytest
+from playwright.async_api import async_playwright
+
+from jobapp.matching import ProfileSpec
+from jobapp.portals.base import PortalNeedsLogin
+from jobapp.portals.instahyre.adapter import InstahyreAdapter
+from jobapp.portals.instahyre.parse import BASE, feed_path
+from helpers import FIXTURES, no_sleep
+
+pytestmark = pytest.mark.browser
+
+FEED = json.loads((FIXTURES / "instahyre" / "feed_page.json").read_text())
+DETAIL = json.loads((FIXTURES / "instahyre" / "job_detail.json").read_text())
+JOB_URL = f"{BASE}/job-442770-data-scientist-at-zoomcar-bangalore/"
+PAGE = "<html><head><title>{title}</title></head><body>{body}</body></html>"
+APPLY_PAGE = PAGE.format(title="Data Scientist job at Zoomcar - Instahyre", body="""
+<h1>Data Scientist</h1>
+<button class="btn-filled btn-md" onclick="fetch('/api/v1/candidate_opportunities/candidate_matching/apply',
+  {method: 'POST', headers: {'Content-Type': 'application/json'},
+   body: JSON.stringify({job_id: 442770, is_interested: true})})">Apply now</button>""")
+
+
+@pytest.fixture
+async def site():
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            channel="chrome", headless=True, proxy={"server": "http://127.0.0.1:9"},
+            ignore_default_args=["--disable-extensions", "--disable-component-extensions-with-background-pages"])
+        ctx = await browser.new_context()
+        await ctx.new_page()
+        state = SimpleNamespace(ctx=ctx, pages={}, apply_status=200, applied=[], api_status=200)
+
+        async def handle(route):
+            req = route.request
+            url = req.url
+            if "/candidate_matching/apply" in url and req.method == "POST":
+                state.applied.append(json.loads(req.post_data or "{}"))
+                return await route.fulfill(status=state.apply_status, json={"success": state.apply_status == 200})
+            if "/api/v1/candidate_opportunities/candidate_matching" in url:
+                if state.api_status != 200:
+                    return await route.fulfill(status=state.api_status, json={})
+                if url.endswith("offset=0"):
+                    return await route.fulfill(json={**FEED, "meta": {**FEED["meta"], "next": feed_path(10)}})
+                return await route.fulfill(json={"objects": [], "meta": {"next": None}})
+            if "/api/v1/employer_public_jobs/442770" in url:
+                return await route.fulfill(json=DETAIL)
+            if "/api/v1/employer_public_jobs/" in url:
+                return await route.fulfill(status=404, json={})
+            path = url.removeprefix(BASE).split("?")[0]
+            if path in state.pages:
+                return await route.fulfill(content_type="text/html", body=state.pages[path])
+            if path.startswith("/candidate/opportunities/"):
+                return await route.fulfill(content_type="text/html", body=PAGE.format(title="Opportunities - Instahyre", body=""))
+            await route.abort()
+
+        await ctx.route("**/*", handle)
+        try:
+            yield state
+        finally:
+            await ctx.close()
+            await browser.close()
+
+
+class OneContext:
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    async def context(self, portal):
+        return self.ctx
+
+
+def adapter(site) -> InstahyreAdapter:
+    return InstahyreAdapter(OneContext(site.ctx), sleep=no_sleep)
+
+
+def profile(**kw) -> ProfileSpec:
+    return ProfileSpec(**{"id": 1, "name": "p", "keywords": ("data scientist", "python"), "locations": ("bangalore",), **kw})
+
+
+def job(url=JOB_URL):
+    return SimpleNamespace(url=url, portal_job_id="442770", portal="instahyre")
+
+
+async def test_discover_reads_every_feed_page_and_the_details_of_jobs_that_pass_the_filters(site):
+    jobs = await adapter(site).discover(profile())
+    assert [j.portal_job_id for j in jobs] == ["446552", "442770", "446122"]
+    zoomcar = jobs[1]
+    assert (zoomcar.exp_min, zoomcar.exp_max) == (2, 5) and "Data Scientist" in zoomcar.description
+    assert jobs[0].exp_min is None  # its detail was not found: the feed entry stands
+
+
+async def test_discover_leaves_jobs_outside_the_profile_without_details(site):
+    jobs = await adapter(site).discover(profile(locations=("pune",)))
+    assert all(j.exp_min is None for j in jobs)
+
+
+async def test_a_signed_out_feed_is_a_login_wall(site):
+    site.api_status = 401
+    with pytest.raises(PortalNeedsLogin):
+        await adapter(site).discover(profile())
+
+
+async def test_apply_clicks_apply_now_and_is_applied_when_instahyre_accepts(site):
+    site.pages["/job-442770-data-scientist-at-zoomcar-bangalore/"] = APPLY_PAGE
+    result = await adapter(site).apply(job(), bank=None)
+    assert result.outcome == "applied", result.reason
+    assert site.applied == [{"job_id": 442770, "is_interested": True}]
+
+
+async def test_apply_refused_by_instahyre_is_a_failure_with_a_screenshot(site):
+    site.pages["/job-442770-data-scientist-at-zoomcar-bangalore/"] = APPLY_PAGE
+    site.apply_status = 500
+    result = await adapter(site).apply(job(), bank=None)
+    assert result.outcome == "failed" and "HTTP 500" in result.reason and result.screenshot
+
+
+async def test_a_job_already_applied_is_applied_without_a_click(site):
+    site.pages["/job-442770-data-scientist-at-zoomcar-bangalore/"] = PAGE.format(
+        title="Data Scientist job", body='<button class="btn-filled" disabled>Applied</button>')
+    result = await adapter(site).apply(job(), bank=None)
+    assert result.outcome == "applied" and site.applied == []
+
+
+async def test_a_job_page_that_sends_to_sign_in_is_a_login_wall(site):
+    site.pages["/job-442770-data-scientist-at-zoomcar-bangalore/"] = PAGE.format(
+        title="Instahyre", body="<script>location.href='/login/?next=/job-442770/'</script>")
+    site.pages["/login/"] = PAGE.format(title="Login - Instahyre", body="<form></form>")
+    with pytest.raises(PortalNeedsLogin):
+        await adapter(site).apply(job(), bank=None)
+
+
+async def test_no_apply_button_is_a_failure(site):
+    site.pages["/job-442770-data-scientist-at-zoomcar-bangalore/"] = PAGE.format(title="Data Scientist job", body="<p>x</p>")
+    result = await adapter(site).apply(job(), bank=None)
+    assert result.outcome == "failed" and result.reason == "Apply button not found"

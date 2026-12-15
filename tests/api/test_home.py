@@ -9,7 +9,7 @@ def test_home_counts_today_in_kolkata(owner_client, make_application, time_machi
     h = owner_client.get("/api/home").json()
     assert h["today"]["applied"] == 1 and h["today"]["needs_review"] == 1
     assert h["worker"]["portals"][0]["portal"] == "naukri" and h["worker"]["portals"][0]["daily_apply_cap"] == 25
-    assert [p["portal"] for p in h["worker"]["portals"]] == ["naukri", "workday", "linkedin", "greenhouse", "careers", "linkedin_posts", "indeed"]
+    assert [p["portal"] for p in h["worker"]["portals"]] == ["naukri", "workday", "linkedin", "greenhouse", "instahyre", "careers", "linkedin_posts", "indeed"]
     assert h["worker"]["paused"] is False and h["worker"]["portals"][0]["applied_today"] == 1
 
 
@@ -111,4 +111,4 @@ def test_home_owner_only(client):
 
 def test_home_worker_lists_sources_when_registered(owner_client):
     portals = [p["portal"] for p in owner_client.get("/api/home").json()["worker"]["portals"]]
-    assert portals == ["naukri", "workday", "linkedin", "greenhouse", "careers", "linkedin_posts", "indeed"]
+    assert portals == ["naukri", "workday", "linkedin", "greenhouse", "instahyre", "careers", "linkedin_posts", "indeed"]

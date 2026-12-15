@@ -1,0 +1,42 @@
+{
+ "resource_uri": "/api/v1/employer_public_jobs/442770",
+ "opportunity_url": "/job-442770-data-scientist-at-zoomcar-bangalore/",
+ "hiring_company_name": "Zoomcar",
+ "candidate_title": "Data Scientist",
+ "is_internship": false,
+ "id": 442770,
+ "title": "Data Scientist",
+ "is_active": true,
+ "locations": [
+  "Bangalore"
+ ],
+ "keywords": [
+  "ML",
+  "Data Science",
+  "Data Scientist",
+  "Machine Learning",
+  "Python"
+ ],
+ "accept_outstation": true,
+ "gender": 0,
+ "job_category": "Data Science & Analytics",
+ "description": "<html><body><p>We are seeking a highly skilled and motivated Data Scientist with 8+ years of industry experience to join our growing team. The ideal candidate will be adept at applying machine learning, statistical analysis, and data engineering techniques to drive actionable insights and build scalable data products. You will work closely with cross-functional teams to solve business problems through data-driven solutions.</p><p><br /></p><p><strong>Responsibilities: </strong></p><ul><li>Work with large, complex datasets to solve non-routine business problems using advanced analytical methods<p>Write to hiring@example.com</p></body></html>",
+ "workex_min": 2,
+ "workex_max": 5,
+ "job_functions": [],
+ "internship": null,
+ "recruiter_name": "A Recruiter",
+ "recruiter_designation": "Sr. Technical Recruiter",
+ "recruiter_company_name": "Enter Recruitment",
+ "agency_function_names": [
+  "Data Science / Machine Learning",
+  "Other Data Science / Analytics"
+ ],
+ "job_function_dict": {
+  "Data Science & Analytics": [
+   "Data Science / Machine Learning",
+   "Other Data Science / Analytics"
+  ]
+ },
+ "is_sourced": false
+}
