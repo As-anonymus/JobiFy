@@ -519,6 +519,14 @@ describe("JobDetails from the Tracker", () => {
     noButton("Apply");
     expect(button("Mark applied")).toBeInTheDocument();
   });
+
+  test("an Apply with Indeed job is opened on Indeed and marked applied by the owner (no robot)", async () => {
+    const ind = { ...MATCHED.job, portal: "indeed", external_kind: "other", external_url: "https://in.indeed.com/job/ai-lead-4e4a" };
+    await openDetails({ ...MATCHED, id: 14, job: ind });
+    expect(screen.getByRole("link", { name: "Open on Indeed" })).toHaveAttribute("href", ind.external_url);
+    noButton("Apply");
+    expect(button("Mark applied")).toBeInTheDocument();
+  });
 });
 
 describe("recruiter email", () => {

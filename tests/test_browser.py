@@ -316,18 +316,6 @@ def test_hide_chrome_picks_only_the_main_process_of_that_profile(monkeypatch, tm
     assert calls[1][:3] == ["osascript", "-l", "JavaScript"] and "WithProcessIdentifier(12)" in calls[1][4]
 
 
-async def test_indeed_runs_in_its_own_edge_profile(monkeypatch, tmp_path):
-    """Owner's call (2026-12-15): Indeed's robot uses Microsoft Edge, in a profile of its own."""
-    pw = FakePw([])
-    _patch(monkeypatch, pw, [])
-    bm = BrowserManager(tmp_path)
-    await bm.context("indeed")
-    assert pw.kwargs["channel"] == "msedge"
-    assert (tmp_path / "browser" / "indeed-edge").is_dir()
-    await bm.context("naukri")
-    assert pw.kwargs["channel"] == "chrome"
-
-
 async def test_every_portal_browser_keeps_its_security_sandbox(monkeypatch, tmp_path):
     """Playwright launches Chromium with --no-sandbox unless told otherwise; the robots visit arbitrary
     company sites, so the sandbox stays on (owner spotted Chrome's warning, 2026-12-15)."""

@@ -42,7 +42,7 @@ export function firstName(email: string | undefined): string | null {
 }
 
 /** The portals fed by Apify (no login, no apply queue). */
-export const SOURCE_PORTALS = ["linkedin", "careers", "linkedin_posts"];
+export const SOURCE_PORTALS = ["linkedin", "careers", "linkedin_posts", "indeed"];
 export const isSource = (portal: string): boolean => SOURCE_PORTALS.includes(portal);
 /** The portals the apply queue works: the browser portals, plus LinkedIn (a source that is also applied by Easy Apply). */
 export const isApplyPortal = (portal: string): boolean => !isSource(portal) || portal === "linkedin";
@@ -52,13 +52,15 @@ export const SOURCE_LABELS: Record<string, string> = {
   linkedin: "LinkedIn",
   careers: "Company careers",
   linkedin_posts: "LinkedIn post",
+  indeed: "Indeed",
 };
 
-/** "Open on LinkedIn" for a linkedin.com (or *.linkedin.com) link, else "Company site". */
+/** "Open on LinkedIn" / "Open on Indeed" for a link on that site (or a subdomain), else "Company site". */
 export function siteLabel(url: string | null | undefined): string {
   try {
     const host = new URL(url ?? "").hostname.toLowerCase();
     if (host === "linkedin.com" || host.endsWith(".linkedin.com")) return "Open on LinkedIn";
+    if (host === "indeed.com" || host.endsWith(".indeed.com")) return "Open on Indeed";
   } catch {
     /* not a URL */
   }

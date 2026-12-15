@@ -18,7 +18,7 @@ APPLICATION_STATUSES = (
 # Apify schedule: its apply settings never move it onto the browser scan loop.
 PORTALS = ("naukri", "workday", "linkedin", "greenhouse")
 # Apify-backed discovery sources: own PortalState only, no apply caps or pacing fields.
-SOURCE_PORTALS = ("linkedin", "careers", "linkedin_posts")
+SOURCE_PORTALS = ("linkedin", "careers", "linkedin_posts", "indeed")
 # Portals whose auto-apply never follows the profile's overall switch: the owner turns them on.
 OFF_UNTIL_SET = ("greenhouse",)
 

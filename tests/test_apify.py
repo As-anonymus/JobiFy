@@ -155,6 +155,7 @@ def test_actor_specs_match_constraints():
         "linkedin": (0.00001, 0.50, 50, timedelta(hours=6)),
         "careers": (0.001, 2.00, 40, timedelta(hours=24)),
         "linkedin_posts": (0.0015, 2.00, 20, timedelta(hours=24)),
+        "indeed": (0.0001, 0.50, 50, timedelta(hours=8)),
     }
 
 

@@ -13,6 +13,7 @@ const ADDED_FROM: Record<string, string> = {
   linkedin: "added from a LinkedIn job",
   careers: "added from a careers job",
   linkedin_posts: "added from a LinkedIn post",
+  indeed: "added from an Indeed job",
 };
 
 function AddForm({ onClose }: { onClose: () => void }) {

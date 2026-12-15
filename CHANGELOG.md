@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- Indeed as a job source (through Apify): company-site jobs go to the Workday and Greenhouse robots; "Apply with Indeed" jobs open on Indeed with Mark applied.
+
 ### Security
 - The app's browsers now keep Chrome's security sandbox on; the automation library had been launching them with it off.
 

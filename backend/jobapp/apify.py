@@ -50,6 +50,8 @@ ACTORS: dict[str, ActorSpec] = {
     "linkedin": ActorSpec("johnvc~linkedin-jobs-api", 0.00001, 0.50, 50, timedelta(hours=6)),
     "careers": ActorSpec("pk07007~ats-jobs-api", 0.001, 2.00, 40, timedelta(hours=24)),
     "linkedin_posts": ActorSpec("harvestapi~linkedin-post-search", 0.0015, 2.00, 20, timedelta(hours=24)),
+    # $0.0001 a job on the free tier (store listing, 2026-12-15).
+    "indeed": ActorSpec("valig~indeed-jobs-scraper", 0.0001, 0.50, 50, timedelta(hours=8)),
 }
 
 

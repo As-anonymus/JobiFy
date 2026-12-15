@@ -85,7 +85,7 @@ def test_connections_reports_apify(owner_client, session, fake_keyring):
     data = owner_client.get("/api/connections").json()["apify"]
     assert data["connected"] is False and data["cap_usd"] == 4.5 and data["used_usd"] == 1.23
     by = {s["portal"]: s for s in data["sources"]}
-    assert list(by) == ["linkedin", "careers", "linkedin_posts"]
+    assert list(by) == ["linkedin", "careers", "linkedin_posts", "indeed"]
     assert by["linkedin"]["label"] == "LinkedIn" and by["linkedin"]["used_usd"] == 1.0
     assert by["linkedin"]["sub_budget_usd"] == 0.5 and by["linkedin"]["health"] == "ok"
     assert by["careers"]["health"] == "needs_token" and by["careers"]["sub_budget_usd"] == 2.0

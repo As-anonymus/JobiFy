@@ -1,0 +1,198 @@
+{
+ "_note": "valig~indeed-jobs-scraper, country=in title='data scientist' location=Pune, 2026-12-15; trimmed; first salary and last two rows are made up for tests",
+ "items": [
+  {
+   "key": "f9a2025eb95f980d",
+   "url": "https://in.indeed.com/viewjob?jk=f9a2025eb95f980d",
+   "title": "Data Analytics Senior Analyst - C12 - PUNE",
+   "jobUrl": "https://jobs.citi.com/job/pune/data-analytics-senior-analyst-c12-pune/287/104602951296",
+   "datePublished": "2026-12-14T06:00:00.000Z",
+   "expired": false,
+   "location": {
+    "countryName": "India",
+    "countryCode": "IN",
+    "admin1Code": "MH",
+    "admin2Code": "1259229",
+    "admin3Code": "PNQ",
+    "admin4Code": "",
+    "city": "",
+    "postalCode": "411001",
+    "streetAddress": "Onyx Tower, 37/3 Ghorpadi, Nr. Westin Hotel, North Koregaon Park Main Road",
+    "latitude": 18.538269,
+    "longitude": 73.90704
+   },
+   "employer": {
+    "name": "Citi",
+    "companyPageUrl": "https://in.indeed.com/cmp/Citi",
+    "ratingsValue": 3.9,
+    "ratingsCount": 20525
+   },
+   "baseSalary": {
+    "min": 1500000,
+    "max": 2500000,
+    "unitOfWork": "YEAR",
+    "currencyCode": "INR"
+   },
+   "jobTypes": {
+    "CF3CP": "Full-time"
+   },
+   "attributes": {
+    "2WAGY": "Risk assessments",
+    "3GFNE": "Statistics",
+    "3N6YN": "Technical troubleshooting",
+    "3P5PM": "Solution development"
+   },
+   "description": {
+    "text": "Job Overview\n\nThe Data Analytics Senior Analyst is a seasoned professional role. Applies in-depth disciplinary knowledge, contributing to the development of new techniques and the improvement of processes and work-flow for the area or function. Integrates subject matter and industry expertise within"
+   }
+  },
+  {
+   "key": "ca7da5019fb84c13",
+   "url": "https://in.indeed.com/viewjob?jk=ca7da5019fb84c13",
+   "title": "Tech Lead - Data Science",
+   "jobUrl": "https://click.appcast.io/t/5uviOn0kx5krBDNAO8Acqzm13dkGf2zdcdyGWPRw1jw=",
+   "datePublished": "2026-12-14T06:00:00.000Z",
+   "expired": false,
+   "location": {
+    "countryName": "India",
+    "countryCode": "IN",
+    "admin1Code": "MH",
+    "admin2Code": "1259229",
+    "admin3Code": "PNQ",
+    "admin4Code": "",
+    "city": "",
+    "postalCode": "",
+    "streetAddress": "",
+    "latitude": 18.518744,
+    "longitude": 73.86022
+   },
+   "employer": {
+    "name": "Johnson Controls",
+    "companyPageUrl": "https://in.indeed.com/cmp/Johnson-Controls",
+    "ratingsValue": 3.6,
+    "ratingsCount": 8764
+   },
+   "baseSalary": {
+    "min": null,
+    "max": null,
+    "unitOfWork": null,
+    "currencyCode": null
+   },
+   "jobTypes": {
+    "CF3CP": "Full-time"
+   },
+   "attributes": {
+    "2GB9E": "Containerisation systems",
+    "2RKFR": "TensorFlow",
+    "2WAGY": "Risk assessments",
+    "33GS9": "Master's degree \u2013 Engineering or Technology"
+   },
+   "description": {
+    "text": "Job Description\n\nAbout the Role\n\nWe are hiring a Tech Lead - Data Scientist to play a key role in building our Agentic AI Platform \u2014 a system of autonomous, tool-using AI agents that plan, reason, and execute complex business workflows end-to-end. The ideal candidate combines strong ML fundamentals "
+   }
+  },
+  {
+   "key": "4e4a4336f21c7876",
+   "url": "https://in.indeed.com/viewjob?jk=4e4a4336f21c7876",
+   "title": "OCI Enterprise Agentic AI Lead",
+   "jobUrl": "http://in.indeed.com/job/oci-enterprise-agentic-ai-lead-4e4a4336f21c7876",
+   "datePublished": "2026-12-15T04:35:48.279Z",
+   "expired": false,
+   "location": {
+    "countryName": "India",
+    "countryCode": "IN",
+    "admin1Code": "MH",
+    "admin2Code": "1259229",
+    "admin3Code": "PNQ",
+    "admin4Code": "",
+    "city": "",
+    "postalCode": "",
+    "streetAddress": "",
+    "latitude": 18.518744,
+    "longitude": 73.86022
+   },
+   "employer": {
+    "name": "OMFYS Technologies India Pvt.Ltd",
+    "companyPageUrl": "https://in.indeed.com/cmp/Omfys-Technologies-India-Pvt.ltd-1",
+    "ratingsValue": 0,
+    "ratingsCount": 0
+   },
+   "baseSalary": {
+    "min": null,
+    "max": null,
+    "unitOfWork": null,
+    "currencyCode": null
+   },
+   "jobTypes": {
+    "CF3CP": "Full-time"
+   },
+   "attributes": {
+    "62427": "Database systems",
+    "2QMNT": "BCS",
+    "2RJ4Q": "Cost management",
+    "38T52": "Regression testing implementation"
+   },
+   "description": {
+    "text": "*OCI Enterprise Agentic AI Lead *\n\n*JOB DESCRIPTION *\n\n*Job Title: OCI Enterprise Agentic AI Lead *\n\n*About the Role *\n\nWe are seeking a Senior Technical Leader with deep, hands-on experience designing, building, and delivering end-to-end enterprise Agentic AI applications on Oracle Cloud Infrastruc"
+   }
+  },
+  {
+   "key": "52fd06e849291450",
+   "url": "https://in.indeed.com/viewjob?jk=52fd06e849291450",
+   "title": "AI DevOps Engineer",
+   "jobUrl": "https://onehealthineers.wd3.myworkdayjobs.com/SHSJB/job/PUN-MIC-T-4/AI-DevOps-Engineer_R-31066",
+   "datePublished": "2026-12-14T06:00:00.000Z",
+   "expired": false,
+   "location": {
+    "countryName": "India",
+    "countryCode": "IN",
+    "admin1Code": "MH",
+    "admin2Code": "1259229",
+    "admin3Code": "PNQ",
+    "admin4Code": "",
+    "city": "",
+    "postalCode": "",
+    "streetAddress": "Magarpatta Inner Circle",
+    "latitude": 18.518744,
+    "longitude": 73.86022
+   },
+   "employer": {
+    "name": "Siemens Healthineers",
+    "companyPageUrl": "https://in.indeed.com/cmp/Siemens-Healthineers",
+    "ratingsValue": 3.8,
+    "ratingsCount": 546
+   },
+   "baseSalary": {
+    "min": null,
+    "max": null,
+    "unitOfWork": null,
+    "currencyCode": null
+   },
+   "jobTypes": {
+    "CF3CP": "Full-time"
+   },
+   "attributes": {
+    "2GB9E": "Containerisation systems",
+    "33GS9": "Master's degree \u2013 Engineering or Technology",
+    "3N6YN": "Technical troubleshooting",
+    "3P5PM": "Solution development"
+   },
+   "description": {
+    "text": "Join us in pioneering breakthroughs in healthcare. For everyone. Everywhere. Sustainably.\n\nOur inspiring and caring environment forms a global community that celebrates diversity and individuality. We encourage you to step beyond your comfort zone, offering resources and flexibility to foster your p"
+   }
+  },
+  {
+   "result_type": "error",
+   "message": "rate limited"
+  },
+  {
+   "key": "deadbeef00000000",
+   "title": "Expired role",
+   "employer": {
+    "name": "X"
+   },
+   "expired": true,
+   "url": "https://in.indeed.com/viewjob?jk=deadbeef00000000"
+  }
+ ]
+}

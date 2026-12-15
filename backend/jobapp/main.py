@@ -15,7 +15,7 @@ from jobapp.api import activity as activity_api, analytics as analytics_api, pus
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.browser import BrowserManager
-from jobapp.portals.apify_sources import CareersSource, LinkedInJobsSource, LinkedInPostsSource
+from jobapp.portals.apify_sources import CareersSource, IndeedJobsSource, LinkedInJobsSource, LinkedInPostsSource
 from jobapp.portals.linkedin.adapter import LinkedInAdapter
 from jobapp.portals.workday.adapter import WorkdayAdapter
 from jobapp.portals.greenhouse.adapter import GreenhouseAdapter
@@ -61,7 +61,8 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     apply_adapters["linkedin"] = LinkedInAdapter(browser, settings, lambda: Session(engine))
     sources = {s.name: s for s in (LinkedInJobsSource(apify_client, lambda: Session(engine)),
                                    CareersSource(apify_client, lambda: Session(engine)),
-                                   LinkedInPostsSource(apify_client, lambda: Session(engine)))}
+                                   LinkedInPostsSource(apify_client, lambda: Session(engine)),
+                                   IndeedJobsSource(apify_client, lambda: Session(engine)))}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

@@ -155,7 +155,7 @@ def apply_portal(job: Job) -> str:
     return job.external_kind if job.external_kind in HANDOFF_KINDS else job.portal
 
 
-SOURCE_LABELS = {"linkedin": "LinkedIn", "careers": "Company careers", "linkedin_posts": "LinkedIn post"}
+SOURCE_LABELS = {"linkedin": "LinkedIn", "careers": "Company careers", "linkedin_posts": "LinkedIn post", "indeed": "Indeed"}
 # The portals whose jobs the apply queue can work (an adapter with `apply`); every other portal's
 # jobs are applied by the owner on the site.
 APPLY_PORTALS = ("naukri", "workday", "greenhouse")

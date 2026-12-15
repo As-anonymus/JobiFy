@@ -59,6 +59,7 @@ const PORTAL_LABELS: Record<string, string> = {
   linkedin: "LinkedIn",
   careers: "Company careers",
   linkedin_posts: "LinkedIn posts",
+  indeed: "Indeed",
 };
 const portalLabel = (p: string) => PORTAL_LABELS[p] ?? chipLabel(p);
 const csv = (v: string | null) => (v ? v.split(",").map((x) => x.trim()).filter(Boolean) : []);
