@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 - **Instahyre**: the robot reads your Instahyre *matching* feed (Instahyre's own picks for your profile), filters it through your search profile, and applies with Instahyre's one-click **Apply now**. Starts in Review (turn on auto-apply per profile); 15 a day, 3–8 minutes apart. Sign in once with `.venv/bin/python -m jobapp.portals.instahyre.login`.
+- Home's source cards show each site's own icon (bundled with the app; the letter badge stays for company careers).
 
 ## [0.7.0] - 2026-12-15
 
