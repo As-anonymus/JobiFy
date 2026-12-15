@@ -326,3 +326,12 @@ async def test_indeed_runs_in_its_own_edge_profile(monkeypatch, tmp_path):
     assert (tmp_path / "browser" / "indeed-edge").is_dir()
     await bm.context("naukri")
     assert pw.kwargs["channel"] == "chrome"
+
+
+async def test_every_portal_browser_keeps_its_security_sandbox(monkeypatch, tmp_path):
+    """Playwright launches Chromium with --no-sandbox unless told otherwise; the robots visit arbitrary
+    company sites, so the sandbox stays on (owner spotted Chrome's warning, 2026-12-15)."""
+    pw = FakePw([])
+    _patch(monkeypatch, pw, [])
+    await BrowserManager(tmp_path).context("workday")
+    assert pw.kwargs["chromium_sandbox"] is True

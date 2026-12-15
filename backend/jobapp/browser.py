@@ -95,6 +95,8 @@ class BrowserManager:
             ctx = await self._pw.chromium.launch_persistent_context(
                 str(user_data_dir),
                 channel=channel,
+                # Playwright turns Chrome's sandbox off unless asked; the robots open arbitrary company sites.
+                chromium_sandbox=True,
                 headless=self._headless,
                 **screen,
                 # Take over streams the tab to the phone while the window may sit behind others: keep the
@@ -138,7 +140,7 @@ class BrowserManager:
                 return self._render
             if self._pw is None:
                 self._pw = await async_playwright().start()
-            self._render = await self._pw.chromium.launch(channel="chrome", headless=True)
+            self._render = await self._pw.chromium.launch(channel="chrome", headless=True, chromium_sandbox=True)
             return self._render
 
     def _forget(self, portal: str, ctx: BrowserContext) -> None:
