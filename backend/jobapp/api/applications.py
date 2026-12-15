@@ -188,10 +188,14 @@ def set_interview(app_id: int, body: InterviewIn, session: Session = Depends(get
 
 @router.post("/applications/{app_id}/skip", response_model=ApplicationCard)
 def skip(app_id: int, session: Session = Depends(get_session)):
-    return _change(session, _get(session, app_id), (*REVIEW_STATUSES, "failed"), "skipped", "skipped", "owner")
+    app = _get(session, app_id)
+    # A queued job (not yet picked up by the robot) can be skipped too; Undo puts it back in the queue.
+    return _change(session, app, (*REVIEW_STATUSES, "failed", "queued"), "skipped", "skipped", "owner",
+                   event_detail=FROM_QUEUE if app.status == "queued" else "")
 
 
 UNSKIP_WINDOW = timedelta(minutes=10)
+FROM_QUEUE = "from the queue"
 
 
 @router.post("/applications/{app_id}/unskip", response_model=ApplicationCard)
@@ -201,7 +205,7 @@ def unskip(app_id: int, session: Session = Depends(get_session)):
     if (app.status != "skipped" or latest is None or latest.kind != "skipped" or latest.source != "owner"
             or now_utc() - latest.at > UNSKIP_WINDOW):
         raise HTTPException(status_code=409, detail="Can't undo")
-    restored = "needs_answer" if app.pending_questions else "matched"
+    restored = "queued" if latest.detail == FROM_QUEUE else "needs_answer" if app.pending_questions else "matched"
     return _change(session, app, ("skipped",), restored, "unskipped", "owner")
 
 

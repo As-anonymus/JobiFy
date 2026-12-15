@@ -27,6 +27,17 @@ def test_skip_then_conflict(owner_client, make_application):
     assert owner_client.post("/api/applications/9999/skip").status_code == 404
 
 
+def test_a_queued_job_can_be_skipped_and_undo_puts_it_back_in_the_queue(owner_client, make_application):
+    a = make_application(status="queued")
+    assert owner_client.post(f"/api/applications/{a.id}/skip").json()["status"] == "skipped"
+    assert owner_client.post(f"/api/applications/{a.id}/unskip").json()["status"] == "queued"
+
+
+def test_a_job_the_robot_is_applying_to_cannot_be_skipped(owner_client, make_application):
+    a = make_application(status="applying")
+    assert owner_client.post(f"/api/applications/{a.id}/skip").status_code == 409
+
+
 def test_mark_applied_adds_event_and_chip(owner_client, make_application):
     a = make_application(status="matched")
     card = owner_client.post(f"/api/applications/{a.id}/mark-applied").json()

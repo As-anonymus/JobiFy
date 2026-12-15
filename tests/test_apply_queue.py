@@ -935,3 +935,30 @@ async def test_one_job_failing_again_and_again_never_stops_the_site(session, mak
         row.status = "queued"  # the owner taps Retry
         session.commit()
     assert session.get(PortalState, "naukri").health == "ok"
+
+
+async def test_a_job_the_owner_skips_just_as_the_robot_picks_it_up_is_not_applied(session, make_application, make_queue):
+    """The robot claims a job only while it is still queued: a Skip in between wins."""
+    from sqlalchemy import event, text
+    from sqlalchemy.orm import Session as OrmSession
+
+    app = make_application(status="queued")
+    adapter = FakeApplyAdapter([ApplyResult("applied")])
+    q = make_queue(adapter)
+    engine = session.get_bind()
+    fired = []
+
+    def owner_skips(state):  # just before the robot's claim is written, the owner's Skip lands
+        if state.is_update and not fired:
+            fired.append(1)
+            with engine.begin() as conn:
+                conn.execute(text("update applications set status='skipped' where id=:i"), {"i": app.id})
+
+    event.listen(OrmSession, "do_orm_execute", owner_skips)
+    try:
+        await _run_n(session, q, 1)
+    finally:
+        event.remove(OrmSession, "do_orm_execute", owner_skips)
+    session.expire_all()
+    assert session.get(Application, app.id).status == "skipped"
+    assert len(adapter.results) == 1  # the robot never applied

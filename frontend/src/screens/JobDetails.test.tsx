@@ -287,6 +287,19 @@ describe("JobDetails", () => {
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/unskip"]));
   });
 
+  test("a queued job can be skipped from its screen, with Undo back to the queue", async () => {
+    const QUEUED = { ...MATCHED, status: "queued" as const, chips: ["queued"] };
+    const calls = await openDetails(QUEUED, {
+      "POST /api/applications/5/skip": { ...QUEUED, status: "skipped" },
+      "POST /api/applications/5/unskip": QUEUED,
+    });
+    noButton("Apply");
+    await userEvent.click(button("Skip"));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/skip"]));
+    await userEvent.click(await within(await screen.findByRole("status")).findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/5/unskip"]));
+  });
+
   test("mark applied on a company-site job", async () => {
     const calls = await openDetails({ ...MATCHED, job: EXTERNAL }, { "POST /api/applications/5/mark-applied": { ...MATCHED, status: "applied" } });
     await userEvent.click(button("Mark applied"));

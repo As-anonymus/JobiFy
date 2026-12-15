@@ -353,6 +353,9 @@ export default function JobDetails({ back, backLabel = "Back" }: {
         </>
       );
     }
+  } else if (data.status === "queued") {
+    // Waiting for the robot: it can still be taken out of the queue (Undo puts it back).
+    bar = <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>;
   }
 
   return (

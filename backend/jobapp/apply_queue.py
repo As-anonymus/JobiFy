@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from . import mailer, push
@@ -326,8 +326,14 @@ class ApplyQueue:
                     select(func.min(Application.retry_at)).join(Job, Job.id == Application.job_id)
                     .where(routed_to(portal), Application.status == "queued", Application.retry_at > now))
         app_id = app.id
-        app.status, app.updated_at = ("takeover" if takeover else "applying"), now
+        # Claimed only while it is still in the status it was found in: an owner's Skip a moment ago wins.
+        claimed = session.execute(
+            update(Application).where(Application.id == app_id, Application.status == app.status)
+            .values(status="takeover" if takeover else "applying", updated_at=now)
+            .execution_options(synchronize_session=False)).rowcount
         session.commit()  # committed before the apply is awaited, so nothing else can pick this job
+        if not claimed:
+            return now  # look again for the next job
 
         # From here on every exit except cancellation (shutdown; start() requeues) leaves the job
         # out of `applying`.
