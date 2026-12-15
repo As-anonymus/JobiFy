@@ -488,3 +488,18 @@ def test_date_question_answers_keep_their_granularity(session):
     session.flush()
     e = record_answer(session, Question("Work Experience — To", "date", ("month",)), "2024-07")
     assert e is old and (e.kind, e.answer) == ("month", "2024-07")
+
+
+def test_a_list_answer_is_used_as_written_for_a_type_in_question():
+    # Live Naukri 2026-12-15 (Novotree): "current CTC in Lacs" was saved from a list question, then
+    # asked as a type-in one. It was re-asked three times; a list answer has nothing to match without options.
+    from jobapp.answers import AnswerBank, Question
+    from jobapp.models import AnswerEntry
+    e = AnswerEntry(id=9, label="What is your current CTC in Lacs per annum?", answer="18",
+                    aliases=["what is your current ctc in lacs per annum"], kind="choice", sensitive=False)
+    bank = AnswerBank([e])
+    got = bank.resolve(Question("What is your current CTC in Lacs per annum?", "text"))
+    assert got is not None and (got.entry_id, got.value) == (9, "18")
+    assert bank.resolve(Question("What is your current CTC in Lacs per annum?", "number")).value == "18"
+    # with options it must still be one of them
+    assert bank.resolve(Question("What is your current CTC in Lacs per annum?", "choice", ("10-15", "15-20"))) is None

@@ -172,7 +172,9 @@ class AnswerBank:
             if not parts or any(m is None for m in mapped):
                 return None
             return Resolved(e.id, tuple(mapped))
-        if q.kind == "choice" or e.kind == "choice":
+        # A list answer for a type-in question (no options to match) is used as written (live Naukri
+        # 2026-12-15: a question saved from a list, then asked as text, was re-asked forever).
+        if q.kind == "choice" or (e.kind == "choice" and q.options):
             opt = _map_option(answer, q.options)
             return Resolved(e.id, opt) if opt else None
         if q.kind == "number" or e.kind == "number":

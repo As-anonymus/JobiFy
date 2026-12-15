@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Fixed
 - Answer bank: **Edit** opens the form in place of the row you tapped (scrolled into view), not above
   the list, and editing another row closes the first.
+- Answers saved from a pick-from-a-list question are used as written when a site asks the same
+  question as a type-in field. Before, the app asked again and again (Naukri, current/expected CTC).
 
 ## [0.6.3] - 2026-12-14
 
