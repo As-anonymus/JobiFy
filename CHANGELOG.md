@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Security
+- The app's browsers now keep Chrome's security sandbox on; the automation library had been launching them with it off.
+
 ### Fixed
 - Answer bank: **Edit** opens the form in place of the row you tapped (scrolled into view), not above
   the list, and editing another row closes the first.
