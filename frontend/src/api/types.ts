@@ -332,7 +332,7 @@ export interface ApifyConnection {
 
 export interface Connections {
   apify?: ApifyConnection; // absent from an older backend
-  ai?: { provider: "openai" | "gemini" | "xai" | null; model: string | null; connected: boolean }; // absent from an older backend
+  ai?: { provider: "openai" | "gemini" | "xai" | "local" | null; model: string | null; connected: boolean }; // absent from an older backend
   google: boolean;
   gmail: { connected: boolean; can_send?: boolean };
   workday_tenants: { tenant: string; has_password: boolean }[];

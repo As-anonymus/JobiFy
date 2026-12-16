@@ -1,4 +1,4 @@
-"""AI provider client (OpenAI, xAI, Gemini) over plain httpx. The key is only ever sent in a header and
+"""AI provider client (OpenAI, xAI, Gemini, or a local model on this Mac via Ollama) over plain httpx. The key is only ever sent in a header and
 never appears in an exception, log line or response: errors are mapped to fixed safe messages."""
 from __future__ import annotations
 
@@ -8,13 +8,15 @@ import httpx
 
 from .config import get_secret
 
-PROVIDERS = ("openai", "gemini", "xai")
+PROVIDERS = ("openai", "gemini", "xai", "local")
+KEYLESS = ("local",)  # Ollama on 127.0.0.1: nothing leaves the Mac, no key
 TIMEOUT_S = 90.0
 
 _BASES = {
     "openai": "https://api.openai.com/v1",
     "xai": "https://api.x.ai/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
+    "local": "http://127.0.0.1:11434/v1",
 }
 
 
@@ -41,6 +43,8 @@ class AIClient:
     def _headers(self) -> dict[str, str]:
         if self.provider == "gemini":
             return {"x-goog-api-key": self._key}
+        if self.provider in KEYLESS:
+            return {}
         return {"Authorization": f"Bearer {self._key}"}
 
     async def _request(self, method: str, url: str, **kw) -> dict:
@@ -103,6 +107,8 @@ def configured_client(session, http: httpx.AsyncClient | None = None) -> AIClien
     settings = session.get(AppSettings, 1)
     if settings is None or not settings.ai_provider:
         return None
+    if settings.ai_provider in KEYLESS:
+        return AIClient(settings.ai_provider, "", settings.ai_model, http)
     try:
         key = get_secret("ai_key")
     except RuntimeError:

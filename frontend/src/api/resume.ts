@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiSend } from "./client";
 
-export type AiProvider = "openai" | "gemini" | "xai";
+export type AiProvider = "openai" | "gemini" | "xai" | "local";
 
 export const AI_PROVIDERS: { value: AiProvider; label: string }[] = [
   { value: "openai", label: "OpenAI" },
   { value: "gemini", label: "Gemini" },
   { value: "xai", label: "xAI" },
+  { value: "local", label: "Local (on this Mac, free)" },
 ];
 
 /** The `ai` block of `GET /api/connections`. The key itself is never sent. */

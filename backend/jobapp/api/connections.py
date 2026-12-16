@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from jobapp.ai import PROVIDERS, AIClient, AIError, configured_client
+from jobapp.ai import KEYLESS, PROVIDERS, AIClient, AIError, configured_client
 from jobapp.apify import ACTORS, DEFAULT_CAP_USD, _month
 from jobapp.auth import require_owner
 from jobapp.config import delete_secret, has_secret, set_secret
@@ -59,7 +59,7 @@ def _ai(session: Session) -> dict:
     settings = session.get(AppSettings, 1)
     provider = settings.ai_provider if settings else None
     return {"provider": provider, "model": settings.ai_model if settings else None,
-            "connected": bool(provider) and has_secret("ai_key")}
+            "connected": bool(provider) and (provider in KEYLESS or has_secret("ai_key"))}
 
 
 class AiIn(BaseModel):
@@ -130,6 +130,8 @@ def put_ai(body: AiIn, session: Session = Depends(get_session)) -> Response:
     if settings is None:
         settings = AppSettings(id=1)
         session.add(settings)
+    if body.provider in KEYLESS:
+        key = None  # nothing to store; any old cloud key is dropped below
     if key is not None:
         if not key.isascii():
             raise HTTPException(status_code=400, detail="Key contains characters an API key can't have")

@@ -48,6 +48,21 @@ test("AI row: unconnected shows AI key, Load models puts the key then lists mode
   expect(calls).toContainEqual(["PUT", "/api/connections/ai", { provider: "gemini", key: "secret-123" }]);
 });
 
+test("AI row: Local (on this Mac) asks for no key and lists the Mac's models", async () => {
+  const calls = mockFetch({
+    ...BASE,
+    "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [], ai: { provider: null, model: null, connected: false } },
+    "PUT /api/connections/ai": 204,
+    "/api/connections/ai/models?provider=local": { models: ["gemma-small"] },
+  });
+  renderAt("/profile");
+  await userEvent.selectOptions(await screen.findByLabelText("AI provider", { selector: "select" }), "local");
+  expect(screen.queryByLabelText("AI key")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Load models" }));
+  expect(await screen.findByRole("option", { name: "gemma-small" })).toBeInTheDocument();
+  expect(calls).toContainEqual(["PUT", "/api/connections/ai", { provider: "local" }]);
+});
+
 test("Tailor flow: generate, preview, save, then the versions list shows the new version", async () => {
   const routes: Record<string, unknown> = jobRoutes({
     "POST /api/jobs/1/tailor": DRAFT,

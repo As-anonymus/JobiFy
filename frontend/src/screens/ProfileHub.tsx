@@ -304,6 +304,7 @@ function AiRow({ ai }: { ai: AiConnection }) {
     onError,
   });
   const label = AI_PROVIDERS.find((p) => p.value === ai.provider)?.label;
+  const keyless = provider === "local"; // Ollama on this Mac: no key, nothing leaves the Mac
   return (
     <>
       <div className="set">
@@ -319,13 +320,13 @@ function AiRow({ ai }: { ai: AiConnection }) {
         className="btns"
         onSubmit={(e) => {
           e.preventDefault();
-          if (key.trim() || ai.connected) connect.mutate();
+          if (keyless || key.trim() || ai.connected) connect.mutate();
         }}
       >
         <select aria-label="AI provider" value={provider} onChange={(e) => setProvider(e.target.value as AiProvider)}>
           {AI_PROVIDERS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </select>
-        <input
+        {!keyless && <input
           type="password"
           autoComplete="off"
           aria-label={ai.connected ? "Replace key" : "AI key"}
@@ -333,8 +334,8 @@ function AiRow({ ai }: { ai: AiConnection }) {
           maxLength={300}
           value={key}
           onChange={(e) => setKey(e.target.value)}
-        />
-        <button type="submit" className="btn sec" disabled={(!key.trim() && !ai.connected) || connect.isPending}>Load models</button>
+        />}
+        <button type="submit" className="btn sec" disabled={(!keyless && !key.trim() && !ai.connected) || connect.isPending}>Load models</button>
       </form>
       {models.length > 0 && (
         <div className="btns">
