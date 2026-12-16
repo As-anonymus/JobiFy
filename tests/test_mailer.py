@@ -420,3 +420,20 @@ async def test_an_owner_composed_mail_goes_out_as_written_and_applies_a_post(wor
     assert "Current CTC: 23" in msg.get_body().get_content()
     assert [p.get_payload(decode=True) for p in msg.walk() if p.get_filename()] == [PDF]  # the resume, byte for byte
     assert fresh(world, Application, a.id).status == "applied"  # the post asked for an email: that's the application
+
+
+async def test_an_owner_composed_mail_goes_now_even_with_automatic_emails_off_and_out_of_hours(world):
+    s = world.session.get(AppSettings, 1)
+    s.mail_enabled, s.paused = False, True
+    world.clock.now = MON.replace(hour=23)
+    a = world.app(status="matched")
+    auto = world.app(status="applied")
+    world.session.add_all([
+        Mail(application_id=a.id, to_addr="rec@acme.test", source="owner", state="pending", subject="Application",
+             body="Hello, please find my resume attached.\n\nRegards,\nTest Owner"),
+        Mail(application_id=auto.id, to_addr="hr@acme.test", source="auto", state="pending", subject="x", body=""),
+    ])
+    world.session.commit()
+    assert (await world.worker().run_once())["sent"] == 1  # the owner's, not the automatic one
+    assert [m["msg"]["To"] for m in world.gmail.sent] == ["rec@acme.test"]
+    assert world.session.scalar(select(Mail.state).where(Mail.application_id == auto.id)) == "pending"

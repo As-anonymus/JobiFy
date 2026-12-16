@@ -33,7 +33,7 @@ test("shows segment counts and switches segments", async () => {
 test("shows the off banner when recruiter emails are off", async () => {
   mockFetch({ ...ME, "/api/settings/app": { ...SETTINGS, mail_enabled: false }, "/api/mail?state=waiting": list([]) });
   renderAt("/tracker/mail");
-  expect(await screen.findByText(/Recruiter emails are off — turn on in Profile → Connections/)).toBeInTheDocument();
+  expect(await screen.findByText(/Recruiter emails are off — turn on in Profile → Email & AI/)).toBeInTheDocument();
 });
 
 test("shows the queued line", async () => {

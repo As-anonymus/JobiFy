@@ -830,3 +830,18 @@ a.fr:hover { background: var(--surface2); }
 
 /* "Same as <saved answer>? Use it" under a Needs answer question */
 .same-as { margin-top: 8px; }
+
+/* Profile: folded settings and compact rows */
+.fold { border-bottom: 1px solid var(--line); }
+.fold:last-child { border-bottom: 0; }
+.fold > summary { list-style: none; cursor: pointer; border-bottom: 0; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold-act { font-size: 13px; font-weight: 600; color: var(--accent, var(--muted)); flex: none; }
+.fold[open] .fold-act { color: var(--muted); }
+.fold-body { padding: 0 0 12px; display: grid; gap: 8px; }
+.fold-body .set:first-child { padding-top: 4px; }
+.set .dot { font-size: 10px; flex: none; }
+.dot.c-ok { color: var(--ok, #2e9d5b); }
+.dot.c-bad { color: var(--bad, #d14b4b); }
+.add-row { color: var(--accent, inherit); font-weight: 600; font-size: 14px; }
+.hub .about { margin-top: 12px; }

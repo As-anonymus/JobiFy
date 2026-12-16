@@ -20,7 +20,11 @@ function PostMailLink({ card, to }: { card: ApplicationCard; to: string }) {
       .replaceAll("{name}", me.data?.name ?? "");
   let href = `mailto:${to}?subject=${encodeURIComponent(`Application: ${card.job.title}`)}`;
   if (template.trim()) href += `&body=${encodeURIComponent(fill(template))}`;
-  return <a className="btn" href={href}>Open in mail app</a>;
+  return (
+    <a className="btn" href={href} title="Opens your phone's own mail app and account: no resume attached, not tracked">
+      Phone mail app (no resume)
+    </a>
+  );
 }
 
 /** Compose with AI for a post's mail invite: written, edited and sent from the app, so it's tracked. */

@@ -149,7 +149,7 @@ def ready(owner_client, settings, fake_keyring, monkeypatch):
 def test_generate_requires_ai_connection(owner_client, make_application):
     app = make_application()
     r = owner_client.post(f"/api/jobs/{app.id}/tailor", json={})
-    assert r.status_code == 409 and r.json()["detail"] == "Connect an AI provider in Profile › Connections"
+    assert r.status_code == 409 and r.json()["detail"] == "Connect an AI provider in Profile › Email & AI"
 
 
 def test_generate_save_flow(ready, session, settings, make_application):
@@ -249,7 +249,7 @@ def test_version_numbers_never_reused(ready, session, make_application):
 def test_generate_without_model_says_choose_a_model(owner_client, fake_keyring, make_application):
     owner_client.put("/api/connections/ai", json={"provider": "openai", "key": KEY})
     r = owner_client.post(f"/api/jobs/{make_application().id}/tailor", json={})
-    assert r.status_code == 409 and r.json()["detail"] == "Choose a model in Profile › Connections"
+    assert r.status_code == 409 and r.json()["detail"] == "Choose a model in Profile › Email & AI"
 
 
 def test_drafts_are_capped(ready, make_application):

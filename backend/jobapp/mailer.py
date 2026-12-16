@@ -162,6 +162,19 @@ class MailWorker:
         self._sleep = sleep
         self._rng = rng or random.Random()
         self._task: asyncio.Task | None = None
+        self._pass_lock = asyncio.Lock()  # a nudge and the loop never run a pass at once
+        self._nudged: asyncio.Task | None = None
+
+    def nudge(self) -> None:
+        """Run a pass now (the owner just pressed Send), without waiting for the loop's next one."""
+        if self._nudged is None or self._nudged.done():
+            self._nudged = asyncio.get_running_loop().create_task(self._nudge_pass())
+
+    async def _nudge_pass(self) -> None:
+        try:
+            await self.run_once()
+        except Exception:
+            log.exception("mail pass failed")
 
     def start(self) -> None:
         if self._task is None or self._task.done():
@@ -186,11 +199,20 @@ class MailWorker:
     # -- one pass -------------------------------------------------------------------------------------
 
     def _enabled(self) -> bool:
+        """On with the Recruiter emails switch, or while an email the owner wrote is waiting or awaiting a reply:
+        the switch governs automatic emails, never one the owner composed and sent."""
         with self._session_factory() as session:
             s = session.get(AppSettings, 1)
-            return bool(s and s.mail_enabled)
+            if s and s.mail_enabled:
+                return True
+            return session.scalar(select(Mail.id).where(Mail.body != "", Mail.state.in_(("pending", "sent")),
+                                                        Mail.replied_at.is_(None)).limit(1)) is not None
 
     async def run_once(self) -> dict:
+        async with self._pass_lock:
+            return await self._run_once()
+
+    async def _run_once(self) -> dict:
         stats = {"replies": 0, "cancelled": 0, "sent": 0, "followups": 0}
         if not self._enabled():
             return stats
@@ -294,24 +316,31 @@ class MailWorker:
             session.commit()
             return len(mails)
 
-    def _may_send(self, session: Session) -> bool:
+    def _may_send(self, session: Session, owner: bool = False) -> bool:
+        """Automatic emails need the switch, the hours, the cap and no pause. One the owner composed and sent
+        needs only Gmail's permission to send: they pressed Send."""
         s = session.get(AppSettings, 1)
+        if owner:
+            return bool(s and s.gmail_can_send)
         now = self._clock()
         return bool(s and s.mail_enabled and not s.paused and s.gmail_can_send and in_window(now)
                     and sent_today(session, now) < s.daily_mail_cap)
 
     async def _send_pending(self, client: GmailClient) -> int:
         with self._session_factory() as session:
-            if not self._may_send(session):
-                return 0
+            # The owner's own emails first, then automatic ones.
             ids = list(session.scalars(select(Mail.id).where(Mail.state == "pending")
-                                       .order_by(Mail.queued_at, Mail.id)))
+                                       .order_by(Mail.body == "", Mail.queued_at, Mail.id)))
         sent = 0
         for mail_id in ids:
-            if sent:
+            with self._session_factory() as session:
+                owner = bool((session.scalar(select(Mail.body).where(Mail.id == mail_id)) or "").strip())
+            if sent and not owner:
                 await self._sleep(self._rng.uniform(*SEND_GAP_SECONDS))
             with self._session_factory() as session:  # fresh state each time: a pause lands between mails
-                if not self._may_send(session):
+                if not self._may_send(session, owner=owner):
+                    if owner:
+                        continue
                     break
                 mail = session.get(Mail, mail_id)
                 if mail is None or mail.state != "pending":

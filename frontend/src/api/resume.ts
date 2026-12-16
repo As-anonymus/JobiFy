@@ -37,7 +37,7 @@ export interface TailorDraft {
   pdf_url: string;
 }
 
-export const CONNECT_AI_HINT = "Connect an AI provider in Profile › Connections";
+export const CONNECT_AI_HINT = "Connect an AI provider in Profile › Email & AI";
 
 export const versionsKey = ["resume-versions"] as const;
 export const promptKey = ["resume-prompt"] as const;

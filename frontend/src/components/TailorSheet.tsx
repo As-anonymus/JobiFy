@@ -79,7 +79,7 @@ export function TailorSheet({ open, onClose, appId, portal }: { open: boolean; o
       {error && (
         <p className="fail" role="alert">
           {error.status === 409 ? (
-            <>{CONNECT_AI_HINT}. <Link to="/profile#connections">Open Connections</Link></>
+            <>{CONNECT_AI_HINT}. <Link to="/profile#connections">Open Email & AI</Link></>
           ) : (
             error.message
           )}

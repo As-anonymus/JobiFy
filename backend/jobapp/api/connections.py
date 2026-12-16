@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/connections", tags=["connections"], dependencies
 MAX_TOKEN_LENGTH = 200
 MAX_CAP_USD = 5.0
 MAX_AI_KEY_LENGTH = 400
-CONNECT_AI_HINT = "Connect an AI provider in Profile › Connections"
+CONNECT_AI_HINT = "Connect an AI provider in Profile › Email & AI"
 
 
 class TokenIn(BaseModel):

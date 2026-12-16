@@ -59,7 +59,7 @@ test("AI source: switching to Local keeps the online key, picks the Mac's model 
   renderAt("/profile");
   const local = await screen.findByRole("button", { name: "Local (this Mac)" });
   expect(screen.getByRole("button", { name: "Online" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByText(/takes a little longer/)).toBeInTheDocument();
+  expect(screen.getByText(/free and private, but slower/)).toBeInTheDocument();
   await userEvent.click(local);
   await waitFor(() => expect(calls).toContainEqual(
     ["PUT", "/api/connections/ai/local", { use: true, model: "hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M" }]));
@@ -120,12 +120,12 @@ test("Naukri jobs show the note in the Tailor sheet", async () => {
 });
 
 test("a 409 from Generate shows the connect hint", async () => {
-  mockFetch(jobRoutes({ "POST /api/jobs/1/tailor": [409, { detail: "Connect an AI provider in Profile › Connections" }] }));
+  mockFetch(jobRoutes({ "POST /api/jobs/1/tailor": [409, { detail: "Connect an AI provider in Profile › Email & AI" }] }));
   renderAt("/job/1");
   await userEvent.click(await screen.findByRole("button", { name: "Tailor resume" }));
   await userEvent.click(await screen.findByRole("button", { name: "Generate" }));
-  expect(await screen.findByText(/Connect an AI provider in Profile › Connections/)).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Open Connections" })).toBeInTheDocument();
+  expect(await screen.findByText(/Connect an AI provider in Profile › Email & AI/)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Open Email & AI" })).toBeInTheDocument();
 });
 
 test("prompt editor saves and resets the default prompt", async () => {

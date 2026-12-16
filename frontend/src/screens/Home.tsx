@@ -389,7 +389,7 @@ export default function Home() {
                 chip="Apify token"
                 title={`${portalName(p.portal)} — ${p.last_error || "Apify token missing or invalid"}`}
                 sub="Jobs from this source are paused"
-                why="Add or replace the token under Profile → Connections."
+                why="Add or replace the token under Profile → Job sites → Apify."
                 action={<Link className="btn sec" to="/profile">Add token</Link>}
               />
             ))}

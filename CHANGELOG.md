@@ -7,6 +7,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+### Changed
+- **A cleaner Profile screen**, in four cards: **Job search** (search profiles, resume, answer bank), **Job sites**
+  (each site's status, hours and caps; Pacing; Workday and Greenhouse companies; Apify), **Email & AI** (Gmail,
+  recruiter emails and follow-ups, the AI switch) and **App** (name, theme, notifications, help, version). Forms
+  (tokens, keys, caps, follow-up text, name) stay folded under **Change** until you need them.
+- A LinkedIn post's mail-app button is now **Phone mail app (no resume)**: it opens your phone's own mail account,
+  which can't attach the resume or be tracked. **Compose with AI** sends from your connected Gmail with the resume.
+
+### Fixed
+- An email you compose and **Send** goes **right away** from your Gmail. It used to wait for the next mail pass,
+  and with automatic Recruiter emails off (or outside their hours, or paused) it would have waited forever. The
+  switch now governs only automatic emails; replies to yours are tracked either way.
+
 ## [1.0.0] - 2026-12-16
 
 The first stable release: the whole job hunt in one app on your Mac, used from your phone. From here, a major
@@ -281,7 +296,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/As-anonymus/JobiFy/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/As-anonymus/JobiFy/compare/v0.11.0...v1.0.0
 [0.11.0]: https://github.com/As-anonymus/JobiFy/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/As-anonymus/JobiFy/compare/v0.9.0...v0.10.0

@@ -66,7 +66,7 @@ async def draft_mail(app_id: int, request: Request, session: Session = Depends(g
         raise HTTPException(status_code=409, detail="An email was already queued for this job")
     client = configured_client(session, getattr(request.app.state, "ai_http", None))
     if client is None:
-        raise HTTPException(status_code=409, detail="Connect an AI provider in Profile › Connections")
+        raise HTTPException(status_code=409, detail="Connect an AI provider in Profile › Email & AI")
     try:
         return await draft(session, app, client)
     except DraftError as exc:
@@ -76,7 +76,8 @@ async def draft_mail(app_id: int, request: Request, session: Session = Depends(g
 
 
 @router.post("/applications/{app_id}/mail", status_code=201, response_model=MailOut)
-def send_mail(app_id: int, composed: ComposedIn | None = Body(default=None), session: Session = Depends(get_session)):
+def send_mail(app_id: int, request: Request, composed: ComposedIn | None = Body(default=None),
+              session: Session = Depends(get_session)):
     app = _app(session, app_id)
     if session.scalar(select(Mail.id).where(Mail.application_id == app_id)) is not None:
         raise HTTPException(status_code=409, detail="An email was already queued for this job")
@@ -104,4 +105,7 @@ def send_mail(app_id: int, composed: ComposedIn | None = Body(default=None), ses
         raise HTTPException(status_code=409, detail="An email was already queued for this job")
     session.commit()
     session.refresh(mail)
+    worker = getattr(request.app.state, "mail_worker", None)
+    if worker is not None and mail.body.strip():
+        worker.nudge()  # the owner pressed Send: go now, not at the next pass
     return mail_out(mail)

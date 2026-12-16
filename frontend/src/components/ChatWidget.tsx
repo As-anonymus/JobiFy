@@ -35,7 +35,7 @@ const SUGGESTIONS = [
   "How do follow-up emails work?",
   "What does Take over do?",
 ];
-const NO_AI = "Ask needs an AI key (Profile → Connections). These help sections may answer it:";
+const NO_AI = "Ask needs an AI key (Profile → Email & AI). These help sections may answer it:";
 const JOB_ROUTES = ["/tracker/:appId", "/job/:appId"];
 
 /** Guide sections that share a word (4+ letters) with the question, best first. */

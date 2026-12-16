@@ -104,7 +104,7 @@ async def ask(body: AskIn, request: Request, session: Session = Depends(get_sess
         reply = await client.complete(SYSTEM + _guide_text(), user)
     except AIAuthError:
         log.info("help ask: key rejected (question %d chars)", len(question))
-        raise HTTPException(status_code=502, detail="AI key rejected — check Profile → Connections") from None
+        raise HTTPException(status_code=502, detail="AI key rejected — check Profile → Email & AI") from None
     except AIError as e:
         log.info("help ask: AI error (question %d chars)", len(question))
         raise HTTPException(status_code=502, detail=str(e)) from None

@@ -55,7 +55,7 @@ export default function MailTracker() {
     <div className="screen">
       <Link to="/tracker" className="back">‹ Back to Tracker</Link>
       <h2>Recruiter emails</h2>
-      {off && <p className="xs muted">Recruiter emails are off — turn on in Profile → Connections</p>}
+      {off && <p className="xs muted">Recruiter emails are off — turn on in Profile → Email & AI</p>}
       {!!data?.counts.queued && <p className="xs muted">{data.counts.queued} waiting to send (weekdays 9–7)</p>}
       <Segmented<MailBucket>
         label="Mail state"

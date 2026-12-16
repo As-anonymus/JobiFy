@@ -32,7 +32,7 @@ DRAFT_TTL_S = 30 * 60
 MAX_PROMPT_CHARS = 8000
 MAX_DRAFTS = 10
 _save_lock = threading.Lock()
-CHOOSE_MODEL_HINT = "Choose a model in Profile › Connections"
+CHOOSE_MODEL_HINT = "Choose a model in Profile › Email & AI"
 EXPIRED = "Draft expired — generate again"
 
 

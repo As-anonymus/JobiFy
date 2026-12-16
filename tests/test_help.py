@@ -79,7 +79,7 @@ def test_unknown_source_ids_dropped(ask):
 
 def test_ask_without_ai_is_409(owner_client, fake_keyring):
     r = owner_client.post("/api/help/ask", json={"question": "hello"})
-    assert r.status_code == 409 and r.json()["detail"] == "Connect an AI provider in Profile › Connections"
+    assert r.status_code == 409 and r.json()["detail"] == "Connect an AI provider in Profile › Email & AI"
 
 
 def test_ask_rate_limited_429(ask):
@@ -116,7 +116,7 @@ def test_question_length_422(ask, q):
 def test_ai_auth_error_502(ask):
     ask.state["status"] = 401
     r = ask.post("/api/help/ask", json={"question": "q"})
-    assert r.status_code == 502 and r.json()["detail"] == "AI key rejected — check Profile → Connections"
+    assert r.status_code == 502 and r.json()["detail"] == "AI key rejected — check Profile → Email & AI"
 
 
 def test_ai_other_error_502(ask):

@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -39,26 +39,26 @@ function HubCard({ title, id: anchor, children }: { title: string; id?: string; 
   );
 }
 
-/** A card that is one link to an editor: the whole card is the tap target. */
-function LinkCard({ title, to, meta }: { title: string; to: string; meta: string }) {
-  const id = useId();
+/** A setting row whose editor stays folded away until tapped, so a card reads as short rows. */
+function Fold({ title, meta, open, children }: { title: string; meta: ReactNode; open?: boolean; children: ReactNode }) {
   return (
-    <section className="card hub" aria-labelledby={id}>
-      <Link to={to} className="hub-link">
+    <details className="fold" open={open}>
+      <summary className="set">
         <div className="main">
-          <h3 id={id} className="card-title">{title}</h3>
+          <div className="t">{title}</div>
           <div className="xs muted">{meta}</div>
         </div>
-        <span className="chev" aria-hidden="true">›</span>
-      </Link>
-    </section>
+        <span className="fold-act" aria-hidden="true">Change</span>
+      </summary>
+      <div className="fold-body">{children}</div>
+    </details>
   );
 }
 
 function SearchProfiles() {
   const { data, isError, error } = useQuery({ queryKey: ["profiles"], queryFn: () => apiGet<Profile[]>("/api/profiles") });
   return (
-    <HubCard title="Search profiles">
+    <>
       {isError && <p className="xs muted">{errorText(error)}</p>}
       {!data && !isError && <Skeleton lines={2} />}
       {data?.length === 0 && <p className="xs muted">No profiles yet.</p>}
@@ -71,10 +71,8 @@ function SearchProfiles() {
           <span className="chev" aria-hidden="true">›</span>
         </Link>
       ))}
-      <div className="btns">
-        <Link to="/profile/search/new" className="btn sec">+ New profile</Link>
-      </div>
-    </HubCard>
+      <Link to="/profile/search/new" className="row set add-row">+ New search profile</Link>
+    </>
   );
 }
 
@@ -83,15 +81,8 @@ function Resume() {
   const resume = useQuery({ queryKey: ["resume"], queryFn: () => apiGet<ResumeInfo>("/api/resume"), retry: false });
   const r = resume.data;
   return (
-    <HubCard title="Resume">
-      <div className="set">
-        <div className="main">
-          <div className="t">{r ? r.name : resume.isPending ? "…" : "—"}</div>
-          {r && <div className="xs muted">{fileSize(r.size_bytes)} · Updated {shortDate(r.modified_at)}</div>}
-        </div>
-      </div>
-      <SettingsLink to="/profile/resume" title="Versions & prompt" meta="Tailored resumes and the default prompt" />
-    </HubCard>
+    <SettingsLink to="/profile/resume" title="Resume"
+      meta={r ? `${r.name} · ${fileSize(r.size_bytes)} · updated ${shortDate(r.modified_at)} · versions & prompt` : resume.isPending ? "…" : "—"} />
   );
 }
 
@@ -101,7 +92,7 @@ function portalStatus(p: PortalHealth): string {
   return `Needs attention: ${p.health}${p.last_error ? ` — ${p.last_error}` : ""}`;
 }
 
-function Portals({ home }: { home: Home | undefined }) {
+function JobSites({ home, conns }: { home: Home | undefined; conns: Connections | undefined }) {
   const qc = useQueryClient();
   const { show } = useToast();
   const portals = (home?.worker.portals ?? []).filter((p) => isApplyPortal(p.portal));
@@ -117,7 +108,7 @@ function Portals({ home }: { home: Home | undefined }) {
     onError: (e) => show({ text: e instanceof Error ? e.message : "Request failed" }),
   });
   return (
-    <HubCard title="Portals & pacing">
+    <HubCard title="Job sites">
       {!home && <p className="xs muted">…</p>}
       {portals.map((p, i) => {
         const healthy = p.health === "ok";
@@ -125,14 +116,14 @@ function Portals({ home }: { home: Home | undefined }) {
         const hours = ps ? `Active ${ps.active_start}–${ps.active_end} · ` : "";
         return (
           <div key={p.portal}>
-            <div className="set">
+            <Link to="/profile/pacing" className="row set">
+              <span className={`dot ${healthy ? "c-ok" : "c-bad"}`} aria-hidden="true">●</span>
               <div className="main">
                 <div className="t">{SOURCE_LABELS[p.portal] ?? chipLabel(p.portal)}</div>
-                <div className="xs muted">{portalStatus(p)}</div>
-                <div className="xs muted">{hours}{p.applied_today} / {p.daily_apply_cap} today</div>
+                <div className="xs muted">{healthy ? "" : `${portalStatus(p)} · `}{hours}{p.applied_today}/{p.daily_apply_cap} today</div>
               </div>
-              <span className={`chip ${healthy ? "c-ok" : "c-bad"}`} aria-hidden="true">●</span>
-            </div>
+              <span className="chev" aria-hidden="true">›</span>
+            </Link>
             {(p.portal === "naukri" || p.portal === "linkedin") && !healthy && (
               <div className="btns">
                 <button type="button" className="btn pri" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
@@ -143,6 +134,11 @@ function Portals({ home }: { home: Home | undefined }) {
           </div>
         );
       })}
+      <SettingsLink to="/profile/pacing" title="Pacing" meta="Hours, daily caps and scan timing for every site" />
+      <SettingsLink to="/profile/workday" title="Workday companies"
+        meta={conns ? `${conns.workday_tenants.length} career sites · ${conns.workday_tenants.filter((t) => t.has_password).length} with an account` : "Career sites the app watches"} />
+      <SettingsLink to="/profile/greenhouse" title="Greenhouse companies" meta="Job boards the app watches" />
+      {conns?.apify && <ApifyRow key={String(conns.apify.cap_usd)} apify={conns.apify} />}
     </HubCard>
   );
 }
@@ -198,16 +194,8 @@ function ApifyRow({ apify }: { apify: ApifyConnection }) {
   const capValue = Number(cap);
   const capValid = cap.trim() !== "" && Number.isFinite(capValue) && capValue >= 0 && capValue <= 5;
   return (
-    <>
-      <div className="set">
-        <div className="main">
-          <div className="t">Apify</div>
-          <div className="xs muted">
-            {apify.connected ? `${usd(apify.used_usd)} of ${usd(apify.cap_usd)} this month` : "Not connected"}
-          </div>
-        </div>
-        {apify.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
-      </div>
+    <Fold title="Apify (LinkedIn, Indeed, careers feeds)" open={!apify.connected}
+      meta={apify.connected ? `${usd(apify.used_usd)} of ${usd(apify.cap_usd)} this month` : "Not connected"}>
       {(
         <form
           className="btns"
@@ -257,7 +245,7 @@ function ApifyRow({ apify }: { apify: ApifyConnection }) {
           </form>
         </>
       )}
-    </>
+    </Fold>
   );
 }
 
@@ -287,7 +275,7 @@ function AiSection({ ai }: { ai: AiConnection }) {
     <>
       <div className="set">
         <div className="main">
-          <div className="t">AI for emails and replies</div>
+          <div className="t">AI writing</div>
           <div className="xs muted">
             {local.use
               ? `Local (this Mac)${local.model ? ` · ${local.model.replace(/^hf\.co\/[^/]+\//, "")}` : " · no model chosen"}`
@@ -301,10 +289,7 @@ function AiSection({ ai }: { ai: AiConnection }) {
         <button type="button" className={`btn ${local.use ? "pri" : "sec"}`} aria-pressed={local.use}
           disabled={save.isPending} onClick={() => !local.use && void turnOn()}>Local (this Mac)</button>
       </div>
-      <p className="xs muted">
-        Local runs on this Mac: free, and your resume never leaves it. It takes a little longer, about 6–12 seconds
-        per email instead of 2–4. Your online key stays saved, so you can switch back any time.
-      </p>
+      <p className="xs muted">Local is free and private, but slower: about 6–12 seconds per email instead of 2–4.</p>
       {local.use && models.isError && <p className="xs">The local AI (Ollama) isn't running on this Mac.</p>}
       {local.use && models.data && models.data.models.length > 0 && (
         <div className="btns">
@@ -363,16 +348,8 @@ function AiRow({ ai }: { ai: AiConnection }) {
   });
   const label = AI_PROVIDERS.find((p) => p.value === ai.provider)?.label;
   return (
-    <>
-      <div className="set">
-        <div className="main">
-          <div className="t">AI provider</div>
-          <div className="xs muted">
-            {ai.connected ? `${label ?? ai.provider}${ai.model ? ` · ${ai.model}` : " · no model chosen"}` : "Not connected. Used to tailor your resume."}
-          </div>
-        </div>
-        {ai.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
-      </div>
+    <Fold title="Online provider" open={!ai.connected}
+      meta={ai.connected ? `${label ?? ai.provider}${ai.model ? ` · ${ai.model}` : " · no model chosen"}` : "Not connected"}>
       <form
         className="btns"
         onSubmit={(e) => {
@@ -415,7 +392,7 @@ function AiRow({ ai }: { ai: AiConnection }) {
           <button type="button" className="btn sec" disabled={remove.isPending} onClick={() => remove.mutate()}>Disconnect</button>
         </div>
       )}
-    </>
+    </Fold>
   );
 }
 
@@ -451,7 +428,7 @@ function MailSettings() {
       <div className="set">
         <div className="main">
           <div className="t">Recruiter emails</div>
-          <div className="xs muted">Email the recruiter after you apply, and follow up if there is no reply.</div>
+          <div className="xs muted">Email the recruiter after you apply</div>
         </div>
         <input
           type="checkbox"
@@ -462,6 +439,7 @@ function MailSettings() {
           onChange={(e) => save.mutate({ mail_enabled: e.target.checked })}
         />
       </div>
+      <Fold title="Follow-up" meta={`After ${days} ${days === 1 ? "day" : "days"} with no reply`}>
       <div className="set">
         <div className="main">
           <div className="t">Follow up after</div>
@@ -485,21 +463,14 @@ function MailSettings() {
           <button type="submit" className="btn sec" disabled={!dirty || save.isPending}>Save follow-up</button>
         </div>
       </form>
+      </Fold>
     </>
   );
 }
 
-function ConnectionsCard() {
-  const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
-  const conns = useQuery({ queryKey: ["connections"], queryFn: () => apiGet<Connections>("/api/connections") });
+function EmailAndAi({ conns }: { conns: UseQueryResult<Connections> }) {
   return (
-    <HubCard title="Connections" id="connections">
-      <div className="set">
-        <div className="main">
-          <div className="t">Google sign-in</div>
-          <div className="xs muted">{me.data?.email ?? "…"}</div>
-        </div>
-      </div>
+    <HubCard title="Email & AI" id="connections">
       {conns.isError && (
         <>
           <div className="set">
@@ -517,10 +488,10 @@ function ConnectionsCard() {
             <div className="main">
               <div className="t">Gmail</div>
               <div className="xs muted">
-                {conns.data.gmail.connected ? "Connected" : "Lets the app read Workday verification emails (read-only)."}
+                {conns.data.gmail.connected ? "Connected · sends your recruiter emails, reads replies" : "Sends recruiter emails and reads replies and verification codes"}
               </div>
             </div>
-            {conns.data.gmail.connected && <span className="chip c-ok" aria-hidden="true">●</span>}
+            {conns.data.gmail.connected && <span className="dot c-ok" aria-hidden="true">●</span>}
           </div>
           {!conns.data.gmail.connected && <ConnectGmail />}
           {conns.data.gmail.connected && !conns.data.gmail.can_send && (
@@ -532,19 +503,7 @@ function ConnectionsCard() {
             </div>
           )}
           {conns.data.gmail.connected && <MailSettings />}
-          {conns.data.apify && <ApifyRow key={String(conns.data.apify.cap_usd)} apify={conns.data.apify} />}
           {conns.data.ai && <AiSection key={`${conns.data.ai.provider}|${conns.data.ai.model}|${conns.data.ai.connected}`} ai={conns.data.ai} />}
-          <div className="set">
-            <div className="main">
-              <div className="t">Workday accounts</div>
-              {conns.data.workday_tenants.length === 0 && <div className="xs muted">None yet</div>}
-              {conns.data.workday_tenants.map((t) => (
-                <div className="xs muted" key={t.tenant}>
-                  <span>{t.tenant}</span> · <span>{t.has_password ? "account ✓" : "no account yet"}</span>
-                </div>
-              ))}
-            </div>
-          </div>
         </>
       )}
     </HubCard>
@@ -590,6 +549,7 @@ function OwnerName() {
   });
   const dirty = !!app.data && name.trim() !== (app.data.owner_name ?? "");
   return (
+    <Fold title="Your name" meta={app.data?.owner_name || "Shown in the greeting and your emails"}>
     <form
       className="owner-form"
       onSubmit={(e) => {
@@ -597,31 +557,30 @@ function OwnerName() {
         if (dirty) save.mutate();
       }}
     >
-      <label className="xs muted" htmlFor="owner-name">Owner name</label>
+      <label className="sr-only" htmlFor="owner-name">Owner name</label>
       <div className="btns">
         <input id="owner-name" maxLength={80} autoComplete="off" placeholder="Shown in the greeting" disabled={!app.data} value={name} onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="btn sec" disabled={!dirty || save.isPending}>Save name</button>
       </div>
     </form>
+    </Fold>
   );
 }
 
-function Settings() {
+function AppCard() {
+  const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
   return (
-    <HubCard title="Settings">
+    <HubCard title="App">
+      <OwnerName />
       <div className="set">
         <div className="main">
           <div className="t">Theme</div>
-          <ThemeControl />
         </div>
+        <ThemeControl />
       </div>
-      <OwnerName />
       <NotificationSettings />
-      <SettingsLink to="/profile/pacing" title="Pacing" meta="Scan timing, caps and active hours" />
-      <SettingsLink to="#connections" hash title="Connections" meta="Gmail, Apify and Workday accounts" />
-      <SettingsLink to="/profile/workday" title="Workday companies" meta="Career sites the app watches" />
-      <SettingsLink to="/profile/greenhouse" title="Greenhouse companies" meta="Job boards the app watches" />
       <SettingsLink to="/help" title="Help & questions" meta="How things work, and ask a question" />
+      <p className="xs muted about">Signed in as {me.data?.email ?? "…"} · JobiFy v{__APP_VERSION__}</p>
     </HubCard>
   );
 }
@@ -629,16 +588,18 @@ function Settings() {
 /** Profile tab: search profiles, resume, answers, portals and pacing, Workday companies, connections. */
 export default function ProfileHub() {
   const home = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
+  const conns = useQuery({ queryKey: ["connections"], queryFn: () => apiGet<Connections>("/api/connections") });
   return (
     <div className="screen">
       <h2>Profile</h2>
-      <SearchProfiles />
-      <Resume />
-      <LinkCard title="Answer bank" to="/profile/answers" meta="Saved answers for application questions" />
-      <Portals home={home.data} />
-      <Settings />
-      <ConnectionsCard />
-      <p className="xs muted about">Job App · v{__APP_VERSION__}</p>
+      <HubCard title="Job search">
+        <SearchProfiles />
+        <Resume />
+        <SettingsLink to="/profile/answers" title="Answer bank" meta="Saved answers for application questions" />
+      </HubCard>
+      <JobSites home={home.data} conns={conns.data} />
+      <EmailAndAi conns={conns} />
+      <AppCard />
     </div>
   );
 }

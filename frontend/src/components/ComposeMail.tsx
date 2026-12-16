@@ -80,6 +80,7 @@ export function ComposeMail({ appId, onDone }: { appId: number | string; onDone:
         <textarea aria-label="Email" rows={12} value={shown} onChange={(e) => setD({ ...d, body: e.target.value })} />
       </label>
       <div className="xs muted">Your resume is attached as it is. Read it through: you are sending it.</div>
+      <p className="xs muted">Sends now from your connected Gmail, with your resume attached, and tracks replies.</p>
       <div className="btns">
         <button type="button" className="btn sec" disabled={write.isPending || send.isPending} onClick={() => write.mutate()}>
           {write.isPending ? "Rewriting…" : "Rewrite"}

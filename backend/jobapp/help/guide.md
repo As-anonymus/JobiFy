@@ -143,7 +143,7 @@ Many LinkedIn jobs have no Easy Apply and instead lead to the company's site. On
 A Workday link puts that company on the Workday list and routes the job there. Other links become company-site jobs. A CAPTCHA or security check stops the check for the day.
 
 ## Apify job sources
-Three sources run through Apify, a service with a free monthly credit: LinkedIn jobs, Company careers, and LinkedIn posts, where recruiters write that they are hiring. You paste your Apify token under Profile → Connections.
+Three sources run through Apify, a service with a free monthly credit: LinkedIn jobs, Company careers, and LinkedIn posts, where recruiters write that they are hiring. You paste your Apify token under Profile → Job sites → Apify.
 
 The app keeps its spending under a monthly cap, 4.50 dollars by default and never above 5. When the cap is reached, these sources pause until next month. Jobs from them go through the same matching and show their own labels.
 
@@ -178,17 +178,17 @@ Job details has a "Tailor resume" button. The AI rewrites your resume for that j
 Saved versions appear in Profile → Resume, with a default prompt you can edit and a default version you can choose. The tailored resume is used for Workday, LinkedIn, recruiter emails and company-site Take over.
 
 ## AI connection
-Ask and resume tailoring use an AI provider, set under Profile → Connections. You can use Google Gemini (it has a free tier), OpenAI or xAI. Choose the provider, paste your key, tap "Load models", pick a model and tap Test.
+Ask and resume tailoring use an AI provider, set under Profile → Email & AI. You can use Google Gemini (it has a free tier), OpenAI or xAI. Choose the provider, paste your key, tap "Load models", pick a model and tap Test.
 
 Without a connection, tailoring says to connect one and Help can only search the guide. Disconnect removes the key. Only your question and the guide (and, for a job question, its status and history) go to the AI.
 
 ## Connections
-Profile → Connections gathers everything the app signs into. Google sign-in lets you open the app. Gmail lets the app read Workday verification emails, and send recruiter emails once reconnected with permission to send. Workday accounts lists the companies where the app made an account. Apify and the AI provider are here too.
+The Profile screen has four cards. Job search: your search profiles, resume and answer bank. Job sites: each site's status (tap one for its hours and caps), Pacing, Workday and Greenhouse companies, and Apify. Email & AI: Gmail (it reads Workday verification emails and replies, and sends recruiter emails once reconnected with permission to send), recruiter emails and follow-ups, and the AI switch (Local on this Mac, or an online provider). App: your name, theme, notifications, help and the version. Settings with a form open when you tap Change.
 
 If Gmail says "Read only — reconnect to send", tap Reconnect and approve sending.
 
 ## Recruiter emails
-When a job posting contains a recruiter's address, the app can email them from your Gmail with your resume attached, after you apply. This is off until you turn on the Recruiter emails switch in Profile → Connections.
+When a job posting contains a recruiter's address, the app can email them from your Gmail with your resume attached, after you apply. This is off until you turn on the Recruiter emails switch in Profile → Email & AI.
 
 It also needs Gmail reconnected with permission to send. It uses your profile's email template and your first and last name from the Answer bank (nothing is sent until both are filled in), and only mails the first address in the posting. It never mails the same address twice in 30 days.
 
