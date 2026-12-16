@@ -7,6 +7,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-16
+
+The first stable release: the whole job hunt in one app on your Mac, used from your phone. From here, a major
+version (2.0) is kept for changes that break your setup or data; features come in 1.x and fixes in 1.x.y.
+
+What 1.0 does:
+- **Finds jobs** on Naukri (search, recommendations, invites), LinkedIn jobs and posts, Indeed, Instahyre, company
+  careers pages, Workday sites and Greenhouse boards; scores each against your profile and filters out the rest.
+- **Applies for you** on Naukri, LinkedIn Easy Apply, Workday, Greenhouse and Instahyre, inside your hours and daily
+  caps, answering from your answer bank; you can review first, skip, or take over the browser yourself.
+- **Tracks everything**: Review, Needs answer, Applied, Interview, Offer, Rejected, with screenshots and history.
+- **Recruiter email**: from your template or composed with AI from the post and your resume (asked-for details
+  filled from your bank on the Mac), sent from your Gmail with your resume, followed up and tracked.
+- **Reads your inbox** (Gmail, read-only) and suggests interviews, shortlists, tests, rejections and offers.
+- **Local AI** on your Mac (optional, free, private) or an online provider, switchable in one tap.
+- **A smarter answer bank**: synonyms, ranges, merge suggestions, and "Same as …? Use it".
+
+No code changes since 0.11.0.
+
 ## [0.11.0] - 2026-12-16
 
 Compose recruiter emails with AI, sent and tracked from the app.
@@ -262,7 +281,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/As-anonymus/JobiFy/compare/v0.11.0...v1.0.0
 [0.11.0]: https://github.com/As-anonymus/JobiFy/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/As-anonymus/JobiFy/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/As-anonymus/JobiFy/compare/v0.8.2...v0.9.0
