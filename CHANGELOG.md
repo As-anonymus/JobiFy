@@ -21,6 +21,8 @@ Compose recruiter emails with AI, sent and tracked from the app.
   for a post asking for an email, sending it moves the job to **Applied**.
 
 ### Fixed
+- The email sorter recognises **Shortlisted** emails ("You're shortlisted: AI Architect at Careerfit.ai" was
+  dropped because its quote was only two words); it suggests marking the job Interview.
 - The email sorter checks every 15 minutes (was 30) and reads up to 100 recent emails (was 40, which a busy inbox
   could exceed).
 - A LinkedIn post's "reply by email" button opened the phone's mail app, so nothing was tracked; it is now

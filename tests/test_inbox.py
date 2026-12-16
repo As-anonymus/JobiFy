@@ -106,3 +106,13 @@ def test_a_verdict_needs_its_own_kind_of_words():
     got = asyncio.run(classify("TE <jobs@te.com>", "Hello", body, None,
                                _llm({"kind": "interview", "evidence": "you would be a great fit!"})))
     assert got == ("other", "")
+
+
+def test_a_shortlist_is_news_even_in_two_words():
+    body = "You're shortlisted for AI Architect at Careerfit.ai. The hiring team will reach out with next steps."
+    got = asyncio.run(classify("Careerfit <jobs@careerfit.ai>", "You're shortlisted: AI Architect", body, None,
+                               _llm({"kind": "shortlisted", "evidence": "You're shortlisted"})))
+    assert got == ("shortlisted", "You're shortlisted")
+    two = asyncio.run(classify("x", "Hello", "Great fit indeed, we loved your profile.", None,
+                               _llm({"kind": "interview", "evidence": "Great fit"})))
+    assert two == ("other", "")  # two words still need their kind's own words

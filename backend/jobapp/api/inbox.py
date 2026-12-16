@@ -10,7 +10,7 @@ from jobapp.models import MailSignal
 
 router = APIRouter(prefix="/api/inbox", tags=["inbox"], dependencies=[Depends(require_owner)])
 
-STATUS_FOR = {"interview": "interview", "assessment": "interview", "rejection": "rejected", "offer": "offer"}
+STATUS_FOR = {"interview": "interview", "shortlisted": "interview", "assessment": "interview", "rejection": "rejected", "offer": "offer"}
 
 
 def _signal(session: Session, signal_id: int) -> MailSignal:

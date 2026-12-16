@@ -111,7 +111,7 @@ function NeedCard({ chip, title, sub, why, action }: { chip: string; title: stri
 }
 
 const SIGNAL_CHIP: Record<InboxSignal["kind"], string> = {
-  interview: "Interview?", assessment: "Test?", rejection: "Rejection?", offer: "Offer?",
+  interview: "Interview?", shortlisted: "Shortlisted?", assessment: "Test?", rejection: "Rejection?", offer: "Offer?",
 };
 const MARK_LABEL: Record<InboxSignal["mark_as"], string> = { interview: "Mark interview", rejected: "Mark rejected", offer: "Mark offer" };
 

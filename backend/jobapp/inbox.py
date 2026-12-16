@@ -30,7 +30,7 @@ FIRST_RUN = timedelta(minutes=2)
 QUERY = "newer_than:3d -category:promotions -category:social -from:me"
 MAX_MESSAGES = 100  # 72 in 3 days seen 2026-12-16: 40 could miss some on a busy day
 WATCHED = ("applied", "interview")  # an interview can still turn into an offer or a rejection
-SIGNAL_KINDS = ("interview", "assessment", "rejection", "offer")
+SIGNAL_KINDS = ("interview", "shortlisted", "assessment", "rejection", "offer")
 # A first word too common to name one company on its own ("Global", "Data"...): only the full name counts then.
 _GENERIC = frozenset("""global group data tech technology technologies solution solutions consulting consultants india
 services service systems software digital info infotech labs the first new united national international""".split())
@@ -39,6 +39,7 @@ SYSTEM = (
     "You sort emails about the user's job applications. Reply only with JSON: "
     '{"kind": "...", "evidence": "..."}. kind is one of: '
     '"interview" (invites to, or schedules, an interview, call or discussion with the company), '
+    '"shortlisted" (says the user is shortlisted or moved to the next stage, with no interview time yet), '
     '"assessment" (a test, assignment or coding challenge to complete), '
     '"rejection" (they will not move forward with the user), '
     '"offer" (a job offer), '
@@ -88,7 +89,7 @@ async def classify(sender: str, subject: str, body: str, model: str | None,
     if kind not in SIGNAL_KINDS:
         return "other", ""
     said = _plain(evidence)
-    if len(said.split()) < 4 or said not in _plain(f"{subject} {body}"):
+    if len(said.split()) < 2 or said not in _plain(f"{subject} {body}"):
         return "other", ""
     if kind == "interview" and re.search(r"\bapply now\b|\bjob invite\b", said):  # an invite to apply (live 2026-12-16)
         return "other", ""
@@ -104,10 +105,11 @@ CUES = {
     "rejection": re.compile(r"\bnot\b|unfortunately|other candidates|\bregret|unsuccessful|disappoint|decided|"
                             r"move forward|moving forward|no longer|another role|another position"),
     "offer": re.compile(r"\boffer\b|\boffered\b"),
+    "shortlisted": re.compile(r"shortlist|short listed|next (round|stage|step)|moved forward to|selected for"),
 }
 
 
-LABELS = {"interview": "looks like an interview invite", "assessment": "looks like a test or assignment",
+LABELS = {"interview": "looks like an interview invite", "shortlisted": "says you're shortlisted", "assessment": "looks like a test or assignment",
           "rejection": "looks like a rejection", "offer": "looks like an offer"}
 
 

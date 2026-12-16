@@ -291,7 +291,7 @@ export interface InboxSignal {
   company: string;
   title: string;
   status: string;
-  kind: "interview" | "assessment" | "rejection" | "offer";
+  kind: "interview" | "shortlisted" | "assessment" | "rejection" | "offer";
   subject: string;
   evidence: string;
   mark_as: "interview" | "rejected" | "offer";
