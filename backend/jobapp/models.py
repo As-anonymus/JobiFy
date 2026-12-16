@@ -245,6 +245,8 @@ class AppSettings(Base):
     # AI resume tailoring: the provider/model choice (the key itself lives in Keychain as `ai_key`).
     ai_provider: Mapped[str | None] = mapped_column(default=None)
     ai_model: Mapped[str | None] = mapped_column(default=None)
+    ai_use_local: Mapped[bool] = mapped_column(default=False)  # Local (Ollama on this Mac) instead of the online provider
+    ai_local_model: Mapped[str | None] = mapped_column(default=None)
     tailor_prompt: Mapped[str | None] = mapped_column(default=None)  # None = DEFAULT_TAILOR_PROMPT
     # Highest resume version number ever issued: numbers are never reused after a delete.
     last_version_number: Mapped[int] = mapped_column(default=0)

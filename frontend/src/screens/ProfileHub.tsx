@@ -261,6 +261,64 @@ function ApifyRow({ apify }: { apify: ApifyConnection }) {
   );
 }
 
+/** Online (the saved provider) or Local (Ollama on this Mac). Switching keeps the online key and model. */
+function AiSection({ ai }: { ai: AiConnection }) {
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const local = ai.local ?? { use: false, model: null };
+  const onError = (e: unknown) => show({ text: e instanceof Error ? e.message : "Request failed" });
+  const models = useQuery({
+    queryKey: ["local-models"],
+    queryFn: () => apiGet<{ models: string[] }>("/api/connections/ai/local/models"),
+    enabled: local.use,
+    retry: false,
+  });
+  const save = useMutation({
+    mutationFn: (body: { use: boolean; model?: string }) => apiSend<void>("PUT", "/api/connections/ai/local", body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["connections"] }),
+    onError,
+  });
+  const turnOn = async () => {
+    // Pick the Mac's first writing model when none is chosen yet, so Local works straight away.
+    const list = local.model ? null : await apiGet<{ models: string[] }>("/api/connections/ai/local/models").catch(() => null);
+    save.mutate({ use: true, ...(list?.models[0] ? { model: list.models[0] } : {}) });
+  };
+  return (
+    <>
+      <div className="set">
+        <div className="main">
+          <div className="t">AI for emails and replies</div>
+          <div className="xs muted">
+            {local.use
+              ? `Local (this Mac)${local.model ? ` · ${local.model.replace(/^hf\.co\/[^/]+\//, "")}` : " · no model chosen"}`
+              : "Online provider below"}
+          </div>
+        </div>
+      </div>
+      <div className="btns" role="group" aria-label="AI source">
+        <button type="button" className={`btn ${local.use ? "sec" : "pri"}`} aria-pressed={!local.use}
+          disabled={save.isPending} onClick={() => local.use && save.mutate({ use: false })}>Online</button>
+        <button type="button" className={`btn ${local.use ? "pri" : "sec"}`} aria-pressed={local.use}
+          disabled={save.isPending} onClick={() => !local.use && void turnOn()}>Local (this Mac)</button>
+      </div>
+      <p className="xs muted">
+        Local runs on this Mac: free, and your resume never leaves it. It takes a little longer, about 6–12 seconds
+        per email instead of 2–4. Your online key stays saved, so you can switch back any time.
+      </p>
+      {local.use && models.isError && <p className="xs">The local AI (Ollama) isn't running on this Mac.</p>}
+      {local.use && models.data && models.data.models.length > 0 && (
+        <div className="btns">
+          <select aria-label="Local model" value={local.model ?? ""} onChange={(e) => e.target.value && save.mutate({ use: true, model: e.target.value })}>
+            {!local.model && <option value="">Choose a model</option>}
+            {models.data.models.map((m) => <option key={m} value={m}>{m.replace(/^hf\.co\/[^/]+\//, "")}</option>)}
+          </select>
+        </div>
+      )}
+      {!local.use && <AiRow ai={ai} />}
+    </>
+  );
+}
+
 function AiRow({ ai }: { ai: AiConnection }) {
   const qc = useQueryClient();
   const { show } = useToast();
@@ -304,7 +362,6 @@ function AiRow({ ai }: { ai: AiConnection }) {
     onError,
   });
   const label = AI_PROVIDERS.find((p) => p.value === ai.provider)?.label;
-  const keyless = provider === "local"; // Ollama on this Mac: no key, nothing leaves the Mac
   return (
     <>
       <div className="set">
@@ -320,13 +377,13 @@ function AiRow({ ai }: { ai: AiConnection }) {
         className="btns"
         onSubmit={(e) => {
           e.preventDefault();
-          if (keyless || key.trim() || ai.connected) connect.mutate();
+          if (key.trim() || ai.connected) connect.mutate();
         }}
       >
         <select aria-label="AI provider" value={provider} onChange={(e) => setProvider(e.target.value as AiProvider)}>
           {AI_PROVIDERS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
         </select>
-        {!keyless && <input
+        <input
           type="password"
           autoComplete="off"
           aria-label={ai.connected ? "Replace key" : "AI key"}
@@ -334,8 +391,8 @@ function AiRow({ ai }: { ai: AiConnection }) {
           maxLength={300}
           value={key}
           onChange={(e) => setKey(e.target.value)}
-        />}
-        <button type="submit" className="btn sec" disabled={(!keyless && !key.trim() && !ai.connected) || connect.isPending}>Load models</button>
+        />
+        <button type="submit" className="btn sec" disabled={(!key.trim() && !ai.connected) || connect.isPending}>Load models</button>
       </form>
       {models.length > 0 && (
         <div className="btns">
@@ -476,7 +533,7 @@ function ConnectionsCard() {
           )}
           {conns.data.gmail.connected && <MailSettings />}
           {conns.data.apify && <ApifyRow key={String(conns.data.apify.cap_usd)} apify={conns.data.apify} />}
-          {conns.data.ai && <AiRow key={`${conns.data.ai.provider}|${conns.data.ai.model}|${conns.data.ai.connected}`} ai={conns.data.ai} />}
+          {conns.data.ai && <AiSection key={`${conns.data.ai.provider}|${conns.data.ai.model}|${conns.data.ai.connected}`} ai={conns.data.ai} />}
           <div className="set">
             <div className="main">
               <div className="t">Workday accounts</div>

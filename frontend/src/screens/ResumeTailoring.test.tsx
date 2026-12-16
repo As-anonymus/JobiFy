@@ -48,19 +48,35 @@ test("AI row: unconnected shows AI key, Load models puts the key then lists mode
   expect(calls).toContainEqual(["PUT", "/api/connections/ai", { provider: "gemini", key: "secret-123" }]);
 });
 
-test("AI row: Local (on this Mac) asks for no key and lists the Mac's models", async () => {
+test("AI source: switching to Local keeps the online key, picks the Mac's model and notes it's slower", async () => {
   const calls = mockFetch({
     ...BASE,
-    "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [], ai: { provider: null, model: null, connected: false } },
-    "PUT /api/connections/ai": 204,
-    "/api/connections/ai/models?provider=local": { models: ["gemma-small"] },
+    "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [],
+      ai: { provider: "gemini", model: "g-1", connected: true, local: { use: false, model: null } } },
+    "PUT /api/connections/ai/local": 204,
+    "/api/connections/ai/local/models": { models: ["hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M"] },
   });
   renderAt("/profile");
-  await userEvent.selectOptions(await screen.findByLabelText("AI provider", { selector: "select" }), "local");
-  expect(screen.queryByLabelText("AI key")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Load models" }));
-  expect(await screen.findByRole("option", { name: "gemma-small" })).toBeInTheDocument();
-  expect(calls).toContainEqual(["PUT", "/api/connections/ai", { provider: "local" }]);
+  const local = await screen.findByRole("button", { name: "Local (this Mac)" });
+  expect(screen.getByRole("button", { name: "Online" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText(/takes a little longer/)).toBeInTheDocument();
+  await userEvent.click(local);
+  await waitFor(() => expect(calls).toContainEqual(
+    ["PUT", "/api/connections/ai/local", { use: true, model: "hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M" }]));
+  expect(calls.some(([m, u]) => m === "DELETE" || u === "/api/connections/ai")).toBe(false); // the online key is never touched
+});
+
+test("AI source: on Local the online key box is hidden and the Mac's model is shown", async () => {
+  mockFetch({
+    ...BASE,
+    "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [],
+      ai: { provider: "gemini", model: "g-1", connected: true, local: { use: true, model: "hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M" } } },
+    "/api/connections/ai/local/models": { models: ["hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M"] },
+  });
+  renderAt("/profile");
+  expect(await screen.findByText("Local (this Mac) · gemma-3-4b-it-GGUF:Q4_K_M")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Replace key")).not.toBeInTheDocument();
+  expect(await screen.findByLabelText("Local model")).toHaveValue("hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M");
 });
 
 test("Tailor flow: generate, preview, save, then the versions list shows the new version", async () => {

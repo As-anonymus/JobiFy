@@ -156,12 +156,12 @@ async def test_ai_key_never_in_responses_or_errors():
 
 
 def test_ai_connection_api_never_returns_key(owner_client, fake_keyring):
-    assert owner_client.get("/api/connections").json()["ai"] == {"provider": None, "model": None, "connected": False}
+    assert owner_client.get("/api/connections").json()["ai"] == {"provider": None, "model": None, "connected": False, "local": {"use": False, "model": None}}
     r = owner_client.put("/api/connections/ai", json={"provider": "gemini", "key": KEY})
     assert r.status_code == 204 and fake_keyring[("jobapp", "ai_key")] == KEY
     assert owner_client.put("/api/connections/ai", json={"provider": "gemini", "model": "g1"}).status_code == 204
     r = owner_client.get("/api/connections")
-    assert r.json()["ai"] == {"provider": "gemini", "model": "g1", "connected": True} and KEY not in r.text
+    assert r.json()["ai"] == {"provider": "gemini", "model": "g1", "connected": True, "local": {"use": False, "model": None}} and KEY not in r.text
     assert owner_client.put("/api/connections/ai", json={"provider": "nope"}).status_code == 422
     r = owner_client.put("/api/connections/ai", json={"provider": "xai", "key": "k" * 500})
     assert r.status_code == 422 and "kkkk" not in r.text
@@ -202,7 +202,7 @@ def test_switching_provider_drops_the_old_key(owner_client, fake_keyring):
     assert owner_client.put("/api/connections/ai", json={"provider": "gemini"}).status_code == 204
     assert ("jobapp", "ai_key") not in fake_keyring
     ai = owner_client.get("/api/connections").json()["ai"]
-    assert ai == {"provider": "gemini", "model": None, "connected": False}
+    assert ai == {"provider": "gemini", "model": None, "connected": False, "local": {"use": False, "model": None}}
     assert owner_client.get("/api/connections/ai/models").status_code == 409
 
 

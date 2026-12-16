@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from jobapp.ai import KEYLESS, PROVIDERS, AIClient, AIError, configured_client
+from jobapp.ai import LOCAL, PROVIDERS, AIClient, AIError, configured_client
 from jobapp.apify import ACTORS, DEFAULT_CAP_USD, _month
 from jobapp.auth import require_owner
 from jobapp.config import delete_secret, has_secret, set_secret
@@ -58,8 +58,10 @@ def _apify(session: Session) -> dict:
 def _ai(session: Session) -> dict:
     settings = session.get(AppSettings, 1)
     provider = settings.ai_provider if settings else None
-    return {"provider": provider, "model": settings.ai_model if settings else None,
-            "connected": bool(provider) and (provider in KEYLESS or has_secret("ai_key"))}
+    online = bool(provider) and has_secret("ai_key")
+    use_local = bool(settings and settings.ai_use_local)
+    return {"provider": provider, "model": settings.ai_model if settings else None, "connected": online,
+            "local": {"use": use_local, "model": settings.ai_local_model if settings else None}}
 
 
 class AiIn(BaseModel):
@@ -130,8 +132,6 @@ def put_ai(body: AiIn, session: Session = Depends(get_session)) -> Response:
     if settings is None:
         settings = AppSettings(id=1)
         session.add(settings)
-    if body.provider in KEYLESS:
-        key = None  # nothing to store; any old cloud key is dropped below
     if key is not None:
         if not key.isascii():
             raise HTTPException(status_code=400, detail="Key contains characters an API key can't have")
@@ -167,8 +167,37 @@ def delete_ai(session: Session = Depends(get_session)) -> Response:
     return Response(status_code=204)
 
 
+class LocalIn(BaseModel):
+    use: bool
+    model: str | None = None
+
+
+@router.get("/ai/local/models")
+async def local_models(request: Request) -> dict:
+    """The writing models on this Mac's Ollama (embedding models left out); 503 when Ollama isn't running."""
+    try:
+        names = await AIClient(LOCAL, "", None, getattr(request.app.state, "ai_http", None)).list_models()
+    except AIError:
+        raise HTTPException(status_code=503, detail="The local AI (Ollama) isn't running on this Mac") from None
+    return {"models": [n for n in names if "embed" not in n.lower()]}
+
+
+@router.put("/ai/local", status_code=204)
+def put_local(body: LocalIn, session: Session = Depends(get_session)) -> Response:
+    """Switch between Local and the online provider. The online key and model stay saved either way."""
+    settings = session.get(AppSettings, 1)
+    if settings is None:
+        settings = AppSettings(id=1)
+        session.add(settings)
+    settings.ai_use_local = body.use
+    if body.model is not None:
+        settings.ai_local_model = body.model.strip() or None
+    session.commit()
+    return Response(status_code=204)
+
+
 def _client(request: Request, session: Session, provider: str | None = None) -> AIClient:
-    client = configured_client(session, getattr(request.app.state, "ai_http", None))
+    client = configured_client(session, getattr(request.app.state, "ai_http", None), online=bool(provider))
     if client is None:
         raise HTTPException(status_code=409, detail=CONNECT_AI_HINT)
     if provider and provider != client.provider:

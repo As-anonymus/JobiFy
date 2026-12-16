@@ -8,8 +8,8 @@ import httpx
 
 from .config import get_secret
 
-PROVIDERS = ("openai", "gemini", "xai", "local")
-KEYLESS = ("local",)  # Ollama on 127.0.0.1: nothing leaves the Mac, no key
+PROVIDERS = ("openai", "gemini", "xai")  # online providers, one saved key
+LOCAL = "local"  # Ollama on 127.0.0.1: nothing leaves the Mac, no key; switched on beside the online one
 TIMEOUT_S = 90.0
 
 _BASES = {
@@ -31,7 +31,7 @@ class AIAuthError(AIError):
 class AIClient:
     def __init__(self, provider: str, key: str, model: str | None = None,
                  http: httpx.AsyncClient | None = None) -> None:
-        if provider not in PROVIDERS:
+        if provider not in (*PROVIDERS, LOCAL):
             raise AIError("Unknown AI provider")
         self.provider, self._key, self.model = provider, key, model
         # Verification stays on: __main__ already points Python's TLS at the system trust store (jobapp.tls).
@@ -43,7 +43,7 @@ class AIClient:
     def _headers(self) -> dict[str, str]:
         if self.provider == "gemini":
             return {"x-goog-api-key": self._key}
-        if self.provider in KEYLESS:
+        if self.provider == LOCAL:
             return {}
         return {"Authorization": f"Bearer {self._key}"}
 
@@ -100,15 +100,16 @@ class AIClient:
             raise AIError("AI provider error (bad reply)") from None
 
 
-def configured_client(session, http: httpx.AsyncClient | None = None) -> AIClient | None:
-    """The AI client for the saved provider, model and Keychain key; None when none is connected."""
+def configured_client(session, http: httpx.AsyncClient | None = None, online: bool = False) -> AIClient | None:
+    """The AI client in use: Local when switched on, else the saved online provider, model and Keychain
+    key; None when neither is set up. online=True: always the online one (loading its model list)."""
     from .models import AppSettings
 
     settings = session.get(AppSettings, 1)
+    if settings is not None and settings.ai_use_local and not online:
+        return AIClient(LOCAL, "", settings.ai_local_model, http)
     if settings is None or not settings.ai_provider:
         return None
-    if settings.ai_provider in KEYLESS:
-        return AIClient(settings.ai_provider, "", settings.ai_model, http)
     try:
         key = get_secret("ai_key")
     except RuntimeError:
