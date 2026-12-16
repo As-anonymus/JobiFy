@@ -23,6 +23,8 @@ Compose recruiter emails with AI, sent and tracked from the app.
 ### Fixed
 - The email sorter recognises **Shortlisted** emails ("You're shortlisted: AI Architect at Careerfit.ai" was
   dropped because its quote was only two words); it suggests marking the job Interview.
+- Email cards show the email's subject (an agency's "Citi Interview" mail under the agency's job), several emails
+  with the same news about one job are one card, and a card's tag never shows blank.
 - The email sorter checks every 15 minutes (was 30) and reads up to 100 recent emails (was 40, which a busy inbox
   could exceed).
 - A LinkedIn post's "reply by email" button opened the phone's mail app, so nothing was tracked; it is now

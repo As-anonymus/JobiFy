@@ -133,9 +133,9 @@ function InboxSignals() {
         {list.map((s) => (
           <NeedCard
             key={s.id}
-            chip={SIGNAL_CHIP[s.kind]}
+            chip={SIGNAL_CHIP[s.kind] ?? "Email"}
             title={s.title}
-            sub={s.company}
+            sub={`${s.company} · email: ${s.subject}`}
             why={`“${s.evidence}”`}
             action={
               <div className="btns">

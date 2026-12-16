@@ -116,3 +116,14 @@ def test_a_shortlist_is_news_even_in_two_words():
     two = asyncio.run(classify("x", "Hello", "Great fit indeed, we loved your profile.", None,
                                _llm({"kind": "interview", "evidence": "Great fit"})))
     assert two == ("other", "")  # two words still need their kind's own words
+
+
+def test_two_emails_with_the_same_news_are_one_card(owner_client, session, make_application):
+    app = make_application(status="applied")
+    for i in (1, 2):
+        session.add(MailSignal(gmail_id=f"r{i}", application_id=app.id, kind="rejection", state="new", evidence="x", subject="s"))
+    session.commit()
+    rows = owner_client.get("/api/inbox/signals").json()
+    assert len(rows) == 1
+    owner_client.post(f"/api/inbox/signals/{rows[0]['id']}/dismiss")
+    assert owner_client.get("/api/inbox/signals").json() == []
