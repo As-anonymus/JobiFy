@@ -270,6 +270,7 @@ class ApplicationDetail(ApplicationCard):
 class QuestionAnswerIn(BaseModel):
     question: str
     answer: str | list[str]
+    same_as: int | None = None  # the owner tapped "Same as <entry>? Use it": the question joins that entry
 
 
 class AnswersIn(BaseModel):

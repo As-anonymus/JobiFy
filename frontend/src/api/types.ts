@@ -282,6 +282,22 @@ export interface AnswerEntry extends AnswerInput {
   updated_at: string;
 }
 
+/** `GET /api/answers/similar`: two entries that look like the same question. */
+export interface SimilarPair {
+  a: AnswerEntry;
+  b: AnswerEntry;
+  how: "wording" | "meaning";
+  score: number;
+}
+
+/** `POST /api/answers/suggest`: a saved answer that probably fits a new question ({} when none). */
+export interface AnswerSuggestion {
+  entry_id?: number;
+  label?: string;
+  value?: string | string[];
+  how?: "wording" | "meaning";
+}
+
 export interface GreenhouseCompany {
   id: number;
   name: string;

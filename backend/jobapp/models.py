@@ -298,6 +298,16 @@ class AnswerEntry(Base):
     updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
 
 
+class AnswerPairDismissal(Base):
+    """Two bank entries the owner said are NOT the same question: never suggested for merging again."""
+    __tablename__ = "answer_pair_dismissals"
+    __table_args__ = (UniqueConstraint("a_id", "b_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    a_id: Mapped[int]  # the smaller entry id
+    b_id: Mapped[int]
+
+
 # (label, aliases, kind, sensitive); seeded blank so the owner fills them in.
 ANSWER_SEED = (
     ("Notice period", ["notice period", "how soon can you join", "joining time"], "text", False),

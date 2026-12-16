@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { PendingQuestion } from "../api/types";
+import { apiSend } from "../api/client";
+import type { AnswerSuggestion, PendingQuestion } from "../api/types";
 import { isAnswered, QuestionInput, type AnswerValue } from "./QuestionInput";
 
 /** Answers so far, keyed by question text. */
@@ -9,6 +10,38 @@ export type Answers = Record<string, AnswerValue>;
 export interface QuestionAnswer {
   question: string;
   answer: AnswerValue;
+  same_as?: number; // "Same as <saved answer>? Use it": the question joins that bank entry instead of a new one
+}
+
+const sameValue = (a: AnswerValue | undefined, b: AnswerValue) => JSON.stringify(a ?? "") === JSON.stringify(b);
+
+/** A saved answer that probably means the same as this new question (by wording or, with the local
+ * model, by meaning). Offered, never filled by itself: one tap uses it and the bank learns the wording. */
+function SameAs({ question, value, onUse }: {
+  question: PendingQuestion;
+  value: AnswerValue | undefined;
+  onUse: (value: AnswerValue, entryId: number) => void;
+}) {
+  const [hint, setHint] = useState<AnswerSuggestion>({});
+  useEffect(() => {
+    let live = true;
+    setHint({});
+    apiSend<AnswerSuggestion>("POST", "/api/answers/suggest", { text: question.text, kind: question.kind, options: question.options })
+      .then((r) => live && setHint(r ?? {}))
+      .catch(() => {}); // no suggestion is fine: the owner just answers
+    return () => { live = false; };
+  }, [question.text, question.kind, question.options]);
+  if (hint.entry_id === undefined || hint.value === undefined) return null;
+  const v = hint.value;
+  const used = sameValue(value, v);
+  return (
+    <div className="same-as xs">
+      <span className="muted">Same as “{hint.label}”?</span>{" "}
+      <button type="button" className="link-btn" disabled={used} onClick={() => onUse(v, hint.entry_id as number)}>
+        {used ? "Using it" : `Use ${Array.isArray(v) ? v.join(", ") : v}`}
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -33,6 +66,7 @@ export function AnswerStepper({ questions, answers: held, onAnswersChange, onSub
     return open < 0 ? Math.max(0, questions.length - 1) : open;
   });
   const [busy, setBusy] = useState(false);
+  const [sameAs, setSameAs] = useState<Record<string, { id: number; value: AnswerValue }>>({});
   const inFlight = useRef(false); // set at once, so a double tap cannot send twice before a re-render
   const body = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
@@ -59,7 +93,13 @@ export function AnswerStepper({ questions, answers: held, onAnswersChange, onSub
     if (inFlight.current || !questions.every((x) => isAnswered(x, answers[x.text]))) return;
     inFlight.current = true;
     setBusy(true);
-    onSubmit(questions.map((x) => ({ question: x.text, answer: answers[x.text] })))
+    onSubmit(questions.map((x) => {
+      const offered = sameAs[x.text];
+      // Kept as offered: join that entry. Changed afterwards: saved as the owner's own answer.
+      return offered && sameValue(answers[x.text], offered.value)
+        ? { question: x.text, answer: answers[x.text], same_as: offered.id }
+        : { question: x.text, answer: answers[x.text] };
+    }))
       .catch(() => {}) // the caller reports the error; the answers stay for another try
       .finally(() => {
         inFlight.current = false;
@@ -72,7 +112,13 @@ export function AnswerStepper({ questions, answers: held, onAnswersChange, onSub
       {total > 0 && <div className="t-meta step-count" aria-live="polite">{`${step + 1} of ${total}`}</div>}
       <div ref={body} className="step-q">
         {q ? (
-          <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers({ ...answers, [q.text]: v })} />
+          <>
+            <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers({ ...answers, [q.text]: v })} />
+            <SameAs question={q} value={answers[q.text]} onUse={(v, id) => {
+              setAnswers({ ...answers, [q.text]: v });
+              setSameAs({ ...sameAs, [q.text]: { id, value: v } });
+            }} />
+          </>
         ) : (
           <p className="muted">No questions left to answer.</p>
         )}

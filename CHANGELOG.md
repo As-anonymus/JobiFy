@@ -7,6 +7,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Local AI (on this Mac)**: an **Online / Local** switch in Profile › Connections. Local runs a small model through
+  Ollama on 127.0.0.1: free, and your resume never leaves the Mac (about 6–12 s per email). The online key and
+  model stay saved, so switching back is one tap.
+- **Answer bank: "look like the same question"**: entries that ask the same thing in different words are listed for
+  merging, by wording (synonyms) and by meaning (a small local embedding model). **Merge** keeps one answer and saves
+  the other wording as an alias; **Not the same** is never suggested again. Pairs whose answers would differ
+  ("Current" vs "Expected" CTC, "Sales" vs "Service" Cloud, a Yes/No beside a number) are not offered.
+- **"Same as …? Use it"** under a new Needs answer question when a saved answer probably fits; one tap uses it and
+  the bank learns the wording. Hidden answers are never offered. The robot itself still fills only exact matches.
+
+### Changed
+- The bank treats synonyms as one question (GenAI = Generative AI = Gen AI, LLM, NLP, RAG, MLOps, CCTC/ECTC,
+  Bangalore = Bengaluru…), and a number answers a range option ("30" days → "0 to 30 days"; "3" years → "2-4 years").
+  A number on a shared edge, or in other units, is still asked.
+
 ## [0.8.2] - 2026-12-16
 
 ### Fixed

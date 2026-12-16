@@ -10,14 +10,14 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from jobapp.api.schemas import (
     AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, ReviewOut, StatusIn, TrackerOut,
 )
-from jobapp.answers import Question, date_kind, record_answer, valid_date_answer
+from jobapp.answers import Question, canon, date_kind, record_answer, valid_date_answer, value_for
 from jobapp.auth import require_owner
 from jobapp.api.mail import mail_out
 from jobapp import fit
 from jobapp.chips import chips_for
 from jobapp.companies import company_summary
 from jobapp.db import get_session
-from jobapp.models import Application, ApplicationEvent, Job, Mail
+from jobapp.models import AnswerEntry, Application, ApplicationEvent, Job, Mail
 from jobapp.portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, apply_portal, can_queue, found_via_label, is_linkedin_url,
                                  portal_label)
 from jobapp.takeover import site_takeover_eligible, takeover_eligible
@@ -250,6 +250,23 @@ def queue_ready(portal: str, request: Request, session: Session = Depends(get_se
     return {"queued": len(apps)}
 
 
+def _join_entry(session: Session, q: Question, value: str, same_as: int | None) -> bool:
+    """"Same as" kept as offered: the question becomes an alias of that entry instead of a new entry.
+    Changed before saving (or the entry is gone): False, and the answer is saved the usual way."""
+    entry = session.get(AnswerEntry, same_as) if same_as is not None else None
+    offered = value_for(entry, q) if entry is not None else None
+    if offered is None:
+        return False
+    shown = ", ".join(offered.value) if isinstance(offered.value, tuple) else offered.value
+    if shown != value:
+        return False
+    key = canon(q.text)
+    if key not in [canon(a) for a in entry.aliases or []]:
+        entry.aliases = [*(entry.aliases or []), key]
+    session.flush()
+    return True
+
+
 @router.post("/applications/{app_id}/answers", response_model=ApplicationCard)
 def answer(app_id: int, body: AnswersIn, request: Request, session: Session = Depends(get_session)):
     app = _get(session, app_id)
@@ -269,9 +286,10 @@ def answer(app_id: int, body: AnswersIn, request: Request, session: Session = De
         if question.kind == "date" and not valid_date_answer(question, value):
             shape = {"date": "YYYY-MM-DD", "month": "YYYY-MM", "year": "YYYY"}[date_kind(question)]
             raise HTTPException(status_code=422, detail=f"'{q['text']}' needs a date as {shape}")
-        items.append((question, value))
-    for q, value in items:
-        record_answer(session, q, value)
+        items.append((question, value, item.same_as))
+    for q, value, same_as in items:
+        if not _join_entry(session, q, value, same_as):
+            record_answer(session, q, value)
 
     def requeue(a: Application) -> None:
         a.pending_questions = []

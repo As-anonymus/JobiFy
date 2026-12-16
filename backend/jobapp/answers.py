@@ -221,23 +221,28 @@ class AnswerBank:
 
     def resolve(self, q: Question, exact_only: bool = False) -> Resolved | None:
         e = self.match_exact(q, include_blank=True) if exact_only else self.match(q, include_blank=True)
-        if e is None or not e.answer.strip():
+        return value_for(e, q) if e is not None else None
+
+
+def value_for(e: AnswerEntry, q: Question) -> Resolved | None:
+    """The entry's saved answer in the shape `q` needs (an option, a number, a list); None when it doesn't fit."""
+    if not e.answer.strip():
+        return None
+    answer = e.answer.strip()
+    if q.kind == "multi":
+        parts = [p.strip() for p in answer.split(",") if p.strip()]
+        mapped = [_map_option(p, q.options) for p in parts]
+        if not parts or any(m is None for m in mapped):
             return None
-        answer = e.answer.strip()
-        if q.kind == "multi":
-            parts = [p.strip() for p in answer.split(",") if p.strip()]
-            mapped = [_map_option(p, q.options) for p in parts]
-            if not parts or any(m is None for m in mapped):
-                return None
-            return Resolved(e.id, tuple(mapped))
-        # A list answer for a type-in question (no options to match) is used as written (live Naukri
-        # 2026-12-15: a question saved from a list, then asked as text, was re-asked forever).
-        if q.kind == "choice" or (e.kind == "choice" and q.options):
-            opt = _map_option(answer, q.options)
-            return Resolved(e.id, opt) if opt else None
-        if q.kind == "number" or e.kind == "number":
-            return Resolved(e.id, answer) if _is_number(answer) else None
-        return Resolved(e.id, answer)
+        return Resolved(e.id, tuple(mapped))
+    # A list answer for a type-in question (no options to match) is used as written (live Naukri
+    # 2026-12-15: a question saved from a list, then asked as text, was re-asked forever).
+    if q.kind == "choice" or (e.kind == "choice" and q.options):
+        opt = _map_option(answer, q.options)
+        return Resolved(e.id, opt) if opt else None
+    if q.kind == "number" or e.kind == "number":
+        return Resolved(e.id, answer) if _is_number(answer) else None
+    return Resolved(e.id, answer)
 
 
 DATE_KINDS = ("date", "month", "year")

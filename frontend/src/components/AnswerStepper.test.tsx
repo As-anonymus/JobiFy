@@ -118,3 +118,39 @@ describe("AnswerStepper", () => {
     ]);
   });
 });
+
+describe("Same as a saved answer", () => {
+  const Q: PendingQuestion[] = [{ text: "Total years of Python work", kind: "choice", options: ["0-2", "2.5-4", "5+"] }];
+  const withSuggestion = (body: unknown) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(body), { status: 200 }));
+
+  test("one tap uses the saved answer and sends same_as with it", async () => {
+    const spy = withSuggestion({ entry_id: 7, label: "Years in Python", value: "2.5-4", how: "meaning" });
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<AnswerStepper questions={Q} onSubmit={onSubmit} />);
+    expect(await screen.findByText("Same as “Years in Python”?")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Use 2.5-4" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save & apply" }));
+    expect(onSubmit).toHaveBeenCalledWith([{ question: "Total years of Python work", answer: "2.5-4", same_as: 7 }]);
+    spy.mockRestore();
+  });
+
+  test("an answer changed after Use is saved as the owner's own (no same_as)", async () => {
+    const spy = withSuggestion({ entry_id: 7, label: "Years in Python", value: "2.5-4", how: "meaning" });
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<AnswerStepper questions={Q} onSubmit={onSubmit} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Use 2.5-4" }));
+    await userEvent.click(screen.getByRole("button", { name: "5+" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save & apply" }));
+    expect(onSubmit).toHaveBeenCalledWith([{ question: "Total years of Python work", answer: "5+" }]);
+    spy.mockRestore();
+  });
+
+  test("no suggestion shows nothing", async () => {
+    const spy = withSuggestion({});
+    render(<AnswerStepper questions={Q} onSubmit={vi.fn()} />);
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(screen.queryByText(/Same as/)).not.toBeInTheDocument();
+    spy.mockRestore();
+  });
+});

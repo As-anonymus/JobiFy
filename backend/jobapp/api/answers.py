@@ -1,11 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from jobapp.api.schemas import AnswerIn, AnswerOut
 from jobapp.auth import require_owner
 from jobapp.db import get_session
-from jobapp.models import AnswerEntry
+from jobapp.answers import Question
+from jobapp.bank_similar import merge, similar_pairs, suggest
+from jobapp.models import AnswerEntry, AnswerPairDismissal
 
 router = APIRouter(prefix="/api/answers", tags=["answers"], dependencies=[Depends(require_owner)])
 
@@ -24,6 +27,67 @@ def list_answers(q: str = "", session: Session = Depends(get_session)):
     if needle:
         entries = [e for e in entries if needle in e.label.lower() or any(needle in a.lower() for a in e.aliases or [])]
     return entries
+
+
+class PairIn(BaseModel):
+    keep_id: int
+    drop_id: int
+
+
+class SuggestIn(BaseModel):
+    text: str
+    kind: str = "text"
+    options: list[str] = []
+
+
+def _http(request: Request):
+    return getattr(request.app.state, "ai_http", None)
+
+
+@router.get("/similar")
+async def similar(request: Request, session: Session = Depends(get_session)) -> list[dict]:
+    """Entries that look like the same question: by wording (synonyms) or by meaning (the local model)."""
+    entries = list(session.scalars(select(AnswerEntry).order_by(AnswerEntry.id)))
+    dismissed = {(d.a_id, d.b_id) for d in session.scalars(select(AnswerPairDismissal))}
+    pairs = await similar_pairs(entries, dismissed, _http(request))
+    return [{"a": AnswerOut.model_validate(p["a"]).model_dump(mode="json"),
+             "b": AnswerOut.model_validate(p["b"]).model_dump(mode="json"),
+             "how": p["how"], "score": p["score"]} for p in pairs[:40]]
+
+
+@router.post("/merge", response_model=AnswerOut)
+def merge_answers(body: PairIn, session: Session = Depends(get_session)):
+    """One entry for both: the dropped one's wordings become the kept one's aliases; its answer stays."""
+    if body.keep_id == body.drop_id:
+        raise HTTPException(status_code=422, detail="Choose two different answers")
+    keep, drop = _get(session, body.keep_id), _get(session, body.drop_id)
+    merge(keep, drop)
+    session.execute(delete(AnswerPairDismissal).where(
+        or_(AnswerPairDismissal.a_id == drop.id, AnswerPairDismissal.b_id == drop.id)))
+    session.delete(drop)
+    session.commit()
+    return keep
+
+
+@router.post("/not-same", status_code=204)
+def not_same(body: PairIn, session: Session = Depends(get_session)) -> Response:
+    a, b = sorted((_get(session, body.keep_id).id, _get(session, body.drop_id).id))
+    if session.scalar(select(AnswerPairDismissal).where(AnswerPairDismissal.a_id == a, AnswerPairDismissal.b_id == b)) is None:
+        session.add(AnswerPairDismissal(a_id=a, b_id=b))
+        session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/suggest")
+async def suggest_answer(body: SuggestIn, request: Request, session: Session = Depends(get_session)) -> dict:
+    """A saved answer that probably fits a new question: {"entry_id", "label", "value", "how"} or {}."""
+    q = Question(body.text, body.kind, tuple(body.options))
+    hit = await suggest(list(session.scalars(select(AnswerEntry))), q, _http(request))
+    if hit is None:
+        return {}
+    entry, resolved, how = hit
+    value = list(resolved.value) if isinstance(resolved.value, tuple) else resolved.value
+    return {"entry_id": entry.id, "label": entry.label, "value": value, "how": how}
 
 
 @router.post("", response_model=AnswerOut, status_code=201)

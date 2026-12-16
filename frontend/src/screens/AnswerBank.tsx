@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
-import type { AnswerEntry, AnswerInput, AnswerKind } from "../api/types";
+import type { AnswerEntry, AnswerInput, AnswerKind, SimilarPair } from "../api/types";
 import { DateInput } from "../components/QuestionInput";
 import { TagInput } from "../components/TagInput";
 import { useToast } from "../components/Toast";
@@ -91,6 +91,68 @@ function Editor({ entry, onClose }: { entry: AnswerEntry | null; onClose: () => 
 /** Bring a freshly opened form into view (on a phone the row may sit near the bottom of the screen). */
 const scrollIntoView = (el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
 
+const shown = (e: AnswerEntry) => (e.answer === "" ? "not answered" : e.sensitive ? "••••" : e.answer);
+
+/** Entries that look like the same question: merge them (one answer, the other wording kept as an alias)
+ * or mark them Not the same (never suggested again). Nothing changes without a tap. */
+function SameQuestions() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const pairs = useQuery({ queryKey: ["answers-similar"], queryFn: () => apiGet<SimilarPair[]>("/api/answers/similar") });
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ["answers-similar"] });
+    void qc.invalidateQueries({ queryKey: ["answers"] });
+  };
+  const onError = (e: unknown) => toast(e instanceof Error ? e.message : "Request failed");
+  const merge = useMutation({
+    mutationFn: (ids: { keep_id: number; drop_id: number }) => apiSend<AnswerEntry>("POST", "/api/answers/merge", ids),
+    onSuccess: (kept) => { toast(`Merged into “${kept.label}”`); done(); },
+    onError,
+  });
+  const notSame = useMutation({
+    mutationFn: (ids: { keep_id: number; drop_id: number }) => apiSend<void>("POST", "/api/answers/not-same", ids),
+    onSuccess: done,
+    onError,
+  });
+  const list = pairs.data ?? [];
+  if (list.length === 0) return null;
+  const busy = merge.isPending || notSame.isPending;
+  return (
+    <div className="card">
+      <button type="button" className="row set link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="main"><span className="t">{list.length} look like the same question</span>
+          <span className="xs muted"> · merging keeps one answer and saves the other wording, so it isn't asked again</span></span>
+        <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+      </button>
+      {open && list.map(({ a, b, how }) => {
+        const same = a.answer.trim().toLowerCase() === b.answer.trim().toLowerCase();
+        const [keep, drop] = a.usage_count >= b.usage_count ? [a, b] : [b, a];
+        return (
+          <div className="li top" key={`${a.id}-${b.id}`}>
+            <div className="main">
+              <div className="xs muted">{how === "wording" ? "Same wording" : "Similar meaning"}</div>
+              <div className="t">{a.label}</div><div className="ans">{shown(a)}</div>
+              <div className="t">{b.label}</div><div className="ans">{shown(b)}</div>
+              <div className="btns">
+                {same ? (
+                  <button type="button" className="btn pri" disabled={busy} onClick={() => merge.mutate({ keep_id: keep.id, drop_id: drop.id })}>Merge</button>
+                ) : (
+                  <>
+                    <button type="button" className="btn sec" disabled={busy} onClick={() => merge.mutate({ keep_id: a.id, drop_id: b.id })}>Keep “{shown(a)}”</button>
+                    <button type="button" className="btn sec" disabled={busy} onClick={() => merge.mutate({ keep_id: b.id, drop_id: a.id })}>Keep “{shown(b)}”</button>
+                  </>
+                )}
+                <button type="button" className="btn sec" disabled={busy} onClick={() => notSame.mutate({ keep_id: a.id, drop_id: b.id })}>Not the same</button>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AnswerBank() {
   const [q, setQ] = useState("");
   const [revealed, setRevealed] = useState<Set<number>>(new Set());
@@ -108,6 +170,7 @@ export default function AnswerBank() {
         <h2>Answer bank</h2>
         <button type="button" className="pill acc" onClick={() => setEditing("new")}>+ Add</button>
       </div>
+      <SameQuestions />
       <input className="search" type="search" aria-label="Search answers" placeholder="Search saved answers" value={q} onChange={(e) => setQ(e.target.value)} />
       {editing === "new" && <Editor key="new" entry={null} onClose={() => setEditing(null)} />}
       {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}

@@ -827,3 +827,6 @@ a.fr:hover { background: var(--surface2); }
 .co-hidden { margin-top: var(--space-2); }
 .co-jobs { display: flex; flex-direction: column; gap: var(--space-3); }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+
+/* "Same as <saved answer>? Use it" under a Needs answer question */
+.same-as { margin-top: 8px; }

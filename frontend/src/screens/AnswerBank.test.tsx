@@ -109,3 +109,31 @@ test("the editor opens in place of the row being edited, and only one is open at
   expect([...document.querySelectorAll(".card.list > *")].indexOf(screen.getByRole("dialog"))).toBe(0);
   expect(screen.getByLabelText("Edit Current CTC (LPA)")).toBeInTheDocument();
 });
+
+const PAIR = (aAnswer: string, bAnswer: string) => [{
+  a: { ...ANSWERS[0], id: 40, label: "Years in Generative AI", answer: aAnswer, aliases: [], sensitive: false, usage_count: 1 },
+  b: { ...ANSWERS[0], id: 41, label: "Years in GEN AI", answer: bAnswer, aliases: [], sensitive: false, usage_count: 3 },
+  how: "wording", score: 1,
+}];
+
+test("same question: equal answers merge in one tap, keeping the more used entry", async () => {
+  const calls = mockFetch({ ...base, "/api/answers?q=": ANSWERS, "/api/answers/similar": PAIR("3", "3"),
+    "POST /api/answers/merge": { ...ANSWERS[0], id: 41, label: "Years in GEN AI" } });
+  renderAt("/profile/answers");
+  await userEvent.click(await screen.findByRole("button", { name: /1 look like the same question/ }));
+  expect(screen.getByText("Same wording")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Merge" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/answers/merge", { keep_id: 41, drop_id: 40 }]));
+  expect(await screen.findByText("Merged into “Years in GEN AI”")).toBeInTheDocument();
+});
+
+test("same question: different answers ask which to keep, or Not the same", async () => {
+  const calls = mockFetch({ ...base, "/api/answers?q=": ANSWERS, "/api/answers/similar": PAIR("3", "3.5"),
+    "POST /api/answers/not-same": 204 });
+  renderAt("/profile/answers");
+  await userEvent.click(await screen.findByRole("button", { name: /look like the same question/ }));
+  expect(screen.getByRole("button", { name: "Keep “3.5”" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Merge" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Not the same" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/answers/not-same", { keep_id: 40, drop_id: 41 }]));
+});
