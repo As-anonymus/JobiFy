@@ -248,6 +248,7 @@ class ApplicationCard(BaseModel):
     has_screenshot: bool = False
     portal_label: str = ""
     invite: InviteOut | None = None
+    duplicate_of: dict | None = None  # {"title", "site", "status"}: the same job already acted on from another site
     found_via: str = "search"
     found_label: str = "Search"
     applied_at: datetime | None = None  # the first "applied" event: when the job was applied to

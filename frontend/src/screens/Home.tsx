@@ -7,7 +7,7 @@ import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, isChallengeFailure } from "../api/apply";
 import { LINKEDIN_LOGIN_MESSAGE, formatLocal, isApplyPortal, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
-import type { ApplicationCard, Home as HomeData, PipelineStatus, PortalHealth } from "../api/types";
+import type { ApplicationCard, Home as HomeData, InboxSignal, PipelineStatus, PortalHealth } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { ErrorState } from "../components/ErrorState";
 import { AutomationOverview, nextScanShort } from "../components/AutomationOverview";
@@ -107,6 +107,50 @@ function NeedCard({ chip, title, sub, why, action }: { chip: string; title: stri
       <div className="t-meta why">{why}</div>
       {action}
     </div>
+  );
+}
+
+const SIGNAL_CHIP: Record<InboxSignal["kind"], string> = {
+  interview: "Interview?", assessment: "Test?", rejection: "Rejection?", offer: "Offer?",
+};
+const MARK_LABEL: Record<InboxSignal["mark_as"], string> = { interview: "Mark interview", rejected: "Mark rejected", offer: "Mark offer" };
+
+/** Emails the local model read as news about an application. The tracker changes only on a tap. */
+function InboxSignals() {
+  const qc = useQueryClient();
+  const signals = useQuery({ queryKey: ["inbox-signals"], queryFn: () => apiGet<InboxSignal[]>("/api/inbox/signals"), retry: false });
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ["inbox-signals"] });
+    void qc.invalidateQueries({ queryKey: ["home"] });
+  };
+  const accept = useMutation({ mutationFn: (id: number) => apiSend("POST", `/api/inbox/signals/${id}/accept`), onSuccess: done });
+  const dismiss = useMutation({ mutationFn: (id: number) => apiSend("POST", `/api/inbox/signals/${id}/dismiss`), onSuccess: done });
+  const list = signals.data ?? [];
+  if (list.length === 0) return null;
+  return (
+    <Section title="Emails about your applications" className="span2">
+      <div className="strip">
+        {list.map((s) => (
+          <NeedCard
+            key={s.id}
+            chip={SIGNAL_CHIP[s.kind]}
+            title={s.title}
+            sub={s.company}
+            why={`“${s.evidence}”`}
+            action={
+              <div className="btns">
+                <button type="button" className="btn sec" disabled={accept.isPending || dismiss.isPending} onClick={() => accept.mutate(s.id)}>
+                  {MARK_LABEL[s.mark_as]}
+                </button>
+                <button type="button" className="btn sec" disabled={accept.isPending || dismiss.isPending} onClick={() => dismiss.mutate(s.id)}>
+                  Not right
+                </button>
+              </div>
+            }
+          />
+        ))}
+      </div>
+    </Section>
   );
 }
 
@@ -374,6 +418,8 @@ export default function Home() {
           </div>
         )}
       </Section>
+
+      <InboxSignals />
 
       <Section title="Overview" className="span2">
         <div className="metrics">

@@ -149,6 +149,8 @@ export interface ApplicationCard {
   found_via: string;
   found_label: string;
   invite?: Invite | null;
+  /** The same job already acted on from another site (held in Review, never auto-applied). */
+  duplicate_of?: { title: string; site: string; status: string } | null;
   // When the job was applied to, and the newest event. Optional so an older backend still renders.
   applied_at?: string | null;
   last_event?: ApplicationEvent | null;
@@ -280,6 +282,20 @@ export interface AnswerEntry extends AnswerInput {
   id: number;
   usage_count: number;
   updated_at: string;
+}
+
+/** `GET /api/inbox/signals`: an email the local model read as news about an application. */
+export interface InboxSignal {
+  id: number;
+  application_id: number;
+  company: string;
+  title: string;
+  status: string;
+  kind: "interview" | "assessment" | "rejection" | "offer";
+  subject: string;
+  evidence: string;
+  mark_as: "interview" | "rejected" | "offer";
+  received_at: string | null;
 }
 
 /** `GET /api/answers/similar`: two entries that look like the same question. */

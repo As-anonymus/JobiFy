@@ -987,3 +987,10 @@ describe("finished by hand without a confirmation", () => {
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/3/apply"]));
   });
 });
+
+test("a twin of a job already applied to on another site says so", async () => {
+  const { twinNote } = await import("./Review");
+  const c = { ...CARD_92, duplicate_of: { title: "AI / ML Engineer", site: "LinkedIn", status: "applied" } };
+  expect(twinNote(c)).toBe("Looks like the same job you applied to on LinkedIn (“AI / ML Engineer”)");
+  expect(twinNote({ ...CARD_92, duplicate_of: null })).toBeUndefined();
+});

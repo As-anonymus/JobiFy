@@ -7,6 +7,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-16
+
+The local model at work: recruiter emails sorted, the same job on two sites caught.
+
+### Added
+- **Emails about your applications** (Home): every 30 minutes the app reads recent Gmail (read-only) for mail about
+  jobs you applied to and sorts it on this Mac with the local model: interview, test, rejection or offer. Each card
+  quotes the email's own sentence; **Mark rejected / interview / offer** updates the tracker, **Not right** hides it.
+  Nothing changes by itself; a verdict needs the email's own words (invented reasons and invites to apply are
+  dropped). Without the local model or Gmail it does nothing, and email text never leaves the Mac.
+- **The same job on another site**: a new match at a company where you already applied, queued or acted on a job
+  with nearly the same title, or with the same meaning (local model), is never auto-applied; it waits in Review with
+  "Looks like the same job you applied to on LinkedIn".
+
+### Fixed
+- Experience read from a description with a few more words between the two ("2 to 4 years of relevant Data Science
+  experience").
+
 ## [0.9.0] - 2026-12-16
 
 Local AI on this Mac, and a smaller answer bank.
@@ -221,7 +239,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/As-anonymus/JobiFy/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/As-anonymus/JobiFy/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/As-anonymus/JobiFy/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/As-anonymus/JobiFy/compare/v0.8.0...v0.8.1

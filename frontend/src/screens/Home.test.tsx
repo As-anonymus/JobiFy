@@ -670,3 +670,27 @@ describe("Home dashboard", () => {
     expect(within(head).getByText("Last synced 5m ago")).toBeInTheDocument();
   });
 });
+
+describe("Emails about your applications", () => {
+  const SIGNAL = { id: 5, application_id: 9, company: "Expedia Group", title: "Data Scientist II", status: "applied",
+    kind: "rejection", subject: "Your application", evidence: "We've decided to move forward with other candidates",
+    mark_as: "rejected", received_at: "2026-12-16T09:00:00Z" };
+
+  test("shows the email's own words and marks the tracker only on a tap", async () => {
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(), "/api/inbox/signals": [SIGNAL],
+      "POST /api/inbox/signals/5/accept": { status: "rejected" } });
+    renderAt("/");
+    expect(await screen.findByText("Rejection?")).toBeInTheDocument();
+    expect(screen.getByText("“We've decided to move forward with other candidates”")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mark rejected" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/inbox/signals/5/accept"]));
+  });
+
+  test("Not right dismisses it; no emails, no section", async () => {
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(), "/api/inbox/signals": [SIGNAL],
+      "POST /api/inbox/signals/5/dismiss": 204 });
+    renderAt("/");
+    await userEvent.click(await screen.findByRole("button", { name: "Not right" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/inbox/signals/5/dismiss"]));
+  });
+});

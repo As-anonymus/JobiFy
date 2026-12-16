@@ -25,3 +25,11 @@ def test_work_mode():
     assert parse_work_mode("Hybrid - Pune") == "hybrid"
     assert parse_work_mode("Remote") == "remote"
     assert parse_work_mode("Work from home") == "remote"
+
+
+def test_experience_with_a_few_more_words_before_experience():
+    """LinkedIn descriptions, 2026-12-16: four or five words between "years" and "experience"."""
+    from jobapp.portals.text import exp_from_text
+    assert exp_from_text("- 2 to 4 years of relevant Data Science experience.") == (2, 4)
+    assert exp_from_text("What You'll Need - 3+ years of p roven working experience as a data scientist") == (3, None)
+    assert exp_from_text("Cyncly brings over 30 years of experience to deliver more value") == (None, None)

@@ -25,6 +25,8 @@ from jobapp.locks import PortalLocks
 from jobapp.portals.naukri.adapter import NaukriAdapter
 from jobapp.portals.linkedin.linkcheck import LinkChecker
 from jobapp.gmail import build_gmail_client
+from jobapp.inbox import InboxSorter
+from jobapp.api import inbox as inbox_api
 from jobapp.mailer import MailWorker
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
@@ -81,8 +83,10 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                 app.state.mail_worker = MailWorker(lambda: Session(engine),
                                                    lambda: build_gmail_client(settings, mail_http),
                                                    settings=settings)
+                app.state.inbox = InboxSorter(lambda: Session(engine), lambda: build_gmail_client(settings, mail_http))
                 app.state.apply_queue.start()
                 app.state.mail_worker.start()
+                app.state.inbox.start()
                 app.state.link_checker.start()
                 app.state.scheduler.start()
             yield
@@ -90,7 +94,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
             # Cancel in-flight scans and applies before Chrome goes away; each step on its own,
             # so one failure does not skip the rest.
             for worker in (app.state.scheduler, app.state.link_checker, app.state.mail_worker,
-                           app.state.apply_queue):
+                           app.state.inbox, app.state.apply_queue):
                 if worker is not None:
                     try:
                         await worker.stop()
@@ -112,6 +116,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.site_takeover = SiteTakeover(lambda: Session(engine), browser, app.state.takeovers)
     app.state.link_checker = None
     app.state.mail_worker = None
+    app.state.inbox = None
     app.state.browser = browser
     app.state.tailor_drafts = {}
     app.state.tailor_saved = {}  # draft id -> saved version number (makes Save idempotent)
@@ -139,6 +144,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(resume_versions_api.router)
     app.include_router(tailor_api.router)
     app.include_router(answers_api.router)
+    app.include_router(inbox_api.router)
     app.include_router(workday_api.router)
     app.include_router(greenhouse_api.router)
     app.include_router(connections_api.router)

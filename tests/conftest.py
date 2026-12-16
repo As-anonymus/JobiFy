@@ -159,3 +159,12 @@ def _push_isolation(monkeypatch):
     monkeypatch.setattr(push, "_session_factory", None)
     push.reset()
     return sent
+
+
+@pytest.fixture(autouse=True)
+def _no_real_local_model(monkeypatch):
+    """Tests never reach the real Ollama on this Mac: a closed port unless a test injects a mock client."""
+    from jobapp import bank_similar, local_llm
+    monkeypatch.setattr(bank_similar, "EMBED_URL", "http://127.0.0.1:9/api/embed")
+    monkeypatch.setattr(local_llm, "CHAT_URL", "http://127.0.0.1:9/api/chat")
+    bank_similar._cache.clear()

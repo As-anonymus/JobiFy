@@ -34,6 +34,14 @@ function NeedsAnswer({ card, busy, onAnswer, onAction }: { card: ApplicationCard
   );
 }
 
+/** "Looks like the same job you applied to on LinkedIn": shown instead of auto-applying a twin. */
+export function twinNote(c: ApplicationCard): string | undefined {
+  const t = c.duplicate_of;
+  if (!t) return undefined;
+  const did = t.status === "queued" ? "queued" : ["applied", "interview", "offer", "rejected"].includes(t.status) ? "applied to" : "started";
+  return `Looks like the same job you ${did} on ${t.site} (“${t.title}”)`;
+}
+
 const SEGMENTS = ["ready", "needs_answer", "skipped"] as const;
 type Segment = (typeof SEGMENTS)[number];
 type Lists = Record<Segment, ApplicationCard[]>;
@@ -426,7 +434,7 @@ export default function Review() {
             key={c.id}
             card={c}
             note={seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago`
-              : c.status === "needs_answer" && c.pending_questions.length === 0 && c.last_error ? c.last_error : undefined}
+              : c.status === "needs_answer" && c.pending_questions.length === 0 && c.last_error ? c.last_error : twinNote(c)}
             action={seg === "ready" ? quickAction(c) : null}
             onMore={c.status !== "skipped" || postingUrl(c) ? () => setMenuFor(c.id) : undefined}
           >

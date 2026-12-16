@@ -113,6 +113,7 @@ class Job(Base):
     invite_mail_id: Mapped[str | None] = mapped_column(default=None)
     # "search" | "invite" | "reco_*" (a Naukri Recommended Jobs tab); NULL on rows stored before it existed = search
     found_via: Mapped[str | None] = mapped_column(default=None)
+    duplicate_of_id: Mapped[int | None] = mapped_column(default=None)  # the same job on another site, already acted on
     dedupe_key: Mapped[str]
     first_seen_at: Mapped[datetime] = _tstamp(default=now_utc)
 
@@ -296,6 +297,26 @@ class AnswerEntry(Base):
     sensitive: Mapped[bool] = mapped_column(default=False)
     usage_count: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
+
+
+class MailSignal(Base):
+    """One Gmail message the inbox sorter read. kind: interview | assessment | rejection | offer for a
+    message about an application (state new → accepted / dismissed); anything else is kept as "ignored"
+    so it is never read again."""
+    __tablename__ = "mail_signals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    gmail_id: Mapped[str] = mapped_column(unique=True)
+    application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id", ondelete="SET NULL"), default=None)
+    kind: Mapped[str] = mapped_column(default="other")
+    state: Mapped[str] = mapped_column(default="ignored")
+    sender: Mapped[str] = mapped_column(default="")
+    subject: Mapped[str] = mapped_column(default="")
+    evidence: Mapped[str] = mapped_column(default="")  # the email's own words that decided the kind
+    received_at: Mapped[datetime | None] = _tstamp(default=None)
+    created_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+    application: Mapped["Application | None"] = relationship()
 
 
 class AnswerPairDismissal(Base):

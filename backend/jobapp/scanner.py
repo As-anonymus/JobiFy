@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .browser import BrowserManager
 from .companies import note_ratings
 from .apify import ACTORS, ApifyAuthError, ApifyCreditError, BudgetSkip
+from .duplicates import find_twin
 from .ingest import absorb_invite, count_filtered, is_invite, already_stored, remember_seen, select_new_matches, store_match
 from .funnel import notify_if_stuck
 from .matching import evaluate, reject_reason
@@ -194,6 +195,8 @@ async def run_scan(
             if not inline:
                 await detail_delay()
             detail = await _details(adapter, c.posting)
+            twin = await find_twin(session, c.posting.portal, c.posting.company, c.posting.title,
+                                   detail.description or c.posting.description, now)
             # No await between this check and store_match: another portal's scan cannot interleave.
             reason = already_stored(session, c.posting, detail, now)
             if reason and is_invite(c.posting):
@@ -227,10 +230,15 @@ async def run_scan(
                     continue
                 c = replace(c, match=m)
             profile = by_id[c.profile_id]
-            store_match(session, c, detail, now,
-                        auto_apply=can_apply and profile.auto_apply_for(adapter.name),
-                        handoff_auto_apply={k: bool(can_handoff.get(k)) and profile.auto_apply_for(k)
-                                            for k in HANDOFF_KINDS})
+            # The same job already acted on from another site: never auto-applied, it waits in Review.
+            app = store_match(session, c, detail, now,
+                              auto_apply=twin is None and can_apply and profile.auto_apply_for(adapter.name),
+                              handoff_auto_apply={k: twin is None and bool(can_handoff.get(k)) and profile.auto_apply_for(k)
+                                                  for k in HANDOFF_KINDS})
+            if twin is not None:
+                app.job.duplicate_of_id = twin.id
+                session.commit()
+                stats["twins"] = stats.get("twins", 0) + 1
         if hasattr(adapter, "sweep_closed"):
             try:
                 closed = await adapter.sweep_closed(session, now)

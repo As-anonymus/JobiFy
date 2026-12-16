@@ -61,9 +61,9 @@ _DASH = r"(?:-|\u2013|\u2014|to)"
 # "Experience: 6-12 Years", "Experience - 10-14 Years", "experience of 5+ years"
 _EXP_LABEL_RE = re.compile(
     rf"\bexp(?:erience)?\b[^.\n\d]{{0,25}}?(\d{{1,4}})\s*(\+|{_DASH}\s*(\d{{1,2}}))?\s*\+?\s*{_YRS}\b", re.I)
-# "10+ years of experience", "4 to 27 years experience", "6-8 years of relevant work experience"
+# "10+ years of experience", "4 to 27 years experience", "2 to 4 years of relevant Data Science experience"
 _YRS_EXP_RE = re.compile(
-    rf"(\d{{1,4}})\s*(\+|{_DASH}\s*(\d{{1,2}}))?\s*\+?\s*{_YRS}\b(?:\s+[\w-]+){{0,3}}?\s+(?:experience|exp)\b", re.I)
+    rf"(\d{{1,4}})\s*(\+|{_DASH}\s*(\d{{1,2}}))?\s*\+?\s*{_YRS}\b(?:\s+[\w-]+){{0,5}}?\s+(?:experience|exp)\b", re.I)
 
 
 def _lost_dash(digits: str) -> tuple[int, int] | None:

@@ -46,6 +46,15 @@ def _invite(job: Job) -> dict | None:
 FIT_STATUSES = (*REVIEW_STATUSES, "queued")  # fit is for deciding; the Tracker doesn't need it
 
 
+def _twin(app: Application) -> dict | None:
+    if app.job.duplicate_of_id is None or app.status not in FIT_STATUSES:
+        return None
+    twin = object_session(app).get(Job, app.job.duplicate_of_id)
+    if twin is None or twin.application is None:
+        return None
+    return {"title": twin.title, "site": portal_label(twin), "status": twin.application.status}
+
+
 def card(app: Application) -> ApplicationCard:
     events = sorted(app.events, key=lambda e: (e.at, e.id))
     applied = next((e.at for e in events if e.kind == "applied"), None)
@@ -65,6 +74,7 @@ def card(app: Application) -> ApplicationCard:
         "has_screenshot": bool(app.screenshot_path),
         "portal_label": portal_label(app.job),
         "invite": _invite(app.job),
+        "duplicate_of": _twin(app),
         "found_via": app.job.found_via or "search",
         "found_label": found_via_label(app.job.found_via),
         "applied_at": applied,

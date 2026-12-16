@@ -1,6 +1,6 @@
 # JobiFy
 
-**Version 0.9.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
+**Version 0.10.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
 
 **Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
 profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
@@ -139,7 +139,7 @@ ollama pull hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M         # writing (about 3.
 ollama pull hf.co/ggml-org/embeddinggemma-300M-GGUF          # same-question matching (about 330 MB)
 ```
 
-Then pick **Local (this Mac)** in Profile › Connections. Without Ollama the app works as before (online AI, wording-only matching).
+Then pick **Local (this Mac)** in Profile › Connections. With Gmail connected, the local model also sorts emails about your applications (interview, test, rejection, offer) for you to confirm on Home. Without Ollama the app works as before (online AI, wording-only matching).
 
 ### 8. Run it
 
