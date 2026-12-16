@@ -548,23 +548,47 @@ describe("recruiter email", () => {
     replied_at: null, reply_snippet: null, error: "", gmail_url: "https://mail.google.com/mail/u/0/#all/t1" };
   const APPLIED: ApplicationDetail = { ...MATCHED, status: "applied", chips: ["applied"], job: { ...MATCHED.job, emails: ["recruiter@example.com"] } };
 
-  test("Send email shows for an applied job with an address and no mail", async () => {
+  test("Compose with AI and Send template email show for an applied job with an address and no mail", async () => {
     await openDetails(APPLIED);
-    expect(button("Send email")).toBeInTheDocument();
+    expect(button("Compose with AI")).toBeInTheDocument();
+    expect(button("Send template email")).toBeInTheDocument();
   });
 
   test("hidden when mail exists, which shows its summary", async () => {
     await openDetails({ ...APPLIED, mail: MAILED });
-    noButton("Send email");
+    noButton("Send template email");
+    noButton("Compose with AI");
     expect(screen.getByText(/Sent · to recruiter@example.com/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open in Gmail" })).toHaveAttribute("href", MAILED.gmail_url);
   });
 
   test("a 409 shows its detail in a toast", async () => {
     const calls = await openDetails(APPLIED, { "POST /api/applications/5/mail": [409, { detail: "An email was already queued for this job" }] });
-    await userEvent.click(button("Send email"));
+    await userEvent.click(button("Send template email"));
     expect(await screen.findByText("An email was already queued for this job")).toBeInTheDocument();
     expect(posts(calls, "/api/applications/5/mail")).toHaveLength(1);
+  });
+});
+
+describe("Compose with AI", () => {
+  const POSTJOB: ApplicationDetail = { ...MATCHED, job: { ...MATCHED.job, portal: "linkedin_posts", external_url: null, emails: ["hr@acme.test", "jobs@acme.test"] } };
+  const DRAFT = { to_options: ["hr@acme.test", "jobs@acme.test"], to_addr: "hr@acme.test", subject: "Application for ML Engineer",
+    body: "Hello,\nMy resume is attached.\nCurrent CTC: 23\nLinkedIn: [[LinkedIn profile]]\nRegards,\nTest Owner", role: "ML Engineer",
+    missing: ["LinkedIn profile"] };
+
+  test("fill the missing detail, pick the address, edit, and send; Send waits for every blank", async () => {
+    const calls = await openDetails(POSTJOB, { "POST /api/applications/5/mail/draft": DRAFT,
+      "POST /api/applications/5/mail": [201, { id: 1, state: "pending" }] });
+    await userEvent.click(button("Compose with AI"));
+    const sheet = await screen.findByRole("dialog", { name: "Email the recruiter" });
+    expect(await within(sheet).findByRole("button", { name: "Fill in every [[detail]]" })).toBeDisabled();
+    await userEvent.type(within(sheet).getByLabelText("LinkedIn profile"), "in/test");
+    expect(within(sheet).getByLabelText("Email")).toHaveValue("Hello,\nMy resume is attached.\nCurrent CTC: 23\nLinkedIn: in/test\nRegards,\nTest Owner");
+    await userEvent.selectOptions(within(sheet).getByRole("combobox"), "jobs@acme.test");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Send email" }));
+    await waitFor(() => expect(posts(calls, "/api/applications/5/mail")).toHaveLength(1));
+    expect(posts(calls, "/api/applications/5/mail")[0][2]).toEqual({ to_addr: "jobs@acme.test", subject: "Application for ML Engineer",
+      body: "Hello,\nMy resume is attached.\nCurrent CTC: 23\nLinkedIn: in/test\nRegards,\nTest Owner", facts: { "LinkedIn profile": "in/test" } });
   });
 });
 

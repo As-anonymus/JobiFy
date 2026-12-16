@@ -7,6 +7,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
+Compose recruiter emails with AI, sent and tracked from the app.
+
+### Added
+- **Compose with AI** on a job with a recruiter address, and on a LinkedIn post that asks for an email: a draft from
+  the post and your resume (Local or online AI, as switched). If the post lists several roles it picks the one that
+  fits your resume. Details the post asks for (CTC, notice period, experience, location...) are filled from your
+  answer bank on the Mac: those values never reach the AI. Anything the bank lacks is asked for (and saved to the
+  bank when you send). Pick the address (every address in the post is offered), edit, **Rewrite**, **Send**.
+- The mail goes from your Gmail with your resume attached and is tracked like the others (sent, follow-up, reply);
+  for a post asking for an email, sending it moves the job to **Applied**.
+
+### Fixed
+- A LinkedIn post's "reply by email" button opened the phone's mail app, so nothing was tracked; it is now
+  **Compose with AI**, with **Open in mail app** kept beside it.
+
 ## [0.10.0] - 2026-12-16
 
 The local model at work: recruiter emails sorted, the same job on two sites caught.
@@ -239,7 +256,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/As-anonymus/JobiFy/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/As-anonymus/JobiFy/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/As-anonymus/JobiFy/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/As-anonymus/JobiFy/compare/v0.8.1...v0.8.2

@@ -170,6 +170,7 @@ class Mail(Base):
     application_id: Mapped[int] = mapped_column(ForeignKey("applications.id"), unique=True)
     to_addr: Mapped[str]
     subject: Mapped[str] = mapped_column(default="")
+    body: Mapped[str] = mapped_column(default="")  # the owner's own (AI-drafted, owner-edited) mail; "" = the profile template
     state: Mapped[str] = mapped_column(default="pending")  # pending | sent | replied | failed | skipped
     source: Mapped[str] = mapped_column(default="auto")  # auto | owner
     gmail_id: Mapped[str | None] = mapped_column(default=None)

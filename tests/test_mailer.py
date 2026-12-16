@@ -407,3 +407,16 @@ async def test_interrupted_followup_is_parked_not_resent(world):
     m = fresh(world, Mail, mail.id)
     assert (m.followup_state, m.error) == ("cancelled", mailer.MAYBE_SENT) and len(world.gmail.sent) == 1
     assert mailer.bucket(m) == "problem"
+
+
+async def test_an_owner_composed_mail_goes_out_as_written_and_applies_a_post(world):
+    a = world.app(status="matched")
+    world.session.add(Mail(application_id=a.id, to_addr="rec@acme.test", source="owner", state="pending",
+                           subject="Application for ML Engineer", body="Hello,\n\nPlease find my resume attached.\nCurrent CTC: 23\n\nRegards,\nTest Owner"))
+    world.session.commit()
+    assert (await world.worker().run_once())["sent"] == 1
+    msg = world.gmail.sent[0]["msg"]
+    assert msg["Subject"] == "Application for ML Engineer"
+    assert "Current CTC: 23" in msg.get_body().get_content()
+    assert [p.get_payload(decode=True) for p in msg.walk() if p.get_filename()] == [PDF]  # the resume, byte for byte
+    assert fresh(world, Application, a.id).status == "applied"  # the post asked for an email: that's the application

@@ -923,7 +923,8 @@ describe("Review state and refreshes", () => {
     const profile = { id: 3, ...NEW_PROFILE, name: "Backend", email_template: "Hi, applying for {role} at {company}." };
     mockFetch({ ...base, "/api/review": rv([inv]), "/api/profiles": [profile] });
     renderAt("/review");
-    const link = await screen.findByRole("link", { name: "hr@acme.com" });
+    expect(await screen.findByRole("button", { name: "Compose with AI" })).toBeInTheDocument(); // sent from the app, tracked
+    const link = await screen.findByRole("link", { name: "Open in mail app" });
     await waitFor(() => expect(link.getAttribute("href")).toContain("body="));
     const href = link.getAttribute("href")!;
     expect(href.startsWith("mailto:hr@acme.com?subject=")).toBe(true);
@@ -935,7 +936,7 @@ describe("Review state and refreshes", () => {
     const inv = { ...CARD_92, invite: { kind: "mail" as const, source: "linkedin_post", form_url: null, message: "hi", reply_to: "hr@acme.com" } };
     mockFetch({ ...base, "/api/review": rv([inv]) });
     renderAt("/review");
-    const link = await screen.findByRole("link", { name: "hr@acme.com" });
+    const link = await screen.findByRole("link", { name: "Open in mail app" });
     expect(link).toHaveAttribute("href", `mailto:hr@acme.com?subject=${encodeURIComponent("Application: " + inv.job.title)}`);
   });
 });

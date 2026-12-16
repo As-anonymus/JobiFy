@@ -1,6 +1,7 @@
 """Recruiter email: queue a mail when an application is applied (or handed off), send it from the owner's
 Gmail inside the sending window, send one follow-up in the same thread when nobody replied, and track
-replies. Templates only: no LLM writes any mail. Never logs a mail body, address or attachment."""
+replies. A mail is the profile template, or one the owner composed (an AI draft the owner read, edited and
+sent: never one the app writes and sends by itself). Never logs a mail body, address or attachment."""
 from __future__ import annotations
 
 import asyncio
@@ -328,7 +329,7 @@ class MailWorker:
             return False
         name = get_owner_name(session)
         template = (app.profile.email_template or "").strip() if app.profile is not None else ""
-        if not name or not template:
+        if not name or not (template or mail.body.strip()):
             mail.error = ("Add your first and last name to the answer bank" if not name
                           else "The profile has no email template")
             session.commit()
@@ -339,9 +340,10 @@ class MailWorker:
             session.commit()
             return False
         from_addr = await client.profile_email()
+        own = bool(mail.body.strip())  # the owner's composed mail goes out exactly as they wrote it
         message = compose(to_addr=mail.to_addr, from_addr=from_addr, name=name,
-                          subject=SUBJECT.format(role=job.title, name=name),
-                          body=render(template, job, app, name), attachment=path)
+                          subject=mail.subject if own and mail.subject.strip() else SUBJECT.format(role=job.title, name=name),
+                          body=mail.body if own else render(template, job, app, name), attachment=path)
         mail.send_started_at = now
         session.commit()  # before Gmail is called: a crash after the send is then detectable
         try:
@@ -371,6 +373,9 @@ class MailWorker:
         mail.gmail_id, mail.thread_id, mail.message_id = gmail_id, thread_id, message["Message-ID"]
         mail.sent_at, mail.followup_due_at, mail.followup_state = now, due, "due"
         _event(session, app.id, "mail_sent", mail.to_addr, now)
+        if own and app.status in ("matched", "needs_answer"):  # a post asking for an email: the mail IS the application
+            app.status, app.updated_at = "applied", now
+            _event(session, app.id, "applied", "by email", now)
         session.commit()
         return True
 

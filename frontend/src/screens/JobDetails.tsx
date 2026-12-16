@@ -19,6 +19,7 @@ import { CompanyTags, RatingBadge } from "../components/CompanyBits";
 import { Sheet } from "../components/Sheet";
 import { StickyBar } from "../components/StickyBar";
 import { TailorSheet } from "../components/TailorSheet";
+import { ComposeMail } from "../components/ComposeMail";
 import { TakeoverButton } from "../components/TakeoverButton";
 import { useToast } from "../components/ToastHost";
 import { shortDate } from "../components/trackerText";
@@ -174,6 +175,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   const [draft, setDraft] = useState<Answers>({}); // kept while the answer sheet is closed and reopened
   const [menu, setMenu] = useState(false);
   const [tailoring, setTailoring] = useState(false);
+  const [composing, setComposing] = useState(false);
   // The apply lock for Confirm apply and Retry, set at once so a double tap sends one request: "sending"
   // while in flight, then the moment it succeeded, held until a refetch after that lands. An error frees it.
   const applying = useRef<null | "sending" | number>(null);
@@ -445,7 +447,10 @@ export default function JobDetails({ back, backLabel = "Back" }: {
         <section className="card jd-sec" aria-label="Recruiter email">
           <h3 className="t-section">Recruiter email</h3>
           {data.mail ? <MailSummary mail={data.mail} /> : (
-            <button type="button" className="btn sec" disabled={sendMail.isPending} onClick={() => sendMail.mutate()}>Send email</button>
+            <div className="btns">
+              <button type="button" className="btn pri" onClick={() => setComposing(true)}>Compose with AI</button>
+              <button type="button" className="btn sec" disabled={sendMail.isPending} onClick={() => sendMail.mutate()}>Send template email</button>
+            </div>
           )}
         </section>
       )}
@@ -497,6 +502,10 @@ export default function JobDetails({ back, backLabel = "Back" }: {
           </button>
           <button type="button" className="btn sec" onClick={() => setConfirm(false)}>Cancel</button>
         </div>
+      </Sheet>
+      <Sheet open={composing} onClose={() => setComposing(false)} title="Email the recruiter">
+        <p className="t-meta">{job.title} · {job.company}</p>
+        {composing && appId && <ComposeMail appId={appId} onDone={() => { setComposing(false); refresh(); }} />}
       </Sheet>
       <TailorSheet open={tailoring} onClose={() => setTailoring(false)} appId={appId} portal={job.portal} />
       <Sheet open={answering} onClose={() => setAnswering(false)} title="Answer questions">

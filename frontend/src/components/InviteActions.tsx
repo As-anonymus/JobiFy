@@ -1,5 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ComposeMail } from "./ComposeMail";
+import { Sheet } from "./Sheet";
 import { isEmail } from "../api/apply";
 import { apiGet } from "../api/client";
 import type { ApplicationCard, Profile } from "../api/types";
@@ -18,7 +20,26 @@ function PostMailLink({ card, to }: { card: ApplicationCard; to: string }) {
       .replaceAll("{name}", me.data?.name ?? "");
   let href = `mailto:${to}?subject=${encodeURIComponent(`Application: ${card.job.title}`)}`;
   if (template.trim()) href += `&body=${encodeURIComponent(fill(template))}`;
-  return <a className="btn" href={href}>{to}</a>;
+  return <a className="btn" href={href}>Open in mail app</a>;
+}
+
+/** Compose with AI for a post's mail invite: written, edited and sent from the app, so it's tracked. */
+function ComposeButton({ card }: { card: ApplicationCard }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn pri" onClick={() => setOpen(true)}>Compose with AI</button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="Email the recruiter">
+        <p className="t-meta">{card.job.title} · {card.job.company}</p>
+        {open && <ComposeMail appId={card.id} onDone={() => {
+          setOpen(false);
+          void qc.invalidateQueries({ queryKey: ["review"] });
+          void qc.invalidateQueries({ queryKey: ["application", card.id] });
+        }} />}
+      </Sheet>
+    </>
+  );
 }
 
 function InviteMessage({ message }: { message: string }) {
@@ -49,13 +70,16 @@ export function InviteActions({ card, onSkip, onMark }: { card: ApplicationCard;
         {inv.kind === "form" && inv.form_url?.startsWith("https://") && (
           <a className="btn" href={inv.form_url} target="_blank" rel="noopener noreferrer">Open form</a>
         )}
-        {inv.kind === "mail" && isEmail(inv.reply_to) && inv.source === "linkedin_post" && (
-          <PostMailLink card={card} to={inv.reply_to} />
+        {inv.kind === "mail" && isEmail(inv.reply_to) && inv.source === "linkedin_post" && !card.mail && (
+          <>
+            <ComposeButton card={card} />
+            <PostMailLink card={card} to={inv.reply_to} />
+          </>
         )}
         {inv.kind === "mail" && isEmail(inv.reply_to) && inv.source !== "linkedin_post" && (
           <a className="btn" href={`mailto:${inv.reply_to}`}>{inv.reply_to}</a>
         )}
-        <button type="button" className="btn pri" onClick={onMark}>Mark applied</button>
+        <button type="button" className={`btn ${inv.kind === "mail" && inv.source === "linkedin_post" && !card.mail ? "" : "pri"}`} onClick={onMark}>Mark applied</button>
       </div>
     </>
   );
