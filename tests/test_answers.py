@@ -137,7 +137,7 @@ def test_number_entry_on_choice_question_maps_option():
     bank = AnswerBank([E("Experience", "5", ["total experience"], "number")])
     q = Question("total experience", "choice", ("0-2", "3-5", "5"))
     assert bank.resolve(q).value == "5"
-    assert bank.resolve(Question("total experience", "choice", ("0-2", "3-5"))) is None
+    assert bank.resolve(Question("total experience", "choice", ("0-2", "3-5"))).value == "3-5"  # the range it falls in
 
 
 def test_record_answer_fuzzy_does_not_overwrite_filled(session):
@@ -502,4 +502,58 @@ def test_a_list_answer_is_used_as_written_for_a_type_in_question():
     assert got is not None and (got.entry_id, got.value) == (9, "18")
     assert bank.resolve(Question("What is your current CTC in Lacs per annum?", "number")).value == "18"
     # with options it must still be one of them
-    assert bank.resolve(Question("What is your current CTC in Lacs per annum?", "choice", ("10-15", "15-20"))) is None
+    assert bank.resolve(Question("What is your current CTC in Lacs per annum?", "choice", ("10-15", "15-20"))).value == "15-20"
+
+
+# --- Synonyms: one entry answers the same question however a site words it (bank of 204, 2026-12-16) ---
+
+def test_synonyms_match_the_same_skill_however_it_is_written():
+    bank = AnswerBank([E("How many years of experience do you have in Generative Ai?", "3",
+                         ["how many years of experience do you have in generative ai"], id=40)])
+    for asked in ("How many years of experience do you have in GEN AI?",
+                  "How many years of experience do you have in GenAI?"):
+        assert bank.resolve(Question(asked)).entry_id == 40, asked
+    llm = AnswerBank([E("How many years of experience do you have in LLM?", "3",
+                        ["how many years of experience do you have in llm"], id=41)])
+    assert llm.resolve(Question("How many years of experience do you have in Large Language Model?")).entry_id == 41
+    nlp = AnswerBank([E("How many years of experience do you have in NLP?", "3",
+                        ["how many years of experience do you have in nlp"], id=42)])
+    assert nlp.resolve(Question("How many years of experience do you have in Natural Language Processing?")).entry_id == 42
+
+
+def test_abbreviated_ctc_is_the_same_as_current_ctc():
+    bank = AnswerBank([E("Current CTC", "23", ["current ctc"], "number", id=2),
+                       E("Expected CTC", "28", ["expected ctc"], "number", id=3)])
+    assert bank.resolve(Question("CCTC")).entry_id == 2
+    assert bank.resolve(Question("ECTC")).entry_id == 3
+
+
+def test_synonyms_never_join_different_skills_or_countries():
+    bank = AnswerBank([E("How many years of experience do you have in Python?", "3",
+                         ["how many years of experience do you have in python"], id=1),
+                       E("Are you legally authorized to work in India?", "Yes",
+                         ["are you legally authorized to work in india"], id=2)])
+    assert bank.resolve(Question("How many years of experience do you have in Salesforce?")) is None
+    assert bank.resolve(Question("How many years of experience do you have in AI?")) is None
+    assert bank.resolve(Question("Are you legally authorized to work in the United States?")) is None
+
+
+# --- One number answers a range question too ---
+
+def test_a_number_picks_the_one_range_option_it_falls_in():
+    bank = AnswerBank([E("Notice period (days)", "30", ["notice period days"], "number", id=1),
+                       E("Years in Python", "3", ["years in python"], "number", id=2)])
+    notice = Question("Notice period (days)", "choice", ("0 to 30 days", "31 to 60 days", "61 to 90 days"))
+    assert bank.resolve(notice).value == "0 to 30 days"
+    years = Question("Years in Python", "choice", ("0-2", "2-4 years", "5+ years"))
+    assert bank.resolve(years).value == "2-4 years"
+    more = Question("Years in Python", "choice", ("Less than 1 year", "1-2 years", "More than 2 years"))
+    assert bank.resolve(more).value == "More than 2 years"
+
+
+def test_a_number_on_a_shared_edge_or_outside_every_range_is_asked():
+    bank = AnswerBank([E("Years in Python", "2", ["years in python"], "number", id=2)])
+    assert bank.resolve(Question("Years in Python", "choice", ("0-2", "2-4", "5+"))) is None  # both 0-2 and 2-4
+    lakhs = AnswerBank([E("Current CTC", "23", ["current ctc"], "number", id=1)])
+    rupees = Question("Current CTC", "choice", ("20,00,000 to 25,00,000 INR", "25,00,000 to 30,00,000 INR"))
+    assert lakhs.resolve(rupees) is None  # 23 is lakhs, the options are rupees: never guessed

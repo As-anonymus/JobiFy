@@ -33,6 +33,60 @@ def norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
+# The same thing written differently: each variant (normalised) becomes its canonical form before
+# matching, so "GEN AI", "GenAI" and "Generative AI" are one question. Only true synonyms: never two
+# skills, cities or countries joined (2026-12-16: 204 bank entries, many of them such variants).
+SYNONYMS = {
+    "genai": ("generative artificial intelligence", "generative ai", "gen ai", "genai"),
+    "llm": ("large language models", "large language model", "llms"),
+    "nlp": ("natural language processing",),
+    "rag": ("retrieval augmented generation",),
+    "ai": ("artificial intelligence",),
+    "ml": ("machine learning",),
+    "mlops": ("ml ops",),
+    "data science": ("datascience",),
+    "fastapi": ("fast api",),
+    "current ctc": ("cctc",),
+    "expected ctc": ("ectc",),
+    "bengaluru": ("bangalore",),
+    "gurugram": ("gurgaon",),
+}
+_VARIANT = {v: c for c, vs in SYNONYMS.items() for v in vs}
+_VARIANT_RE = re.compile(r"\b(" + "|".join(re.escape(v) for v in sorted(_VARIANT, key=len, reverse=True)) + r")\b")
+
+
+def canon(s: str) -> str:
+    """norm() with every synonym replaced by its canonical form: the key questions are matched on."""
+    return _VARIANT_RE.sub(lambda m: _VARIANT[m.group(1)], norm(s))
+
+
+_NUM = r"(\d+(?:\.\d+)?)"
+_RANGES = (
+    (re.compile(_NUM + r"\s*(?:-|–|to)\s*" + _NUM), lambda a, b=None: (float(a), float(b))),
+    (re.compile(r"(?:less than|under|below|up to|upto|<)\s*" + _NUM), lambda a: (0.0, float(a))),
+    (re.compile(r"(?:more than|over|above|>)\s*" + _NUM), lambda a: (float(a), float("inf"))),
+    (re.compile(_NUM + r"\s*(?:\+|or more|and above)"), lambda a: (float(a), float("inf"))),
+)
+
+
+def _option_range(option: str) -> tuple[float, float] | None:
+    text = option.lower().replace(",", "")
+    for pattern, build in _RANGES:
+        if m := pattern.search(text):
+            return build(*m.groups())
+    return None
+
+
+def _range_option(value: float, options: tuple[str, ...]) -> str | None | bool:
+    """The one option whose range holds the number; None when none or several do (ask the owner);
+    False when no option is a range at all (the caller goes on with its other rules)."""
+    ranges = [_option_range(o) for o in options]
+    if not any(ranges):
+        return False
+    hits = [o for o, r in zip(options, ranges) if r and r[0] <= value <= r[1]]
+    return hits[0] if len(hits) == 1 else None
+
+
 def _is_number(s: str) -> bool:
     try:
         float(s.strip())
@@ -60,6 +114,10 @@ def _map_option(answer: str, options: tuple[str, ...]) -> str | None:
             if n == target:
                 return opt
         return None
+    if _is_number(answer):  # "30" days picks "0 to 30 days"; one shared edge or no fit: ask
+        picked = _range_option(float(answer), options)
+        if picked is not False:
+            return picked
     if len(a) <= 3:
         return None
     ranked = process.extract(a, normed, scorer=fuzz.WRatio, limit=2)
@@ -87,7 +145,7 @@ TOKEN_MIN = 85  # per-token similarity in fuzzy matches (plurals, -ise/-ize)
 
 def content_tokens(text: str) -> frozenset[str]:
     """The tokens of a (normalised) question that decide what it asks."""
-    return frozenset(t for t in norm(text).split() if t not in _FILLER)
+    return frozenset(t for t in canon(text).split() if t not in _FILLER)
 
 
 def _aligned(a: frozenset[str], b: frozenset[str]) -> bool:
@@ -108,7 +166,7 @@ class AnswerBank:
         question, so "years of experience in Python" is never answered by a generic "experience"
         entry. A fuzzy match needs token-level agreement on top of the overall score, for the same
         reason ("...in Kubernetes" is not "...in Python")."""
-        text = norm(q.text)
+        text = canon(q.text)
         if not text:
             return None
         content = content_tokens(text)
@@ -122,7 +180,7 @@ class AnswerBank:
         alias_best: dict[int, tuple[AnswerEntry, int]] = {}
         for e in candidates:
             for alias in e.aliases or []:
-                n = norm(alias)
+                n = canon(alias)
                 if len(n) >= ALIAS_MIN_LEN and f" {n} " in padded and content <= set(n.split()):
                     if e.id not in alias_best or len(n) > alias_best[e.id][1]:
                         alias_best[e.id] = (e, len(n))
@@ -137,7 +195,7 @@ class AnswerBank:
         scores: dict[int, tuple[AnswerEntry, float]] = {}
         for e in candidates:
             for name in [e.label, *(e.aliases or [])]:
-                n = norm(name)
+                n = canon(name)
                 if len(n) < ALIAS_MIN_LEN or not _aligned(content, content_tokens(n)):
                     continue
                 score = fuzz.token_sort_ratio(text, n)
@@ -156,7 +214,7 @@ class AnswerBank:
     def match_exact(self, q: Question, include_blank: bool = False) -> AnswerEntry | None:
         """The entry whose label or an alias, normalised, IS the whole question (the newest on a tie).
         No alias-subset and no fuzzy match: used for consent-like items whose wording differs per company."""
-        key = norm(q.text)
+        key = canon(q.text)
         hits = [e for e in self._entries
                 if same_question(e, key) and (include_blank or (e.answer or "").strip())]
         return max(hits, key=lambda e: e.id or 0) if hits else None
@@ -198,7 +256,7 @@ def valid_date_answer(q: Question, answer: str) -> bool:
 
 def same_question(entry: AnswerEntry, key: str) -> bool:
     """`key` (a normalised question) is this entry's own question: its label or one of its aliases."""
-    return bool(key) and (norm(entry.label) == key or any(norm(a) == key for a in entry.aliases or []))
+    return bool(key) and (canon(entry.label) == key or any(canon(a) == key for a in entry.aliases or []))
 
 
 def record_answer(session: Session, q: Question, answer: str) -> AnswerEntry:
@@ -212,7 +270,7 @@ def record_answer(session: Session, q: Question, answer: str) -> AnswerEntry:
       for the question it is about. A filled entry is never overwritten by a different question.
     - Otherwise the answer becomes its own entry, keyed by the whole question."""
     entries = list(session.scalars(select(AnswerEntry)))
-    key = norm(q.text)
+    key = canon(q.text)
     same = [e for e in entries if same_question(e, key)]
     if same:
         entry = max(same, key=lambda e: e.id or 0)
@@ -225,7 +283,7 @@ def record_answer(session: Session, q: Question, answer: str) -> AnswerEntry:
     if hit is not None and not hit[0].answer.strip():
         entry = hit[0]
         entry.answer = answer
-        if hit[1] == "fuzzy" and key not in [norm(a) for a in entry.aliases or []]:
+        if hit[1] == "fuzzy" and key not in [canon(a) for a in entry.aliases or []]:
             entry.aliases = [*(entry.aliases or []), key]
     else:
         kind = ("choice" if q.kind in ("choice", "multi") else "number" if q.kind == "number"
