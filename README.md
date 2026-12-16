@@ -1,6 +1,6 @@
 # JobiFy
 
-**Version 0.8.2** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
+**Version 0.9.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
 
 **Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
 profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
@@ -130,6 +130,16 @@ Each command opens a Chrome window; log in yourself (OTP included). The window c
 ```
 
 Workday accounts are created by the app on each company's site; Greenhouse needs no account.
+
+**Optional: local AI.** For free, private email drafts and answer-bank matching, install [Ollama](https://ollama.com)
+(it serves on 127.0.0.1 only) and pull a small writing model and the embedding model, for example:
+
+```bash
+ollama pull hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M         # writing (about 3.3 GB)
+ollama pull hf.co/ggml-org/embeddinggemma-300M-GGUF          # same-question matching (about 330 MB)
+```
+
+Then pick **Local (this Mac)** in Profile › Connections. Without Ollama the app works as before (online AI, wording-only matching).
 
 ### 8. Run it
 
