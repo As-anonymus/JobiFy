@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-16
+
 ### Fixed
 - A site whose servers are overloaded (HTTP 502/503/504, e.g. Naukri's apply on 16 Dec) is a temporary failure:
   retried quietly after 10 and 30 minutes, and it no longer stops the site after three in a row.
@@ -199,7 +201,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/As-anonymus/JobiFy/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/As-anonymus/JobiFy/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/As-anonymus/JobiFy/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/As-anonymus/JobiFy/compare/v0.6.3...v0.7.0
