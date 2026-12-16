@@ -74,3 +74,12 @@ def test_on_linkedin_only_a_page_that_never_opened_is_temporary():
     assert failure_kind("Apply took longer than 240 s", "linkedin") == "broken"
     assert failure_kind("Unexpected error: Target page, context or browser has been closed", "linkedin") == "broken"
     assert failure_kind("Apply took longer than 240 s", "naukri") == "temporary"
+
+
+def test_a_site_whose_servers_are_overloaded_is_temporary_and_said_plainly():
+    """Naukri answered its apply with 504 Gateway Timeout all morning (2026-12-16): its servers, not the robot.
+    A retry re-reads the job page first, so one that did go through is seen as Applied, never sent twice."""
+    for status in (502, 503, 504):
+        assert failure_kind(f"Unexpected apply response (HTTP {status})") == "temporary"
+    assert failure_kind("Unexpected apply response (HTTP 500)") == "broken"  # an error, not overload
+    assert plain_reason("Unexpected apply response (HTTP 504)") == "The site's servers were busy (HTTP 504)"

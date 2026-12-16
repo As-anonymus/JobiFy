@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- A site whose servers are overloaded (HTTP 502/503/504, e.g. Naukri's apply on 16 Dec) is a temporary failure:
+  retried quietly after 10 and 30 minutes, and it no longer stops the site after three in a row.
+
 ## [0.8.1] - 2026-12-15
 
 ### Fixed

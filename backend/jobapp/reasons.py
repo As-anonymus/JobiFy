@@ -9,6 +9,7 @@ UNEXPECTED = "Unexpected error: "
 PLAIN = (
     (re.compile(r"ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NAME_NOT_RESOLVED"), "No internet connection"),
     (re.compile(r"has been closed"), "The browser window closed before the apply finished"),
+    (re.compile(r"response \(HTTP (50[234])\)"), "The site's servers were busy (HTTP {0})"),
     (re.compile(r"\.click: Timeout \d+ms exceeded"),
      "A button on the page couldn't be clicked (something covered it or it didn't respond)"),
     (re.compile(r"Timeout \d+ms exceeded"), "The page didn't respond in time"),
@@ -27,8 +28,8 @@ def plain_reason(reason: str | None) -> str:
 
 def _plain(text: str) -> str:
     for pattern, plain in PLAIN:
-        if pattern.search(text):
-            return plain
+        if m := pattern.search(text):
+            return plain.format(*m.groups())
     return text.split("\n", 1)[0].strip()
 
 
@@ -41,7 +42,10 @@ def _cut(text: str) -> str:
 SUBMITTED = re.compile(r"^Submitted\b")  # may already be out: never retried automatically
 TEMPORARY = re.compile(
     r"ERR_(INTERNET_DISCONNECTED|NETWORK_CHANGED|NAME_NOT_RESOLVED|CONNECTION_\w+|TIMED_OUT)|"
-    r"page\.goto: Timeout \d+ms exceeded|^Apply took longer than|^No apply response|has been closed", re.I)
+    r"page\.goto: Timeout \d+ms exceeded|^Apply took longer than|^No apply response|has been closed|"
+    # The site's servers overloaded (bad gateway, unavailable, gateway timeout): a retry re-reads the job page
+    # first, so an apply that did go through is seen as Applied there, never sent twice.
+    r"response \(HTTP 50[234]\)", re.I)
 NEEDS_YOU = re.compile(r"^[^:\n]{1,80} needs: |^Workday sign-in failed")
 NOT_APPLICABLE = re.compile(r"^Not Easy Apply$")
 
