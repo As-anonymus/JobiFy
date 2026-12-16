@@ -21,6 +21,8 @@ Compose recruiter emails with AI, sent and tracked from the app.
   for a post asking for an email, sending it moves the job to **Applied**.
 
 ### Fixed
+- The email sorter checks every 15 minutes (was 30) and reads up to 100 recent emails (was 40, which a busy inbox
+  could exceed).
 - A LinkedIn post's "reply by email" button opened the phone's mail app, so nothing was tracked; it is now
   **Compose with AI**, with **Open in mail app** kept beside it.
 
@@ -29,7 +31,7 @@ Compose recruiter emails with AI, sent and tracked from the app.
 The local model at work: recruiter emails sorted, the same job on two sites caught.
 
 ### Added
-- **Emails about your applications** (Home): every 30 minutes the app reads recent Gmail (read-only) for mail about
+- **Emails about your applications** (Home): every 15 minutes the app reads recent Gmail (read-only) for mail about
   jobs you applied to and sorts it on this Mac with the local model: interview, test, rejection or offer. Each card
   quotes the email's own sentence; **Mark rejected / interview / offer** updates the tracker, **Not right** hides it.
   Nothing changes by itself; a verdict needs the email's own words (invented reasons and invites to apply are

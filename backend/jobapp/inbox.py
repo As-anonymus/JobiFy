@@ -25,10 +25,10 @@ from .timeutil import now_utc
 
 log = logging.getLogger(__name__)
 
-INTERVAL = timedelta(minutes=30)
+INTERVAL = timedelta(minutes=15)
 FIRST_RUN = timedelta(minutes=2)
 QUERY = "newer_than:3d -category:promotions -category:social -from:me"
-MAX_MESSAGES = 40
+MAX_MESSAGES = 100  # 72 in 3 days seen 2026-12-16: 40 could miss some on a busy day
 WATCHED = ("applied", "interview")  # an interview can still turn into an offer or a rejection
 SIGNAL_KINDS = ("interview", "assessment", "rejection", "offer")
 # A first word too common to name one company on its own ("Global", "Data"...): only the full name counts then.
