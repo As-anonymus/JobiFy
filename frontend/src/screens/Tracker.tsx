@@ -6,7 +6,7 @@ import { apiGet, apiSend } from "../api/client";
 import { relativeTime } from "../api/format";
 import { MOVED, NEXT } from "../api/status";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
-import type { ApplicationCard, ChipKind, MailList, Tracker as TrackerData } from "../api/types";
+import type { ApplicationCard, ChipKind, MailList, QueueLine, Tracker as TrackerData } from "../api/types";
 import { Marquee } from "../components/Marquee";
 import { RatingBadge } from "../components/CompanyBits";
 import { Chip } from "../components/Chip";
@@ -34,6 +34,43 @@ const GROUPS = [
 ] as const;
 type GroupKey = (typeof GROUPS)[number]["key"];
 const isGroup = (s: string | null): s is GroupKey => GROUPS.some((g) => g.key === s);
+
+/** "In progress" split by where each job stands, so a stuck queue is plain to see. */
+const STAGES = [
+  { key: "applying", label: "Applying now" },
+  { key: "next", label: "Up next" },
+  { key: "hold", label: "On hold" },
+  { key: "retry", label: "Trying again soon" },
+  { key: "failed", label: "Failed" },
+  { key: "other", label: "In progress" },
+] as const;
+type StageKey = (typeof STAGES)[number]["key"];
+const stageOf = (c: ApplicationCard): StageKey => c.queue?.state ?? (c.status === "failed" ? "failed" : "other");
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** "Next on Naukri · about 14:32", "Naukri on hold: Daily limit of 25 reached…": the card's queue line. */
+export function queueText(q: QueueLine): string {
+  switch (q.state) {
+    case "applying":
+      return `Applying now on ${q.site}`;
+    case "next":
+      if (q.position === 1) return `Next on ${q.site} · ${q.at ? `about ${clock(q.at)}` : "starting now"}`;
+      return q.position ? `#${q.position} in line on ${q.site}` : `In line on ${q.site}`;
+    case "hold":
+      return `${q.site} on hold: ${q.note ?? ""}`.trim();
+    case "retry":
+      return `Trying again on ${q.site}${q.at ? ` about ${clock(q.at)}` : ""}`;
+  }
+}
+
+/** Up next in the order each site applies them; everything else newest first, as the server sent it. */
+const stageCards = (cards: ApplicationCard[], key: StageKey) => {
+  const these = cards.filter((c) => stageOf(c) === key);
+  if (key !== "next") return these;
+  return [...these].sort((a, b) =>
+    (a.queue!.site).localeCompare(b.queue!.site) || (a.queue!.position ?? 1e9) - (b.queue!.position ?? 1e9));
+};
 
 const VIEW_KEY = "tracker-view";
 type View = "list" | "board";
@@ -158,6 +195,9 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
                   <Chip key={k} kind={k as ChipKind} />
                 ))}
               </div>
+            )}
+            {card.queue && (
+              <div className={`tr-queue t-meta q-${card.queue.state}`}>{queueText(card.queue)}</div>
             )}
             <div className="tr-meta t-meta">
               {card.applied_at && <span>Applied {shortDate(card.applied_at)}</span>}
@@ -327,7 +367,10 @@ export default function Tracker() {
       )}
       {items.length > 0 && !board && (
         <>
-          {!only && inProgress.length > 0 && <Group label="In progress" cards={inProgress} group={null} onStatus={setSheetFor} />}
+          {!only && STAGES.map((st) => {
+            const cards = stageCards(inProgress, st.key);
+            return cards.length > 0 && <Group key={st.key} label={st.label} cards={cards} group={null} onStatus={setSheetFor} />;
+          })}
           {GROUPS.filter((g) => !only || g.key === only.key).map((g) => (
             <Group key={g.key} label={g.label} cards={items.filter((c) => c.status === g.key)} group={g.key} onStatus={setSheetFor} />
           ))}

@@ -234,6 +234,15 @@ class CompanyOut(CompanyBrief):
     applications: list["ApplicationCard"] = Field(default_factory=list)
 
 
+class QueueLine(BaseModel):
+    """Where a queued or applying job stands in its site's apply queue (Tracker only)."""
+    state: Literal["applying", "next", "hold", "retry"]
+    site: str = ""  # "Naukri": the site whose queue applies it
+    note: str = ""  # hold: why the site is waiting and what to do; retry: the last error
+    at: datetime | None = None  # next: when the next apply starts (when later than now); retry: when it tries again
+    position: int | None = None  # next: 1 = the next job the site applies
+
+
 class ApplicationCard(BaseModel):
     id: int
     status: str
@@ -261,6 +270,7 @@ class ApplicationCard(BaseModel):
     company: CompanyBrief | None = None  # rating and tags of the employer (companies.company_summary)
     fit: int | None = None  # percent of the job's skills the resume names (Review only; jobapp.fit)
     missing_skills: list[str] = Field(default_factory=list)
+    queue: QueueLine | None = None  # queued / applying jobs on the Tracker: applying, next in line, on hold or retrying
 
 
 class ApplicationDetail(ApplicationCard):

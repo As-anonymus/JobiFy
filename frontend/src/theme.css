@@ -490,6 +490,9 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 .tr-title { font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
 .tr-chips .chip { margin: 0; }
+.tr-queue { margin-top: var(--space-1); font-weight: 600; }
+.tr-queue.q-applying, .tr-queue.q-next { color: var(--accent); }
+.tr-queue.q-hold { color: var(--bad); }
 .tr-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-2); margin-top: var(--space-1); }
 .tr-more { flex: none; background: transparent; color: var(--muted); margin: -8px -8px 0 0; }
 

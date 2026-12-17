@@ -572,3 +572,44 @@ def test_the_owners_apply_clears_a_quiet_retrys_wait_and_count(owner_client, ses
     session.expire_all()
     row = session.get(Application, a.id)
     assert (row.status, row.auto_retries, row.retry_at) == ("queued", 0, None)
+
+
+def test_tracker_says_where_each_queued_job_stands(owner_client, make_application, session, monkeypatch):
+    from jobapp import apply_queue
+    from jobapp.models import PortalState
+    from jobapp.timeutil import now_utc
+
+    monkeypatch.setattr(apply_queue, "is_active", lambda ps, now: True)
+    now = now_utc()
+    running = make_application(status="applying")
+    first = make_application(status="queued", score=90)
+    second = make_application(status="queued", score=60)
+    later = make_application(status="queued", score=99)
+    later.retry_at, later.last_error = now + timedelta(minutes=10), "Page did not load"
+    state = session.get(PortalState, "naukri") or PortalState(portal="naukri")
+    state.health, state.next_apply_at = "ok", now + timedelta(minutes=3)
+    session.add(state)
+    session.commit()
+
+    items = {i["id"]: i for i in owner_client.get("/api/applications").json()["items"]}
+    assert items[running.id]["queue"]["state"] == "applying"
+    assert items[first.id]["queue"]["state"] == "next" and items[first.id]["queue"]["position"] == 1
+    assert items[first.id]["queue"]["at"] is not None and items[first.id]["queue"]["site"] == "Naukri"
+    assert items[second.id]["queue"]["position"] == 2 and items[second.id]["queue"]["at"] is None
+    assert items[later.id]["queue"]["state"] == "retry" and items[later.id]["queue"]["at"] is not None
+
+    state = session.get(PortalState, "naukri")
+    state.health, state.last_error = "error", "Stopped after 3 failures in a row: form changed"
+    session.commit()
+    items = {i["id"]: i for i in owner_client.get("/api/applications").json()["items"]}
+    held = items[second.id]["queue"]
+    assert held["state"] == "hold" and held["note"].startswith("Stopped after 3 failures")
+    assert held["note"].endswith("Tap Resume on Home")
+    assert items[running.id]["queue"]["state"] == "applying"
+
+
+def test_tracker_queue_line_only_on_queued_and_applying_jobs(owner_client, make_application):
+    done = make_application(status="applied")
+    failed = make_application(status="failed")
+    items = {i["id"]: i for i in owner_client.get("/api/applications").json()["items"]}
+    assert items[done.id]["queue"] is None and items[failed.id]["queue"] is None

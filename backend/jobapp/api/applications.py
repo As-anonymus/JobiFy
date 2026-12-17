@@ -8,8 +8,9 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
 from jobapp.api.schemas import (
-    AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, ReviewOut, StatusIn, TrackerOut,
+    AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, QueueLine, ReviewOut, StatusIn, TrackerOut,
 )
+from jobapp.apply_queue import queue_lines
 from jobapp.answers import Question, canon, date_kind, record_answer, valid_date_answer, value_for
 from jobapp.auth import require_owner
 from jobapp.api.mail import mail_out
@@ -350,7 +351,12 @@ def tracker(filter: Literal["all", "replied", "interview", "failed"] = "all", q:
         stmt = stmt.where(func.lower(Job.title).like(like, escape="\\") | func.lower(Job.company).like(like, escape="\\"))
     rows = session.scalars(stmt.order_by(Application.updated_at.desc(), Application.id.desc())
                            .options(*with_relations())).all()
-    return TrackerOut(items=[card(a) for a in rows], counts=counts)
+    lines = queue_lines(session, list(rows))
+    items = [card(a) for a in rows]
+    for item in items:
+        if item.id in lines:
+            item.queue = QueueLine(**lines[item.id])
+    return TrackerOut(items=items, counts=counts)
 
 
 @router.get("/applications/{app_id}", response_model=ApplicationDetail)

@@ -77,6 +77,8 @@ On a job that applied, "Set status" lets you move it to Interview, Rejected or O
 ## Tracker
 The Tracker lists every job you have applied to, grouped as In progress, Applied, Interviewing, Offer and Rejected. Search by company or role, and use the chips All, Replied, Interview and Failed.
 
+Jobs still in progress are split by where they stand. Applying now is the job the robot is filling in. Up next lists queued jobs in the order each site will apply them, with the time of the next one. On hold means the site is waiting, and the card says why: for example "Stopped after 3 failures in a row. Tap Resume on Home", outside active hours, or the daily limit. Trying again soon is a job that hit a temporary error and will be tried again by itself.
+
 On a wide screen you can switch between Board and List. Swipe a card left, or press and hold it, to change its status. The Mail button at the top opens the recruiter mail tracker. Tap a card to see its timeline.
 
 ## Changing a status

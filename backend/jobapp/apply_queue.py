@@ -21,7 +21,8 @@ from .models import (OFF_UNTIL_SET, AnswerEntry, AppSettings, Application, Appli
                      PortalState, Profile)
 from .pacing import is_active, seconds_until_active
 from .reasons import failure_kind, plain_reason
-from .portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, external_kind, routed_to,
+from .portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, ApplyResult, PortalAdapter, PortalNeedsLogin, apply_portal, external_kind,
+                           routed_to,
                            supports_apply)
 from .scanner import DROP_TIMEOUT_SECONDS, STOPPED_PREFIX, needs_login_message
 from .takeover import TakeoverRegistry, TakeoverSession
@@ -108,6 +109,70 @@ def _hold(session: Session, portal: str, now: datetime) -> str | None:
     if applied_today(session, portal, now) >= ps.daily_apply_cap:
         return CAP_REACHED
     return None
+
+
+SITE_NAMES = {"naukri": "Naukri", "workday": "Workday", "linkedin": "LinkedIn", "greenhouse": "Greenhouse",
+              "instahyre": "Instahyre"}
+APPLYING_STATUSES = ("applying", "takeover", "takeover_queued")
+
+
+def hold_note(session: Session, portal: str, hold: str) -> str:
+    """The Tracker's line for a site that is holding its queue: why, and what (if anything) to do."""
+    ps = _portal_settings(session, portal)
+    if hold == PAUSED:
+        return "Paused: tap Resume on Home"
+    if hold == OUTSIDE_HOURS:
+        return f"Outside active hours: starts at {ps.active_start}"
+    if hold == CAP_REACHED:
+        return f"Daily limit of {ps.daily_apply_cap} reached: starts again tomorrow"
+    if hold.startswith(STOPPED_PREFIX):
+        return f"{hold.rstrip('.')}. Tap Resume on Home"
+    return hold
+
+
+def queue_lines(session: Session, apps: list[Application], now: datetime | None = None) -> dict[int, dict]:
+    """Per queued or applying application: where it stands in its site's queue (applying now, next in line,
+    on hold and why, or waiting for a quiet retry). Each site's hold and order are read once."""
+    now = now or now_utc()
+    holds: dict[str, str | None] = {}
+    order: dict[str, dict[int, int]] = {}
+    lines: dict[int, dict] = {}
+    for app in apps:
+        if app.status not in (*APPLYING_STATUSES, "queued"):
+            continue
+        portal = apply_portal(app.job)
+        site = SITE_NAMES.get(portal, portal.capitalize())
+        if app.status in APPLYING_STATUSES:
+            lines[app.id] = {"state": "applying", "site": site}
+            continue
+        if portal not in holds:
+            holds[portal] = _hold(session, portal, now)
+        hold = holds[portal]
+        retry_at = app.retry_at
+        if retry_at is not None and retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=now.tzinfo)
+        if hold is not None:
+            lines[app.id] = {"state": "hold", "site": site, "note": hold_note(session, portal, hold)}
+        elif retry_at is not None and retry_at > now:
+            lines[app.id] = {"state": "retry", "site": site, "at": retry_at, "note": plain_reason(app.last_error or "")}
+        else:
+            if portal not in order:
+                ids = session.scalars(
+                    select(Application.id).join(Job, Job.id == Application.job_id)
+                    .where(routed_to(portal), Application.status == "queued",
+                           or_(Application.retry_at.is_(None), Application.retry_at <= now))
+                    .order_by(Application.priority.desc(), Application.score.desc(), Application.id)).all()
+                order[portal] = {i: n for n, i in enumerate(ids, 1)}
+            position = order[portal].get(app.id)
+            at = None
+            if position == 1:
+                state = session.get(PortalState, portal)
+                nxt = state.next_apply_at if state is not None else None
+                if nxt is not None and nxt.tzinfo is None:
+                    nxt = nxt.replace(tzinfo=now.tzinfo)
+                at = nxt if nxt is not None and nxt > now else None
+            lines[app.id] = {"state": "next", "site": site, "position": position, "at": at}
+    return lines
 
 
 class ApplyQueue:
