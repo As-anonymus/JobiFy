@@ -28,7 +28,10 @@ def test_home_mail_replies_and_needs_you(owner_client, make_application, time_ma
 def test_home_needs_you_capped_at_ten(owner_client, make_application):
     for _ in range(12):
         make_application(status="failed")
-    assert len(owner_client.get("/api/home").json()["needs_you"]) == 10
+    make_application(status="needs_answer")
+    h = owner_client.get("/api/home").json()
+    assert len(h["needs_you"]) == 10
+    assert h["needs_counts"] == {"failed": 12, "needs_answer": 1}  # all of them, for Skip all
 
 
 class _Worker:

@@ -7,6 +7,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-17
+
+### Added
+- **Skip from Home.** A "Needs answer" card on Home now has Skip next to Answer (a "Failed" card already had it).
+  Above the cards, **Skip all failed (N)** and **Skip all needing answers (N)** move every such job to Skipped in
+  one go, after asking first.
+
+### Fixed
+- **Expired jobs are skipped, not failed.** Naukri's "Job you are looking for is expired" page (the link lands on
+  a search list) and Workday's "The page you are looking for doesn't exist" are now read as closed jobs: they go to
+  Skipped with "Job closed" instead of failing with "Apply button not found" or "Page is not this job".
+- **Workday "How did you hear about us?" lists inside lists.** When an option such as "Job Sites" opens a list of
+  its own (LinkedIn, Indeed, Glassdoor…), the robot now chooses inside it by the same rule as before (career site,
+  advert, then job board / LinkedIn / Naukri), else "Other", instead of failing with "Could not choose 'Job Sites'".
+- **Workday questions that only turn out required at Save and Continue** ("HP needs: Are you located in US?") are no
+  longer a dead end: the robot fills them from your saved answers, or asks you once in Needs answer with the
+  form's real choices; your answer is remembered for the next company. A question asking for a file other than
+  your resume says so and stops; only your resume is ever uploaded.
+
 ## [1.5.1] - 2026-12-17
 
 ### Fixed
@@ -340,7 +359,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/As-anonymus/JobiFy/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/As-anonymus/JobiFy/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/As-anonymus/JobiFy/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/As-anonymus/JobiFy/compare/v1.3.0...v1.4.0

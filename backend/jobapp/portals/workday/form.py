@@ -316,6 +316,14 @@ def pick_source(options) -> str | None:
     return None
 
 
+_OTHER = re.compile(r"^others?\b", re.I)
+
+
+def source_leaf(options) -> str | None:
+    """B1: the choice inside a "How did you hear about us?" group: owner decision B, else "Other"."""
+    return pick_source(options) or next((o for o in options if _OTHER.search(o.strip())), None)
+
+
 def company_names(company: str, tenant: str = "") -> list[str]:
     names = {company.strip(), _COMPANY_SUFFIX.sub("", company.strip()), tenant.strip()}
     return sorted((n for n in names if len(n) >= 3), key=len, reverse=True)
@@ -358,6 +366,20 @@ def _ask(f: FieldView, text: str) -> Question:
     if f.kind in ("choice", "multi"):
         return Question(text, f.kind, f.options) if f.options else Question(text, "text")
     return Question(text, f.kind if f.kind == "number" else "text")
+
+
+def require_fields(step: StepView, names) -> tuple[StepView, int]:
+    """The step with the fields Workday's Save and Continue called required (by label) marked required,
+    and how many were found: an optional-looking field that is in fact required is then filled from the
+    bank or asked, like any required field (B2)."""
+    wanted = {norm(n) for n in names}
+    found = 0
+    fields = []
+    for f in step.fields:
+        if norm(f.label) in wanted and not f.required:
+            f, found = replace(f, required=True), found + 1
+        fields.append(f)
+    return replace(step, fields=tuple(fields)), found
 
 
 def _saved(bank: AnswerBank, text: str, exact: bool) -> AnswerEntry | None:
@@ -1166,14 +1188,39 @@ class PlaywrightStepDriver:
             await popup.locator(f"{S.PROMPT_OPTION}[data-automation-label={_q(label)}]").first.click(
                 timeout=ACTION_TIMEOUT_MS)
 
-            async def picked():
-                pills = await container.locator(S.PROMPT_PILL).evaluate_all(
-                    "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())")
-                return label in pills
-            if not await _poll(picked, LISTBOX_TIMEOUT_S):
-                raise FillError(f"Could not choose '{label}' for '{f.label}'")
+            async def picked_or_opened():
+                return label in await self._pills(container) or await self._sub_list(popup, label)
+            await _poll(picked_or_opened, LISTBOX_TIMEOUT_S)
+            if label in await self._pills(container):
+                return
+            if _is_source(f) and await self._sub_list(popup, label):  # B1: a group, not an answer
+                await self._choose_leaf(f, container, popup, label)
+                return
+            raise FillError(f"Could not choose '{label}' for '{f.label}'")
         except PlaywrightError as e:
             raise FillError(f"Could not choose '{label}' for '{f.label}'") from e
+
+    @staticmethod
+    async def _sub_list(popup, label: str) -> bool:
+        """The click on `label` opened its own list (a back arrow and `label` as the list's title)."""
+        title = popup.locator(S.PROMPT_TITLE)
+        return await title.count() > 0 and (await title.first.inner_text()).strip() == label
+
+    async def _choose_leaf(self, f: FieldView, container, popup, group: str) -> None:
+        """B1: "How did you hear about us?" option `group` opened a list of its own (dentsu: Job Board →
+        Job Sites → LinkedIn, Indeed, …): choose in it by owner decision B, else its "Other"."""
+        leaves = tuple(x for x in await popup.locator(S.PROMPT_OPTION).evaluate_all(
+            "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())") if x)
+        leaf = source_leaf(leaves)
+        if leaf is None:
+            raise FillError(f"'{group}' in '{f.label}' lists nothing to choose: {', '.join(leaves[:6])}")
+        await popup.locator(f"{S.PROMPT_OPTION}[data-automation-label={_q(leaf)}]").first.click(
+            timeout=ACTION_TIMEOUT_MS)
+
+        async def picked():
+            return leaf in await self._pills(container)
+        if not await _poll(picked, LISTBOX_TIMEOUT_S):
+            raise FillError(f"Could not choose '{leaf}' under '{group}' for '{f.label}'")
 
     async def check(self, f: FieldView) -> None:
         wrapper = self._wrapper(f.automation_id)

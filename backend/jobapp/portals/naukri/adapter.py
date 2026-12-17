@@ -454,6 +454,8 @@ class NaukriAdapter:
         if _is_login_wall(200, page.url):  # a client-side bounce to the login page
             raise PortalNeedsLogin("Naukri login required")
         if not _is_this_job(str(job.portal_job_id), page.url):
+            if await page_says_closed(page):  # an expired job's link lands on a search list
+                return ApplyResult("failed", reason=CLOSED_REASON, closed=True)
             return ApplyResult("failed", reason=NOT_THIS_JOB)
 
         state, text = await self._button_state(page)

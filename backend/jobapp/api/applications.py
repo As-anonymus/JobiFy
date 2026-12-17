@@ -8,7 +8,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
 from jobapp.api.schemas import (
-    AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, QueueLine, ReviewOut, StatusIn, TrackerOut,
+    AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, QueueLine, ReviewOut, SkipAllIn, StatusIn, TrackerOut,
 )
 from jobapp.apply_queue import queue_lines
 from jobapp.answers import Question, canon, date_kind, record_answer, valid_date_answer, value_for
@@ -203,6 +203,19 @@ def skip(app_id: int, session: Session = Depends(get_session)):
     # A queued job (not yet picked up by the robot) can be skipped too; Undo puts it back in the queue.
     return _change(session, app, (*REVIEW_STATUSES, "failed", "queued"), "skipped", "skipped", "owner",
                    event_detail=FROM_QUEUE if app.status == "queued" else "")
+
+
+@router.post("/applications/skip-all")
+def skip_all(body: SkipAllIn, session: Session = Depends(get_session)):
+    """Home's Skip all: every Failed (or every Needs answer) job goes to Skipped, one event each."""
+    now = now_utc()
+    apps = session.scalars(select(Application).where(Application.status == body.status)).all()
+    for app in apps:
+        app.status, app.updated_at = "skipped", now
+        session.add(ApplicationEvent(application_id=app.id, kind="skipped", source="owner",
+                                     detail="skip all", at=now))
+    session.commit()
+    return {"skipped": len(apps)}
 
 
 UNSKIP_WINDOW = timedelta(minutes=10)

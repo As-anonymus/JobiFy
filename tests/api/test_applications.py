@@ -613,3 +613,17 @@ def test_tracker_queue_line_only_on_queued_and_applying_jobs(owner_client, make_
     failed = make_application(status="failed")
     items = {i["id"]: i for i in owner_client.get("/api/applications").json()["items"]}
     assert items[done.id]["queue"] is None and items[failed.id]["queue"] is None
+
+
+def test_skip_all_skips_every_job_of_that_status_only(owner_client, make_application):
+    failed = [make_application(status="failed") for _ in range(3)]
+    needs = make_application(status="needs_answer")
+    queued = make_application(status="queued")
+    r = owner_client.post("/api/applications/skip-all", json={"status": "failed"})
+    assert r.status_code == 200 and r.json() == {"skipped": 3}
+    for a in failed:
+        assert owner_client.get(f"/api/applications/{a.id}").json()["status"] == "skipped"
+    assert owner_client.get(f"/api/applications/{needs.id}").json()["status"] == "needs_answer"
+    assert owner_client.get(f"/api/applications/{queued.id}").json()["status"] == "queued"
+    assert owner_client.post("/api/applications/skip-all", json={"status": "needs_answer"}).json() == {"skipped": 1}
+    assert owner_client.post("/api/applications/skip-all", json={"status": "queued"}).status_code == 422

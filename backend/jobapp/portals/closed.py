@@ -15,6 +15,10 @@ CLOSED_RE = re.compile(
     r"no longer accepting applications"
     r"|(?:this|the) (?:job|position|posting|role|vacancy)(?: posting)? (?:is|has) (?:no longer available|expired|been closed|closed|been filled)"
     r"|job (?:has )?expired"
+    # Naukri: "Job you are looking for is expired." (the link lands on a search list)
+    r"|(?:job|position|posting|role|vacancy)\b[^.!?]{0,40}?\bis (?:now )?expired"
+    # Workday and others: a taken-down job's link
+    r"|(?:job|page|posting) you are looking for (?:does ?n[o']t|does not|no longer) exists?"
     r"|applications? (?:are |is )?(?:now )?closed",
     re.IGNORECASE,
 )

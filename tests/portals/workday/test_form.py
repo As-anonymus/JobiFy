@@ -1071,3 +1071,22 @@ async def test_a_one_word_answer_with_no_result_is_still_asked_as_text():
     out, _ = await run([TVH_STUDY], [E("Field of study", "Biology", ["field of study"], "choice")], driver)
     assert [c[2] for c in driver.calls if c[0] == "search"] == ["Biology"]
     assert out.unknown == (Question("Field of study", "text", ()),)
+
+
+# --- B1 / B2 helpers ---
+
+def test_source_leaf_follows_decision_b_then_other():
+    from jobapp.portals.workday.form import source_leaf
+    assert source_leaf(("Career Builder", "LinkedIn corporate page", "Other")) == "LinkedIn corporate page"
+    assert source_leaf(("Career Builder", "Others (please specify)")) == "Others (please specify)"
+    assert source_leaf(("Career Builder", "Twitter")) is None
+
+
+def test_require_fields_marks_only_the_named_optional_fields():
+    from jobapp.portals.workday.form import require_fields
+    a = FieldView("q1", "Are you located in US?", "choice", ("Yes", "No"), False, "")
+    b = FieldView("q2", "Postal Code", "text", (), False, "")
+    c = FieldView("q3", "City", "text", (), True, "")
+    step, found = require_fields(StepView("My Information", (a, b, c), False), ["are you located in US?", "City"])
+    assert found == 1
+    assert [f.required for f in step.fields] == [True, False, True]
