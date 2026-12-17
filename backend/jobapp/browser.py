@@ -32,6 +32,26 @@ def hide_chrome(user_data_dir: Path) -> bool:
     return False
 
 
+def show_chrome(user_data_dir: Path) -> bool:
+    """Un-hide the automation Chrome running on this profile and bring it in front of other apps (macOS),
+    so the owner can use the real window (a sign-in check that needs press-and-hold or a drag). Only that
+    Chrome process; the owner's own Chrome is left alone."""
+    if sys.platform != "darwin":
+        return False
+    flag = f"--user-data-dir={user_data_dir}"
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
+    for line in out.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        args = cmd.split(" ")
+        if flag in args and not any(a.startswith("--type=") for a in args) and pid.isdigit():
+            # 2 = NSApplicationActivateIgnoringOtherApps
+            script = (f'ObjC.import("AppKit"); var a = $.NSRunningApplication'
+                      f'.runningApplicationWithProcessIdentifier({int(pid)}); if (a && !a.isNil()) {{ a.unhide; a.activateWithOptions(2); }}')
+            subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=5)
+            return True
+    return False
+
+
 async def open_page(ctx: BrowserContext) -> Page:
     """A new page for automation that does not bring Chrome to the front.
 
@@ -116,6 +136,16 @@ class BrowserManager:
                 self._hiding.add(task)  # keep a reference until it finishes
                 task.add_done_callback(self._hiding.discard)
             return ctx
+
+    async def show(self, portal: str) -> bool:
+        """Bring the portal's own Chrome window into view on the Mac (it hides itself after launch)."""
+        if self._headless:
+            return False
+        try:
+            return await asyncio.to_thread(show_chrome, self._data_dir / "browser" / portal)
+        except Exception as e:
+            log.warning("could not show the %s Chrome window (%s)", portal, type(e).__name__)
+            return False
 
     @staticmethod
     async def _hide_soon(portal: str, user_data_dir: Path) -> None:

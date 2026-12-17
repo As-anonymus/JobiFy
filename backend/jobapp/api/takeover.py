@@ -110,14 +110,18 @@ async def sign_in(portal: str, request: Request) -> dict:
 
 @router.post("/takeover/{app_id}/mac-screen", status_code=204, dependencies=[Depends(require_owner)])
 async def mac_screen(app_id: int, request: Request) -> Response:
-    """Sign in on the Mac's own screen (Screen Sharing) instead of the live view: the session stays open
-    while the phone is in its screen-sharing app. Sign-ins only; a job's take over keeps its live view."""
+    """Sign in in the real Chrome window on the Mac (at the Mac, or from the phone through Screen Sharing)
+    instead of the live view: the window is un-hidden and brought to the front, and the session stays open
+    while the live view is closed. Sign-ins only; a job's take over keeps its live view."""
     if portal_for(app_id) is None:
         raise HTTPException(status_code=404, detail="Only a site sign-in can move to the Mac's screen")
     sess = request.app.state.takeovers.get(app_id)
     if sess is None or sess.ended:
         raise HTTPException(status_code=409, detail="This sign-in has ended; start it again")
     await sess.use_mac_screen()
+    browser = getattr(request.app.state, "browser", None)
+    if browser is not None and hasattr(browser, "show"):
+        await browser.show(sess.portal)  # the robot's Chrome hides itself: un-hide it, in front
     return Response(status_code=204)
 
 

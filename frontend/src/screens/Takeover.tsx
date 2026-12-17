@@ -35,6 +35,10 @@ export const leave = { to: (url: string) => { window.location.href = url; } };
 /** The Mac's address for a screen-sharing (VNC) app: the same name the phone reaches the app by. */
 export const macScreenUrl = () => `vnc://${window.location.hostname}`;
 
+/** A phone or tablet (touch first): reach the Mac's screen through a VNC app. A computer is taken to be
+ * the Mac itself, where the real Chrome window simply comes to the front. */
+export const onPhone = () => !!window.matchMedia?.("(pointer: coarse)").matches;
+
 const SIGNIN_ENDED: Record<string, string> = {
   cancel: "Sign-in cancelled. The site still needs you to sign in.",
   timeout: "Sign-in closed after 15 minutes without input.",
@@ -271,7 +275,7 @@ export default function Takeover() {
     try {
       await apiSend("POST", `/api/takeover/${appId}/mac-screen`);
       setOnMac(true);
-      leave.to(macScreenUrl());
+      if (onPhone()) leave.to(macScreenUrl());
     } catch (e) {
       show({ text: e instanceof Error && e.message ? e.message : "Couldn't reach the Mac" });
     }
@@ -297,12 +301,21 @@ export default function Takeover() {
       <button type="button" className="btn sec" disabled={finishing !== null} onClick={() => end("cancel")}>Cancel</button>
     </div>
   );
+  const phone = onPhone();
   const macHint = signIn && (live || phase === "waiting") && (
-    <p className="t-meta to-mac">
-      Check won't work here (press and hold, sliders)?{" "}
-      <button type="button" className="btn ter" onClick={() => void openMacScreen()}>Open Mac screen</button>
-      <br />Needs Screen Sharing on the Mac and a VNC app on this phone (Help › Sign in from your phone).
-    </p>
+    onMac && !phone ? (
+      <p className="t-meta to-mac" role="status">
+        The sign-in page is open in the app's Chrome window on this Mac. Sign in there; this page updates by itself.
+      </p>
+    ) : (
+      <p className="t-meta to-mac">
+        Check won't work here (press and hold, sliders)?{" "}
+        <button type="button" className="btn ter" onClick={() => void openMacScreen()}>
+          {phone ? "Open Mac screen" : "Use the real Chrome window"}
+        </button>
+        {phone && <><br />Needs Screen Sharing on the Mac and a VNC app on this phone (Help › Sign in from your phone).</>}
+      </p>
+    )
   );
 
   if (phase === "ended" && ended) {

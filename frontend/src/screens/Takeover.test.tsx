@@ -263,6 +263,10 @@ describe("Sign in from the phone", () => {
   test("Open Mac screen keeps the sign-in open and hands over to the phone's screen-sharing app", async () => {
     const { leave } = await import("./Takeover");
     const go = vi.spyOn(leave, "to").mockImplementation(() => {});
+    const realMedia = window.matchMedia;
+    const stub = (q: string) => ({ matches: q === "(pointer: coarse)", media: q, addEventListener() {}, removeEventListener() {},
+      addListener() {}, removeListener() {} }) as unknown as MediaQueryList;
+    window.matchMedia = realMedia ? ((q: string) => (q === "(pointer: coarse)" ? stub(q) : realMedia(q))) : stub;
     const calls = mockFetch({ ...base, "POST /api/takeover/-102/mac-screen": 204 });
     renderAt("/takeover/-102");
     await waitFor(() => expect(FakeSocket.all.length).toBe(1));
@@ -270,6 +274,21 @@ describe("Sign in from the phone", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open Mac screen" }));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/takeover/-102/mac-screen"]));
     expect(go).toHaveBeenCalledWith(`vnc://${window.location.hostname}`);
+    go.mockRestore();
+    window.matchMedia = realMedia;
+  });
+
+  test("on the Mac itself it brings the real Chrome window forward and stays on this page", async () => {
+    const { leave } = await import("./Takeover");
+    const go = vi.spyOn(leave, "to").mockImplementation(() => {});
+    const calls = mockFetch({ ...base, "POST /api/takeover/-101/mac-screen": 204 });
+    renderAt("/takeover/-101");
+    await waitFor(() => expect(FakeSocket.all.length).toBe(1));
+    live();
+    await userEvent.click(await screen.findByRole("button", { name: "Use the real Chrome window" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/takeover/-101/mac-screen"]));
+    expect(await screen.findByText(/open in the app's Chrome window on this Mac/)).toBeInTheDocument();
+    expect(go).not.toHaveBeenCalled();
     go.mockRestore();
   });
 

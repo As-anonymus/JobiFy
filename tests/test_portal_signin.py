@@ -165,7 +165,15 @@ def test_mac_screen_endpoint_is_for_live_sign_ins_only(owner_client, monkeypatch
     monkeypatch.setattr(app.state.portal_sign_in, "run", fake_run)
     assert owner_client.post("/api/takeover/5/mac-screen").status_code == 404  # a job's take over
     assert owner_client.post(f"/api/takeover/{SIGN_IN['naukri'][0]}/mac-screen").status_code == 409  # none open
+    shown = []
+
+    class Shower:
+        async def show(self, portal):
+            shown.append(portal)
+            return True
+    monkeypatch.setattr(app.state, "browser", Shower(), raising=False)
     sid = owner_client.post("/api/portals/naukri/sign-in").json()["id"]
     assert owner_client.post(f"/api/takeover/{sid}/mac-screen").status_code == 204
     assert app.state.takeovers.get(sid).mac_screen is True
+    assert shown == ["naukri"]  # the robot's hidden Chrome window is brought forward
     app.state.takeovers.drop(sid)
