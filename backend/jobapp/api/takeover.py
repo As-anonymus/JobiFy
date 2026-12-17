@@ -14,7 +14,7 @@ from jobapp.api.applications import _get, _kick
 from jobapp.auth import require_owner
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent
-from jobapp.portal_signin import SIGN_IN
+from jobapp.portal_signin import SIGN_IN, portal_for
 from jobapp.portals.base import apply_portal
 from jobapp.resume_versions import resume_for
 from jobapp.takeover import (SITE_PORTAL, TakeoverRegistry, TakeoverSession, site_hosts, site_takeover_eligible,
@@ -106,6 +106,19 @@ async def sign_in(portal: str, request: Request) -> dict:
     sess.arm_abandon()
     asyncio.get_running_loop().create_task(request.app.state.portal_sign_in.run(portal, sess))
     return {"id": sid}
+
+
+@router.post("/takeover/{app_id}/mac-screen", status_code=204, dependencies=[Depends(require_owner)])
+async def mac_screen(app_id: int, request: Request) -> Response:
+    """Sign in on the Mac's own screen (Screen Sharing) instead of the live view: the session stays open
+    while the phone is in its screen-sharing app. Sign-ins only; a job's take over keeps its live view."""
+    if portal_for(app_id) is None:
+        raise HTTPException(status_code=404, detail="Only a site sign-in can move to the Mac's screen")
+    sess = request.app.state.takeovers.get(app_id)
+    if sess is None or sess.ended:
+        raise HTTPException(status_code=409, detail="This sign-in has ended; start it again")
+    await sess.use_mac_screen()
+    return Response(status_code=204)
 
 
 @router.post("/takeover/{app_id}/done", status_code=204, dependencies=[Depends(require_owner)])

@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-17
+
+### Added
+- **Open Mac screen** on the phone sign-in page. When a site's check won't work in the live view ("Press and
+  hold", slider puzzles), tap it: the phone opens the Mac's real screen in a screen-sharing (VNC) app over
+  Tailscale, and you finish signing in in the app's Chrome window with real touch. The sign-in stays open while
+  you're away from the app and still closes by itself once you're in. One-time setup (Screen Sharing on the Mac,
+  a free VNC app on the phone) is in Help.
+
 ## [1.4.0] - 2026-12-17
 
 ### Changed
@@ -323,7 +332,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/As-anonymus/JobiFy/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/As-anonymus/JobiFy/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/As-anonymus/JobiFy/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/As-anonymus/JobiFy/compare/v1.1.0...v1.2.0

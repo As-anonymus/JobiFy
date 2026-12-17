@@ -29,6 +29,12 @@ const ENDED_TEXT: Record<string, string> = {
   restart: "Take over ended because the app restarted.",
 };
 
+/** Leaves the app for another one (the phone's screen-sharing app); a seam for tests. */
+export const leave = { to: (url: string) => { window.location.href = url; } };
+
+/** The Mac's address for a screen-sharing (VNC) app: the same name the phone reaches the app by. */
+export const macScreenUrl = () => `vnc://${window.location.hostname}`;
+
 const SIGNIN_ENDED: Record<string, string> = {
   cancel: "Sign-in cancelled. The site still needs you to sign in.",
   timeout: "Sign-in closed after 15 minutes without input.",
@@ -54,6 +60,7 @@ export default function Takeover() {
   const [site, setSite] = useState(false);
   const [canAllow, setCanAllow] = useState(false);
   const [confirmDone, setConfirmDone] = useState(false);
+  const [onMac, setOnMac] = useState(false);
   const [ended, setEnded] = useState<{ reason: string; status?: string } | null>(null);
   const [frameSrc, setFrameSrc] = useState("");
   const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
@@ -259,6 +266,17 @@ export default function Takeover() {
     }
   };
 
+  /** Sign in on the Mac's own screen: real touch, so press-and-hold and drag checks work. */
+  const openMacScreen = async () => {
+    try {
+      await apiSend("POST", `/api/takeover/${appId}/mac-screen`);
+      setOnMac(true);
+      leave.to(macScreenUrl());
+    } catch (e) {
+      show({ text: e instanceof Error && e.message ? e.message : "Couldn't reach the Mac" });
+    }
+  };
+
   const retry = () => {
     finishingRef.current = null;
     setAttempt((n) => n + 1);
@@ -279,6 +297,13 @@ export default function Takeover() {
       <button type="button" className="btn sec" disabled={finishing !== null} onClick={() => end("cancel")}>Cancel</button>
     </div>
   );
+  const macHint = signIn && (live || phase === "waiting") && (
+    <p className="t-meta to-mac">
+      Check won't work here (press and hold, sliders)?{" "}
+      <button type="button" className="btn ter" onClick={() => void openMacScreen()}>Open Mac screen</button>
+      <br />Needs Screen Sharing on the Mac and a VNC app on this phone (Help › Sign in from your phone).
+    </p>
+  );
 
   if (phase === "ended" && ended) {
     return (
@@ -297,7 +322,9 @@ export default function Takeover() {
   if (phase === "dropped") {
     return (
       <div className="screen to">
-        <ErrorState title="Connection lost" message="The live view dropped. The session may still be running on the Mac." onRetry={retry} />
+        {onMac
+          ? <ErrorState title="Signing in on the Mac's screen" message="Finish signing in there; it closes by itself once you're in. Come back and tap Retry to see the result." onRetry={retry} />
+          : <ErrorState title="Connection lost" message="The live view dropped. The session may still be running on the Mac." onRetry={retry} />}
         <Link to={back.to} className="back">‹ {back.label}</Link>
       </div>
     );
@@ -308,6 +335,7 @@ export default function Takeover() {
       <div className="screen to">
         <EmptyState icon={Hourglass} title={signIn ? "Opening the sign-in page…" : "Waiting for the current application to finish"}
           hint={signIn ? "Sign in on the page that appears; it closes by itself when you're in." : "Take over starts as soon as the Mac is free."} />
+        {macHint}
         {buttons}
       </div>
     );
@@ -371,6 +399,7 @@ export default function Takeover() {
           if (text) send({ type: "text", text });
         }}
       />
+      {macHint}
       {buttons}
       <Sheet open={confirmDone} onClose={() => setConfirmDone(false)} title="Mark this job as applied?">
         <div className="btns">
