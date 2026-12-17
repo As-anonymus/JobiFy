@@ -168,6 +168,7 @@ class TakeoverSession:
         self._grace_task: asyncio.Task | None = None
         self._ctx_listener = None
         self._chooser_pages: list[Any] = []
+        self.mac_screen = False  # the owner works on the Mac's own screen (Screen Sharing), not the live view
 
     # -- adapter side ------------------------------------------------------------------------------
 
@@ -312,6 +313,22 @@ class TakeoverSession:
         if self._outcome is not None and not self._outcome.done():
             self._outcome.set_result(outcome)
 
+    async def use_mac_screen(self) -> None:
+        """The owner signs in on the Mac's own screen through Screen Sharing (real touch, so press-and-hold
+        and drag checks work). The phone's live view may close meanwhile: the session no longer ends when
+        nobody watches it, the idle clock restarts, and the tab is brought to the front of its window."""
+        self.mac_screen = True
+        if self._grace_task is not None:
+            self._grace_task.cancel()
+            self._grace_task = None
+        self.touch()
+        page = self._current or self._page
+        if page is not None:
+            try:
+                await page.bring_to_front()
+            except Exception:
+                pass
+
     def touch(self) -> None:
         self._last_input = asyncio.get_running_loop().time()
         if self.state == "warning":
@@ -338,7 +355,7 @@ class TakeoverSession:
 
     def arm_abandon(self) -> None:
         """Nobody is watching: end the session after the grace period unless the phone comes back."""
-        if self.ended or self.on_abandon is None:
+        if self.ended or self.on_abandon is None or self.mac_screen:
             return
         if self._grace_task is not None:
             self._grace_task.cancel()
@@ -346,7 +363,7 @@ class TakeoverSession:
 
     async def _abandon_after_grace(self) -> None:
         await asyncio.sleep(self.grace)
-        if not self._subscribers and not self.ended and self.on_abandon is not None:
+        if not self._subscribers and not self.ended and not self.mac_screen and self.on_abandon is not None:
             self.on_abandon()
 
     def _state_msg(self) -> dict:

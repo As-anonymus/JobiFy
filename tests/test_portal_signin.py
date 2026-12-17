@@ -122,3 +122,50 @@ def test_the_endpoint_opens_one_session_for_a_known_site(owner_client, monkeypat
     assert r.status_code == 202 and r.json() == {"id": SIGN_IN["linkedin"][0]}
     assert owner_client.post("/api/portals/naukri/sign-in").status_code == 409  # one live session at a time
     app.state.takeovers.drop(SIGN_IN["linkedin"][0])
+
+
+async def test_on_the_macs_screen_the_sign_in_outlives_the_phone_leaving_and_still_ends_itself(engine):
+    page = LoginPage("about:blank")
+    fronted = []
+
+    async def bring_to_front():
+        fronted.append(True)
+    page.bring_to_front = bring_to_front
+    ctx, kicks = Ctx(page, [{"name": "li_at", "value": "old"}]), []
+    runner, reg = _runner(engine, ctx, kicks)
+    abandoned = []
+    sess = TakeoverSession(SIGN_IN["linkedin"][0], "linkedin", fps=100, grace=0.01,
+                           on_abandon=lambda: abandoned.append(True))
+    reg.add(sess)
+    q = sess.subscribe()
+    task = asyncio.create_task(runner.run("linkedin", sess))
+    await _handed(sess)
+    await sess.use_mac_screen()
+    sess.unsubscribe(q)  # the phone switched to its screen-sharing app
+    await asyncio.sleep(0.05)
+    assert abandoned == [] and not sess.ended and fronted == [True]
+    ctx.jar = [{"name": "li_at", "value": "fresh"}]  # signed in on the Mac's screen
+    await asyncio.wait_for(task, 5)
+    assert _health(engine, "linkedin") == "ok" and kicks == ["linkedin"]
+
+
+async def test_without_the_macs_screen_a_left_sign_in_is_still_abandoned():
+    abandoned = []
+    sess = TakeoverSession(SIGN_IN["linkedin"][0], "linkedin", grace=0.01, on_abandon=lambda: abandoned.append(True))
+    sess.unsubscribe(sess.subscribe())
+    await asyncio.sleep(0.05)
+    assert abandoned == [True]
+
+
+def test_mac_screen_endpoint_is_for_live_sign_ins_only(owner_client, monkeypatch):
+    async def fake_run(portal, sess):
+        pass
+
+    app = owner_client.app
+    monkeypatch.setattr(app.state.portal_sign_in, "run", fake_run)
+    assert owner_client.post("/api/takeover/5/mac-screen").status_code == 404  # a job's take over
+    assert owner_client.post(f"/api/takeover/{SIGN_IN['naukri'][0]}/mac-screen").status_code == 409  # none open
+    sid = owner_client.post("/api/portals/naukri/sign-in").json()["id"]
+    assert owner_client.post(f"/api/takeover/{sid}/mac-screen").status_code == 204
+    assert app.state.takeovers.get(sid).mac_screen is True
+    app.state.takeovers.drop(sid)

@@ -234,6 +234,18 @@ The app uses its own Chrome windows, one per portal, kept separate from your nor
 
 To sign in (or again, after a site logs you out), tap Sign in on Home or under Profile → Job sites: the site's login page opens in the app's window and shows on your phone, like Take over. Type your details and any code there; it closes by itself once you're in, and waiting jobs carry on. Works for Naukri, LinkedIn and Instahyre. The windows are never shared between Naukri, LinkedIn, Workday and company sites.
 
+## Sign in from your phone: when a check won't work
+Some checks don't work in the live view, such as "Press and hold" or a slider puzzle, because the live view sends only taps and typing. For those, tap **Open Mac screen** on the sign-in page. Your phone opens the Mac's real screen in a screen-sharing app, where you can press, hold and drag like at the Mac itself. Finish signing in in the Chrome window there; the sign-in closes by itself once you're in, and waiting jobs carry on. Come back to the app and tap Retry to see the result.
+
+One-time setup:
+1. On the Mac: System Settings → General → Sharing → turn on **Screen Sharing**. Under its (i) button, allow your Mac user.
+2. On the phone: install a free VNC app, for example **RealVNC Viewer** (iPhone or Android).
+3. Keep Tailscale on, on both. The button opens the Mac by the same name you use for this app, and the VNC app asks for the Mac's user name and password.
+
+On a Windows PC, install a VNC server instead (for example TightVNC) and allow it through the firewall for Tailscale only.
+
+The screen is reachable only through your own Tailscale network. The app never solves the check for you: you do it on the screen.
+
 ## Notifications
 Turn on phone notifications under Profile → Settings with the Enable button; Send test checks it works. On iPhone, add the app to your Home Screen first and open it from there.
 

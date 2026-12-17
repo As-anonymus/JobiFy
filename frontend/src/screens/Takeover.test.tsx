@@ -259,4 +259,26 @@ describe("Sign in from the phone", () => {
     expect(await screen.findByText(/Signed in\. Waiting jobs on this site carry on now/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to Profile" })).toHaveAttribute("href", "/profile");
   });
+
+  test("Open Mac screen keeps the sign-in open and hands over to the phone's screen-sharing app", async () => {
+    const { leave } = await import("./Takeover");
+    const go = vi.spyOn(leave, "to").mockImplementation(() => {});
+    const calls = mockFetch({ ...base, "POST /api/takeover/-102/mac-screen": 204 });
+    renderAt("/takeover/-102");
+    await waitFor(() => expect(FakeSocket.all.length).toBe(1));
+    live();
+    await userEvent.click(await screen.findByRole("button", { name: "Open Mac screen" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/takeover/-102/mac-screen"]));
+    expect(go).toHaveBeenCalledWith(`vnc://${window.location.hostname}`);
+    go.mockRestore();
+  });
+
+  test("a job's take over has no Open Mac screen", async () => {
+    mockFetch({ ...base });
+    renderAt("/takeover/7");
+    await waitFor(() => expect(FakeSocket.all.length).toBe(1));
+    live();
+    await screen.findByRole("button", { name: "I'm done" });
+    expect(screen.queryByRole("button", { name: "Open Mac screen" })).not.toBeInTheDocument();
+  });
 });
