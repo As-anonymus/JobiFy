@@ -39,6 +39,8 @@ export interface ProfileInput {
 
 export interface Profile extends ProfileInput {
   id: number;
+  /** On save: Review jobs queued because auto-apply was just switched on for their site. */
+  queued_from_review?: number;
 }
 
 export interface PortalSettings {

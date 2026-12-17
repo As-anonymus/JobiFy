@@ -68,3 +68,30 @@ def test_min_ctc_round_trip_and_rejects_negative(owner_client):
     pid = r.json()["id"]
     assert owner_client.get(f"/api/profiles/{pid}").json()["min_ctc_lpa"] == 20
     assert owner_client.post("/api/profiles", json={**VALID, "min_ctc_lpa": -1}).status_code == 422
+
+
+def test_switching_auto_apply_on_queues_the_sites_waiting_review_jobs(owner_client, make_application, session):
+    from datetime import timedelta
+    from jobapp.models import Application, Profile
+    from jobapp.timeutil import now_utc
+
+    pid = owner_client.post("/api/profiles", json={**VALID, "min_score": 60}).json()["id"]
+    profile = session.get(Profile, pid)
+    ready = make_application(status="matched", score=80, profile=profile)
+    low = make_application(status="matched", score=40, profile=profile)
+    old = make_application(status="matched", score=90, profile=profile)
+    old.created_at = now_utc() - timedelta(days=10)
+    other = make_application(status="matched", score=90)  # no profile: not this profile's job
+    session.commit()
+
+    r = owner_client.put(f"/api/profiles/{pid}", json={**VALID, "min_score": 60, "auto_apply": True})
+    assert r.status_code == 200 and r.json()["queued_from_review"] == 1
+    session.expire_all()
+    status = lambda a: session.get(Application, a.id).status
+    assert status(ready) == "queued"
+    assert [status(a) for a in (low, old, other)] == ["matched", "matched", "matched"]
+
+    # Saving again with auto-apply already on queues nothing more: only switching it on catches up.
+    later = make_application(status="matched", score=80, profile=session.get(Profile, pid))
+    r = owner_client.put(f"/api/profiles/{pid}", json={**VALID, "min_score": 60, "auto_apply": True})
+    assert r.json()["queued_from_review"] == 0 and status(later) == "matched"
