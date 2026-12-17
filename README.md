@@ -1,6 +1,6 @@
 # JobiFy
 
-**Version 1.1.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
+**Version 1.2.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
 
 **Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
 profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
@@ -121,7 +121,9 @@ Put your resume in `data/resume/` as `resume.pdf` (or as the only PDF there).
 
 ### 7. Log in to the job sites
 
-Each command opens a Chrome window; log in yourself (OTP included). The window closes when you are in.
+Easiest: once the app is running, tap **Sign in** on Home or under Profile › Job sites; the login page shows on
+your phone and closes when you are in. Or, on the Mac before starting the app, run one of these (each opens a
+Chrome window; log in yourself, OTP included; it closes when you are in).
 
 ```bash
 .venv/bin/python -m jobapp.portals.naukri.login

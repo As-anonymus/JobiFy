@@ -135,7 +135,7 @@ Under Profile, "Greenhouse companies" lists the job boards the app checks. Tap "
 ## LinkedIn Easy Apply
 LinkedIn jobs found through the Apify source can be applied to inside LinkedIn with Easy Apply, using the app's own signed-in Chrome window. It keeps your contact details, picks your resume, answers questions from the Answer bank and submits.
 
-If it hits a question it cannot answer, the job goes to Needs answer. If it meets a CAPTCHA, a security check or a login page, it stops and Home shows LinkedIn as logged out. The app never tries to get around a check.
+If it hits a question it cannot answer, the job goes to Needs answer. If it meets a CAPTCHA, a security check or a login page, it stops and Home shows LinkedIn as logged out. The app never tries to get around a check. Tap Sign in on Home to sign in again from your phone.
 
 ## LinkedIn link check
 Many LinkedIn jobs have no Easy Apply and instead lead to the company's site. Once a day the app opens up to 20 of your matched LinkedIn jobs, one page at a time, and reads where the Apply button leads. It only runs inside LinkedIn's active hours and never at the same time as Easy Apply.
@@ -230,7 +230,7 @@ Open the job and use Take over to complete the check yourself. A portal-wide cha
 ## Hidden Chrome windows
 The app uses its own Chrome windows, one per portal, kept separate from your normal Chrome. They open as background tabs so they do not steal your screen, and they hide themselves a moment after launch. They keep working while hidden.
 
-If you need to sign in, do it in that window on the Mac. The windows are never shared between Naukri, LinkedIn, Workday and company sites.
+To sign in (or again, after a site logs you out), tap Sign in on Home or under Profile → Job sites: the site's login page opens in the app's window and shows on your phone, like Take over. Type your details and any code there; it closes by itself once you're in, and waiting jobs carry on. Works for Naukri, LinkedIn and Instahyre. The windows are never shared between Naukri, LinkedIn, Workday and company sites.
 
 ## Notifications
 Turn on phone notifications under Profile → Settings with the Enable button; Send test checks it works. On iPhone, add the app to your Home Screen first and open it from there.

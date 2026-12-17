@@ -14,6 +14,7 @@ from jobapp.api.applications import _get, _kick
 from jobapp.auth import require_owner
 from jobapp.db import get_session
 from jobapp.models import Application, ApplicationEvent
+from jobapp.portal_signin import SIGN_IN
 from jobapp.portals.base import apply_portal
 from jobapp.resume_versions import resume_for
 from jobapp.takeover import (SITE_PORTAL, TakeoverRegistry, TakeoverSession, site_hosts, site_takeover_eligible,
@@ -87,6 +88,24 @@ def _start_site(request: Request, session: Session, app: Application, registry: 
     sess.arm_abandon()
     asyncio.get_running_loop().create_task(request.app.state.site_takeover.run(app_id, sess))
     return {"status": "takeover"}
+
+
+@router.post("/portals/{portal}/sign-in", status_code=202, dependencies=[Depends(require_owner)])
+async def sign_in(portal: str, request: Request) -> dict:
+    """Sign in to a site from the phone: its login page in the app's own window, streamed like Take over."""
+    if portal not in SIGN_IN:
+        raise HTTPException(status_code=404, detail="Sign-in isn't available for this site")
+    registry: TakeoverRegistry = request.app.state.takeovers
+    if registry.live() is not None:
+        raise HTTPException(status_code=409, detail="A take over or sign-in is already open; finish it first")
+    sid = SIGN_IN[portal][0]
+    engine = request.app.state.engine
+    sess = TakeoverSession(sid, portal, prior_status="",
+                           on_abandon=lambda: _cancel_waiting(engine, registry, sid, "cancel"))
+    registry.add(sess)
+    sess.arm_abandon()
+    asyncio.get_running_loop().create_task(request.app.state.portal_sign_in.run(portal, sess))
+    return {"id": sid}
 
 
 @router.post("/takeover/{app_id}/done", status_code=204, dependencies=[Depends(require_owner)])

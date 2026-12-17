@@ -29,6 +29,7 @@ ALLOWED_DOMAINS: dict[str, tuple[str, ...]] = {
     "workday": ("myworkdayjobs.com", "myworkday.com", "workday.com"),
     "linkedin": ("linkedin.com",),
     "greenhouse": ("greenhouse.io",),
+    "instahyre": ("instahyre.com",),  # sign-in from the phone only
 }
 
 # Company-site take over: hiring platforms always allowed (subdomains included), plus the job's own site.

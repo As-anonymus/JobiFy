@@ -36,7 +36,7 @@ describe("Home", () => {
   test("shows needs_login warning", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ health: "needs_login" }) });
     renderAt("/");
-    expect(await screen.findByText("Log in to Naukri on the Mac")).toBeInTheDocument();
+    expect(await screen.findByText("Naukri needs you to sign in: tap Sign in")).toBeInTheDocument();
   });
 
   test("LinkedIn shows in the portal cards with its sign-in message and no Scan now button", async () => {
@@ -45,7 +45,7 @@ describe("Home", () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": data });
     renderAt("/");
     const portals = within(await screen.findByRole("region", { name: "Automation" }));
-    expect(portals.getByText("LinkedIn needs you to sign in or verify \u2014 open the app's LinkedIn window")).toBeInTheDocument();
+    expect(portals.getByText("LinkedIn needs you to sign in or verify: tap Sign in")).toBeInTheDocument();
     expect(portals.getByText("LinkedIn daily cap · 3 / 10")).toBeInTheDocument();
     expect(portals.getAllByRole("button", { name: "Scan now" })).toHaveLength(1); // Naukri only: Apify scans are scheduled
   });
@@ -138,7 +138,7 @@ describe("Home", () => {
     });
     renderAt("/");
     await userEvent.click(await screen.findByText("Scan now"));
-    await waitFor(() => expect(screen.getAllByText("Log in to Naukri on the Mac").length).toBeGreaterThan(0), { timeout: 8000 });
+    await waitFor(() => expect(screen.getAllByText("Naukri needs you to sign in: tap Sign in").length).toBeGreaterThan(0), { timeout: 8000 });
     expect(screen.queryByText(/new matches/)).toBeNull();
   }, 20000);
 
@@ -152,7 +152,7 @@ describe("Home", () => {
     ["running", "Already scanning"],
     ["paused", "Paused"],
     ["inactive", "Outside active hours"],
-    ["needs_login", "Log in to Naukri on the Mac"],
+    ["needs_login", "Naukri needs you to sign in: tap Sign in"],
   ])("scan not started toasts reason %s", async (reason, text) => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home({ health: "ok" }), "POST /api/portals/naukri/scan": [202, { started: false, reason }] });
     renderAt("/");
@@ -358,7 +358,7 @@ describe("Home Needs you", () => {
     });
     renderAt("/");
     const strip = await screen.findByRole("region", { name: "Needs you" });
-    expect(within(strip).getByText("Log in on the Mac")).toBeInTheDocument();
+    expect(within(strip).getByText("Needs you to sign in: tap Sign in")).toBeInTheDocument();
     expect(within(strip).getByText("Naukri")).toBeInTheDocument();
     expect(screen.queryByText("All caught up")).toBeNull();
     await userEvent.click(within(strip).getByRole("button", { name: "I've logged in again" }));
@@ -370,7 +370,7 @@ describe("Home Needs you", () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home() });
     renderAt("/");
     await screen.findByRole("region", { name: "Needs you" });
-    expect(screen.queryByText("Log in on the Mac")).toBeNull();
+    expect(screen.queryByText("Needs you to sign in: tap Sign in")).toBeNull();
     expect(screen.queryByRole("button", { name: "I've logged in again" })).toBeNull();
   });
 });

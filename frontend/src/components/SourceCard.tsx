@@ -5,7 +5,7 @@ import { SourceLogo } from "./SourceLogo";
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const portalName = (portal: string) => SOURCE_LABELS[portal] ?? cap(portal);
-export const loginText = (portal: string) => (portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : `Log in to ${cap(portal)} on the Mac`);
+export const loginText = (portal: string) => (portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : `${cap(portal)} needs you to sign in: tap Sign in`);
 
 export function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string } {
   if (p.health === "needs_login") return { cls: "bad", text: loginText(p.portal) };

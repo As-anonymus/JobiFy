@@ -225,9 +225,23 @@ test("LinkedIn shows as an apply portal with its sign-in message and a login-ok 
   renderAt("/profile");
   const portals = within(await screen.findByRole("region", { name: "Job sites" }));
   expect(await portals.findByText("LinkedIn")).toBeInTheDocument();
-  expect(portals.getByText(/LinkedIn needs you to sign in or verify — open the app's LinkedIn window · .*2\/10 today/)).toBeInTheDocument();
+  expect(portals.getByText(/LinkedIn needs you to sign in or verify: tap Sign in · .*2\/10 today/)).toBeInTheDocument();
   await userEvent.click(portals.getByRole("button", { name: "I've logged in again" }));
   await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/linkedin/login-ok"]));
+});
+
+test("Sign in opens the site's login page as a live view on the phone", async () => {
+  const li = { ...NAUKRI_PORTAL, portal: "linkedin", health: "needs_login" };
+  const calls = mockFetch({
+    ...BASE, "/api/home": { ...HOME_FIXTURE, worker: { paused: false, portals: [li] } },
+    "/api/settings/portals/linkedin": PS_DEFAULT,
+    "POST /api/portals/linkedin/sign-in": [202, { id: -102 }],
+  });
+  vi.stubGlobal("WebSocket", class { onmessage = null; onclose = null; readyState = 0; close() {} send() {} });
+  renderAt("/profile");
+  const sites = within(await screen.findByRole("region", { name: "Job sites" }));
+  await userEvent.click(await sites.findByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/linkedin/sign-in"]));
 });
 
 test("owner name loads, saves through the settings endpoint and refreshes the greeting", async () => {

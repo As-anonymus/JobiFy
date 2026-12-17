@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, isChallengeFailure } from "../api/apply";
+import { SignInButton } from "../components/SignInButton";
 import { LINKEDIN_LOGIN_MESSAGE, formatLocal, isApplyPortal, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home as HomeData, InboxSignal, PipelineStatus, PortalHealth } from "../api/types";
@@ -374,12 +375,15 @@ export default function Home() {
                 key={`login-${p.portal}`}
                 chip="Logged out"
                 title={portalName(p.portal)}
-                sub={p.portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : "Log in on the Mac"}
+                sub={p.portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : "Needs you to sign in: tap Sign in"}
                 why={p.portal === "linkedin" ? "Easy Apply waits until you do; job discovery keeps running." : "Scans and applies wait until you do."}
                 action={
-                  <button type="button" className="btn sec" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
-                    I've logged in again
-                  </button>
+                  <>
+                    <SignInButton portal={p.portal} />
+                    <button type="button" className="btn sec" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
+                      I've logged in again
+                    </button>
+                  </>
                 }
               />
             ))}

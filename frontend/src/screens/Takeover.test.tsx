@@ -243,3 +243,20 @@ describe("Take over button", () => {
     expect(FakeSocket.all.length).toBe(0);
   });
 });
+
+describe("Sign in from the phone", () => {
+  test("a sign-in session says so, offers I'm signed in, and ends back on Profile", async () => {
+    const calls = mockFetch({ ...base, "POST /api/takeover/-102/done": 204 });
+    renderAt("/takeover/-102");
+    await waitFor(() => expect(FakeSocket.all.length).toBe(1));
+    expect(sock().url).toBe(`ws://${window.location.host}/api/takeover/-102/stream`);
+    sock().push({ type: "state", state: "waiting" });
+    expect(await screen.findByText("Opening the sign-in page…")).toBeInTheDocument();
+    live();
+    await userEvent.click(await screen.findByRole("button", { name: "I'm signed in" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/takeover/-102/done"]));
+    sock().push({ type: "state", state: "ended", reason: "done", status: "signed_in" });
+    expect(await screen.findByText(/Signed in\. Waiting jobs on this site carry on now/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Profile" })).toHaveAttribute("href", "/profile");
+  });
+});

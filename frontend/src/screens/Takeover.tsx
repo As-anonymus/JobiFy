@@ -29,6 +29,13 @@ const ENDED_TEXT: Record<string, string> = {
   restart: "Take over ended because the app restarted.",
 };
 
+const SIGNIN_ENDED: Record<string, string> = {
+  cancel: "Sign-in cancelled. The site still needs you to sign in.",
+  timeout: "Sign-in closed after 15 minutes without input.",
+  restart: "Sign-in closed because the app restarted.",
+  done: "Not signed in yet: the site still shows its login page.",
+};
+
 const TAP_SLOP = 10; // px a finger may drift and still be a tap
 const TAP_MS = 400;
 const WHEEL_STEP = 4; // px of two-finger travel before a scroll is sent
@@ -37,6 +44,8 @@ const ONE: View = { scale: 1, tx: 0, ty: 0 };
 /** The phone's live view of the app's browser tab, so the owner can finish a stuck application. */
 export default function Takeover() {
   const { appId = "" } = useParams();
+  const signIn = Number(appId) < 0; // a site sign-in, not a job
+  const back = signIn ? { label: "Back to Profile", to: "/profile" } : { label: "Back to the job", to: `/tracker/${appId}` };
   const qc = useQueryClient();
   const { show } = useToast();
   const [phase, setPhase] = useState<Phase>("connecting");
@@ -264,7 +273,7 @@ export default function Takeover() {
       )}
       {live && (
         <button type="button" className="btn pri" disabled={finishing !== null || phase !== "live"} onClick={() => (site ? setConfirmDone(true) : end("done"))}>
-          {site ? "I submitted it" : "I'm done"}
+          {site ? "I submitted it" : signIn ? "I'm signed in" : "I'm done"}
         </button>
       )}
       <button type="button" className="btn sec" disabled={finishing !== null} onClick={() => end("cancel")}>Cancel</button>
@@ -276,9 +285,11 @@ export default function Takeover() {
       <div className="screen to">
         <EmptyState
           icon={MonitorCheck}
-          title={ENDED_TEXT[site && ended.reason === "done" ? "site_done" : ended.reason] ?? "Take over ended."}
-          hint={ended.status ? `Status: ${ended.status}` : undefined}
-          action={{ label: "Back to the job", to: `/tracker/${appId}` }}
+          title={signIn
+            ? (ended.status === "signed_in" ? "Signed in. Waiting jobs on this site carry on now." : SIGNIN_ENDED[ended.reason] ?? "Not signed in yet.")
+            : ENDED_TEXT[site && ended.reason === "done" ? "site_done" : ended.reason] ?? "Take over ended."}
+          hint={!signIn && ended.status ? `Status: ${ended.status}` : undefined}
+          action={back}
         />
       </div>
     );
@@ -287,7 +298,7 @@ export default function Takeover() {
     return (
       <div className="screen to">
         <ErrorState title="Connection lost" message="The live view dropped. The session may still be running on the Mac." onRetry={retry} />
-        <Link to={`/tracker/${appId}`} className="back">‹ Back to the job</Link>
+        <Link to={back.to} className="back">‹ {back.label}</Link>
       </div>
     );
   }
@@ -295,7 +306,8 @@ export default function Takeover() {
   if (phase === "waiting") {
     return (
       <div className="screen to">
-        <EmptyState icon={Hourglass} title="Waiting for the current application to finish" hint="Take over starts as soon as the Mac is free." />
+        <EmptyState icon={Hourglass} title={signIn ? "Opening the sign-in page…" : "Waiting for the current application to finish"}
+          hint={signIn ? "Sign in on the page that appears; it closes by itself when you're in." : "Take over starts as soon as the Mac is free."} />
         {buttons}
       </div>
     );

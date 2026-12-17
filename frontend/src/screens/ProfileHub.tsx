@@ -3,6 +3,7 @@ import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
+import { SIGN_IN_PORTALS, SignInButton } from "../components/SignInButton";
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, chipLabel, isApplyPortal } from "../api/format";
 import { AI_PROVIDERS, type AiConnection, type AiProvider } from "../api/resume";
 import type { ApifyConnection, AppSettings, Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
@@ -124,9 +125,10 @@ function JobSites({ home, conns }: { home: Home | undefined; conns: Connections 
               </div>
               <span className="chev" aria-hidden="true">›</span>
             </Link>
-            {(p.portal === "naukri" || p.portal === "linkedin") && !healthy && (
+            {SIGN_IN_PORTALS.includes(p.portal) && !healthy && (
               <div className="btns">
-                <button type="button" className="btn pri" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
+                <SignInButton portal={p.portal} />
+                <button type="button" className="btn sec" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
                   I've logged in again
                 </button>
               </div>

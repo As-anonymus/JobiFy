@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
+### Added
+- **Sign in from your phone** to Naukri, LinkedIn or Instahyre. When a site needs you to sign in, tap **Sign in**
+  (on Home, or under Profile › Job sites): the site's login page opens in the app's own window and shows on your
+  phone like Take over. Type your details and any code there; it closes by itself once you're in, and waiting
+  jobs carry on. No Terminal commands, and the app doesn't need stopping. (Nothing you type is logged or stored,
+  and the app never answers a site's checks for you.)
+
+### Changed
+- The "LinkedIn needs you to sign in" warnings now point to the **Sign in** button instead of a hidden window.
+
 ## [1.1.0] - 2026-12-16
 
 ### Changed
@@ -296,7 +308,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/As-anonymus/JobiFy/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/As-anonymus/JobiFy/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/As-anonymus/JobiFy/compare/v0.11.0...v1.0.0
 [0.11.0]: https://github.com/As-anonymus/JobiFy/compare/v0.10.0...v0.11.0
