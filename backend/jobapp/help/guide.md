@@ -32,7 +32,7 @@ Each card shows its health (Online, Paused, or a problem), the daily apply cap f
 
 While jobs are queued, the card says when the next apply can go out, or why it is waiting (outside active hours, daily cap reached, paused). A line like "Today: found 110 · new 2 · filtered 105 (few keywords 80, location 20)" shows what today's scans did and the top reasons jobs were filtered out.
 
-"Queue all (N)" queues every job in Review that this source can apply itself. Jobs that apply on a company site are never queued. Queued jobs still go out within the daily cap, the gap between applies, active hours and Pause. Auto-apply only acts on jobs found after it is switched on, so use Queue all for jobs already in Review.
+"Queue all (N)" queues every job in Review that this source can apply itself. Jobs that apply on a company site are never queued. Queued jobs still go out within the daily cap, the gap between applies, active hours and Pause. When you switch Auto-apply on for a source, the jobs from that source already waiting in Review (found in the last 7 days, at or above the profile's minimum score) are queued too. Older ones stay in Review: use Queue all for them.
 
 If a source finds 50 or more jobs over two days but matches none, its card shows a warning with the main reason, and you get one notification a day until it matches again. Check that search profile's keywords, locations and experience.
 
@@ -157,7 +157,7 @@ Open Profile → Search profiles to add or edit one. You can have several. If a 
 ## Auto-apply
 Each profile has an Auto-apply switch: apply without review when all answers exist. Below it you can override it per portal with a three-way choice. Workday starts as off, so Workday jobs wait for you.
 
-With auto-apply on and every answer known, a job is queued straight away. If a question is unknown, the job goes to Needs answer instead of being skipped. With it off, matches wait in Review for your tap.
+With auto-apply on and every answer known, a job is queued straight away. If a question is unknown, the job goes to Needs answer instead of being skipped. With it off, matches wait in Review for your tap. Switching it on later also queues that profile's jobs from the last 7 days still waiting in Review for that site; saving tells you how many.
 
 ## Answer bank
 The Answer bank stores your answers to common application questions such as notice period, current and expected pay, experience and work authorization. Open it from Profile. Each entry has a label, an answer, aliases (other ways the question is worded), a kind and a Sensitive switch.

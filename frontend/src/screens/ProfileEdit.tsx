@@ -106,7 +106,9 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
     onSuccess: (saved) => {
       qc.setQueryData(["profiles", String(saved.id)], saved);
       qc.invalidateQueries({ queryKey: ["profiles"], exact: true });
-      toast("Saved");
+      const n = saved.queued_from_review ?? 0;
+      toast(n ? `Saved · ${n} waiting job${n === 1 ? "" : "s"} from Review queued to apply` : "Saved");
+      if (n) qc.invalidateQueries({ queryKey: ["home"] });
       nav("/profile");
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Save failed"),

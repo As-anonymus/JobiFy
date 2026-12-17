@@ -79,6 +79,8 @@ class ProfileOut(ProfileIn):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    # On save: Review jobs queued because auto-apply was just switched on for their site.
+    queued_from_review: int = 0
 
 
 def _parse_hhmm(name: str, value: str) -> tuple[int, int]:
