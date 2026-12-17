@@ -10,7 +10,7 @@ from pathlib import Path
 
 @lru_cache(maxsize=1)
 def _groups() -> tuple[tuple[str, ...], ...]:
-    raw = json.loads((Path(__file__).with_name("skills.json")).read_text())
+    raw = json.loads((Path(__file__).with_name("skills.json")).read_text(encoding="utf-8"))
     return tuple(tuple(n.strip() for n in g if n.strip()) for g in raw)
 
 

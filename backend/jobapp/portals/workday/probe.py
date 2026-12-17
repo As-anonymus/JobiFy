@@ -48,7 +48,7 @@ class Probe:
             req = resp.request
             record = {"url": resp.url, "status": resp.status, "method": req.method,
                       "request_post_data": req.post_data, "body": body}
-            (self.out / f"{n:02d}-{_slug(resp.url)}.json").write_text(json.dumps(record, indent=2))
+            (self.out / f"{n:02d}-{_slug(resp.url)}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
             self.saved += 1
             postings = body.get("jobPostings") if isinstance(body, dict) else None
             if postings and self.first_path is None:

@@ -44,7 +44,7 @@ async def main(keyword: str, location: str) -> None:
             print("No JSON captured (login wall or timeout).")
             return
         FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-        FIXTURE.write_text(json.dumps(data, indent=2))
+        FIXTURE.write_text(json.dumps(data, indent=2), encoding="utf-8")
         postings, skipped = parse_search_response(data)
         print(f"parsed={len(postings)} skipped={skipped}")
         print("top-level keys:", list(data) if isinstance(data, dict) else type(data))

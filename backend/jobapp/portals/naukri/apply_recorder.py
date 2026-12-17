@@ -71,7 +71,7 @@ class Recorder:
                 "request_post_data": req.post_data,
                 "body": body,
             }
-            (self.out / f"{n:02d}-{_slug(resp.url)}.json").write_text(json.dumps(record, indent=2))
+            (self.out / f"{n:02d}-{_slug(resp.url)}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
             self.responses += 1
         except Exception:
             pass  # body unavailable (redirect, aborted, page closed): ignore
@@ -84,7 +84,7 @@ class Recorder:
             n = self._next()
             png = await page.screenshot()
             self._last_html = html
-            (self.out / f"{n:02d}-page.html").write_text(html)
+            (self.out / f"{n:02d}-page.html").write_text(html, encoding="utf-8")
             (self.out / f"{n:02d}-page.png").write_bytes(png)
             self.snapshots += 1
         except Exception:

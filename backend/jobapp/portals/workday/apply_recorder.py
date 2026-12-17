@@ -23,7 +23,12 @@ from jobapp.tls import use_system_trust
 
 def copy_to_clipboard(text: str) -> None:
     """macOS clipboard via pbcopy; the secret goes over stdin, never argv."""
-    subprocess.run(["pbcopy"], input=text.encode(), check=True)
+    if sys.platform == "darwin":
+        subprocess.run(["pbcopy"], input=text.encode(), check=True)
+    elif sys.platform == "win32":
+        subprocess.run(["clip"], input=text.encode("utf-16-le"), check=True)
+    else:
+        print(text)
 
 
 def wanted(url: str) -> bool:

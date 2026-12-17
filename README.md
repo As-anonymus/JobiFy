@@ -64,7 +64,8 @@ outline below covers everything in order.
 
 ### 1. Requirements
 
-- A Mac (Apple Silicon) with **Python 3.13** and **Google Chrome**.
+- A Mac (Apple Silicon) with **Python 3.13** and **Google Chrome**. **On Windows 10/11**, follow
+  [docs/windows.md](docs/windows.md) instead of steps 2–9 (PowerShell scripts, a startup task instead of launchd).
 - **Node 22 LTS** (only to build the phone app).
 - A **Google account** (sign-in, and optionally Gmail).
 - Optional: **Tailscale** (phone access away from home), an **Apify** account (LinkedIn, Indeed and careers
