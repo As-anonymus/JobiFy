@@ -101,11 +101,36 @@ test("groups with counts", async () => {
   renderAt("/tracker");
   await screen.findByText("A1");
   const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-  expect(headings).toEqual(["In progress 3", "Applied 2", "Interviewing 1", "Offer 0", "Rejected 1"]);
-  expect(within(group("In progress")).getAllByText(/^[QFN]1$/)).toHaveLength(3);
+  expect(headings).toEqual(["Failed 1", "In progress 2", "Applied 2", "Interviewing 1", "Offer 0", "Rejected 1"]);
+  expect(within(group("In progress")).getAllByText(/^[QN]1$/)).toHaveLength(2);
+  expect(within(group("Failed")).getByText("F1")).toBeInTheDocument();
   expect(within(group("Applied")).getByText("A2")).toBeInTheDocument();
   expect(within(group("Interviewing")).getByText("I1")).toBeInTheDocument();
   expect(within(group("Rejected")).getByText("R1")).toBeInTheDocument();
+});
+
+test("queued jobs are split into applying now, up next (in site order), on hold and trying again", async () => {
+  const q = (id: number, company: string, queue: ApplicationCard["queue"]) => ({ ...item(id, "queued", company), queue });
+  mockFetch({
+    ...ME,
+    [LIST]: list(
+      { ...item(1, "applying", "Now Co"), queue: { state: "applying", site: "Naukri" } },
+      q(2, "Second Co", { state: "next", site: "Naukri", position: 2 }),
+      q(3, "First Co", { state: "next", site: "Naukri", position: 1, at: null }),
+      q(4, "Held Co", { state: "hold", site: "LinkedIn", note: "Stopped after 3 failures in a row. Tap Resume on Home" }),
+      q(5, "Retry Co", { state: "retry", site: "Naukri", at: null }),
+    ),
+  });
+  renderAt("/tracker");
+  await screen.findByText("Now Co");
+  const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+  expect(headings.slice(0, 4)).toEqual(["Applying now 1", "Up next 2", "On hold 1", "Trying again soon 1"]);
+  const next = within(group("Up next")).getAllByText(/ Co$/).map((e) => e.textContent);
+  expect(next).toEqual(["First Co", "Second Co"]);
+  expect(within(group("Up next")).getByText("Next on Naukri · starting now")).toBeInTheDocument();
+  expect(within(group("Up next")).getByText("#2 in line on Naukri")).toBeInTheDocument();
+  expect(within(group("On hold")).getByText(/LinkedIn on hold: Stopped after 3 failures in a row/)).toBeInTheDocument();
+  expect(within(group("Applying now")).getByText("Applying now on Naukri")).toBeInTheDocument();
 });
 
 test("the In progress group is left out when empty", async () => {

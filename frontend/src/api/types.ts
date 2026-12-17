@@ -133,6 +133,15 @@ export interface CompanyInfo extends CompanyBrief {
   applications: ApplicationCard[];
 }
 
+/** Where a queued or applying job stands in its site's apply queue (Tracker only). */
+export interface QueueLine {
+  state: "applying" | "next" | "hold" | "retry";
+  site: string;
+  note?: string;
+  at?: string | null;
+  position?: number | null;
+}
+
 export interface ApplicationCard {
   id: number;
   status: string;
@@ -162,6 +171,8 @@ export interface ApplicationCard {
   fit?: number | null;
   missing_skills?: string[];
   linkedin_unchecked?: boolean;
+  // Tracker: applying now, next in line, on hold (and why) or waiting to retry. Missing on older backends.
+  queue?: QueueLine | null;
   // Interview date (UTC ISO) and note; set while the status is interview. Optional for an older backend.
   interview_at?: string | null;
   interview_note?: string | null;

@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-17
+
+### Added
+- **See where every queued job stands.** The Tracker now splits jobs in progress into **Applying now**, **Up next**
+  (in the order each site will apply them, with the time of the next one), **On hold** (with the reason, such as
+  "Stopped after 3 failures in a row. Tap Resume on Home", outside active hours or the daily limit), **Trying again
+  soon** and **Failed**. Each card says the same in one line, so a stuck queue is plain to see.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added
@@ -308,7 +316,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/As-anonymus/JobiFy/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/As-anonymus/JobiFy/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/As-anonymus/JobiFy/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/As-anonymus/JobiFy/compare/v0.11.0...v1.0.0
