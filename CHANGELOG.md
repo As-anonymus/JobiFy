@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-17
+
+### Fixed
+- **Signing in at the Mac uses the real Chrome window again.** On the sign-in page, **Use the real Chrome window**
+  un-hides the app's Chrome window for that site and brings it to the front with the login page, so every check
+  (press and hold, sliders) works; the page updates by itself once you're in. On a phone the same button is
+  **Open Mac screen**, and the window is now brought forward there too (before, it stayed hidden).
+
 ## [1.5.0] - 2026-12-17
 
 ### Added
@@ -332,7 +340,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/As-anonymus/JobiFy/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/As-anonymus/JobiFy/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/As-anonymus/JobiFy/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/As-anonymus/JobiFy/compare/v1.2.0...v1.3.0
