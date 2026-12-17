@@ -1143,3 +1143,66 @@ async def test_workday_uploads_the_resume_for_path(make, engine, resume, tmp_pat
     await ad.apply(job(), full_bank())
     uploads = [a[1] for a in site.actions if a[0] == "upload"]
     assert uploads and all(u == b"%PDF tailored for job 7" for u in uploads)
+
+
+# --- B2: a field Save and Continue calls required, though it looked optional ---
+
+US_Q = FieldView("primaryQuestionnaire--q9", "Are you located in US?", "choice", ("Yes", "No"), False, "")
+US_ERROR = "Error: The field Are you located in US? is required and must have a value."
+
+
+class MissedSite(FakeSite):
+    """My Information carries an optional-looking question; Next refuses until it has been chosen."""
+
+    def __init__(self, **kw):
+        info = ("applyFlowMyInfoPage", StepView("My Information", (SOURCE, US_Q), False))
+        super().__init__(steps=[info, MY_EXP, QUESTIONS, REVIEW], stuck_at="My Information",
+                         field_error=US_ERROR, **kw)
+
+    async def click_next(self):
+        if self.stuck_at and ("choose", US_Q.automation_id, "No") in self.actions:
+            self.stuck_at = None
+        await super().click_next()
+
+
+async def test_missed_required_field_is_asked_not_failed(make):
+    store_password()
+    site = MissedSite()
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "needs_answer"
+    assert [q.text for q in r.questions] == ["Are you located in US?"]
+    assert r.questions[0].options == ("Yes", "No")
+
+
+async def test_missed_required_field_is_filled_from_the_bank(make):
+    store_password()
+    site = MissedSite()
+    us = AnswerEntry(id=9, label="Are you located in US?", answer="No", aliases=[], kind="choice")
+    r = await make(site).apply(job(), full_bank(us))
+    assert r.outcome == "applied"
+    assert ("choose", US_Q.automation_id, "No") in site.actions
+    assert sum(1 for a in site.actions if a == ("next", "My Information")) == 2
+
+
+async def test_missed_field_not_on_the_step_still_fails_with_its_name(make):
+    store_password()
+    site = FakeSite(stuck_at="My Information", field_error=US_ERROR)
+    r = await make(site).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason == f"{COMPANY} needs: Are you located in US?"
+
+
+# --- A: a job page that says the job is gone ---
+
+async def test_closed_workday_job_is_skipped_not_failed(make):
+    from jobapp.portals.closed import CLOSED_REASON
+
+    class Gone(FakeSite):
+        async def state(self):
+            st = await super().state()
+            return replace(st, apply_button=False, applied_marker=False) if self.screen == "job" else st
+
+        async def says_closed(self):
+            return True
+
+    r = await make(Gone()).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.closed and r.reason == CLOSED_REASON

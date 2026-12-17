@@ -133,6 +133,23 @@ function showPrompt(input, search) {
     if (search && window.__AUTO_PICK_PROMPT && items.length) pickPrompt(list.firstChild);
   }, 120);
 }
+function openGroup(item, label, leaves) {
+  const prompt = item.closest('[data-automation-id="responsiveMonikerPrompt"]');
+  prompt.innerHTML = '';
+  const header = el('div', {'data-automation-id': 'multiSelectHeader'});
+  header.appendChild(el('span', {'data-automation-id': 'backButton'}));
+  header.appendChild(el('div', {'data-automation-id': 'promptTitle', title: label}, label));
+  prompt.appendChild(header);
+  const list = el('div', {'data-automation-id': 'activeListContainer', role: 'listbox'});
+  leaves.forEach(o => {
+    const it = el('div', {'data-automation-id': 'menuItem', role: 'option', 'aria-selected': 'false'});
+    const leaf = el('div', {'data-automation-id': 'promptLeafNode'});
+    leaf.appendChild(el('div', {'data-automation-id': 'promptOption', 'data-automation-label': o}, o));
+    it.appendChild(leaf);
+    list.appendChild(it);
+  });
+  prompt.appendChild(list);
+}
 function pickPrompt(item) {
   const prompt = item.closest('[data-automation-id="responsiveMonikerPrompt"]');
   const container = document.getElementById(prompt.dataset.associatedWidget);
@@ -180,7 +197,13 @@ document.addEventListener('click', (e) => {
     return;
   }
   const item = e.target.closest('[data-automation-id="responsiveMonikerPrompt"] [data-automation-id="menuItem"]');
-  if (item) { pickPrompt(item); return; }
+  if (item) {
+    // B1 (dentsu): an option that is a group opens its own list (back arrow, its name as the title)
+    const lbl = item.querySelector('[data-automation-id="promptOption"]').dataset.automationLabel;
+    const sub = (window.__GROUPS || {})[lbl];
+    if (sub) { openGroup(item, lbl, sub); return; }
+    pickPrompt(item); return;
+  }
   const btn = e.target.closest('button[aria-haspopup="listbox"]');
   if (btn) {
     const open = btn.getAttribute('aria-expanded') === 'true';
@@ -1090,3 +1113,36 @@ async def test_a_prompt_that_ignores_escape_is_closed_after_its_options_are_read
     out = await fill_step(page, await read(page), bank, no_sleep)
     assert out.unsupported is None and out.unknown == () and set(out.filled) == {1, 2}
     assert await text(page, "#education-191--degree") == "Bachelors"
+
+
+# --- B1 (dentsu): "How did you hear about us?" option that opens a list of its own ---
+
+GROUPED = "window.__AUTO_PICK_PROMPT = false; window.__PROMPTS.source = ['Job Sites', 'Career Fair'];"
+
+
+async def test_source_group_opens_and_its_job_site_is_chosen(page):
+    await haleon(page, GROUPED + "window.__GROUPS = {'Job Sites': "
+                 "['Career Builder', 'Glassdoor', 'LinkedIn corporate page', 'Twitter']};")
+    step = await read(page, company="Haleon")
+    prev = E(70, "Previously worked for this company", "No", ["previously worked for this company"], "choice")
+    out = await fill_step(page, step, AnswerBank([*NAMES, prev]), no_sleep, company="Haleon")
+    assert out.unsupported is None and out.unknown == (), out
+    assert await source_pills(page) == ["LinkedIn corporate page"]
+
+
+async def test_source_group_falls_back_to_other(page):
+    await haleon(page, GROUPED + "window.__GROUPS = {'Job Sites': ['Career Builder', 'Twitter', 'Other']};")
+    step = await read(page, company="Haleon")
+    prev = E(70, "Previously worked for this company", "No", ["previously worked for this company"], "choice")
+    out = await fill_step(page, step, AnswerBank([*NAMES, prev]), no_sleep, company="Haleon")
+    assert out.unsupported is None, out
+    assert await source_pills(page) == ["Other"]
+
+
+async def test_source_group_with_nothing_usable_stops_the_step(page):
+    await haleon(page, GROUPED + "window.__GROUPS = {'Job Sites': ['Career Builder', 'Twitter']};")
+    step = await read(page, company="Haleon")
+    prev = E(70, "Previously worked for this company", "No", ["previously worked for this company"], "choice")
+    out = await fill_step(page, step, AnswerBank([*NAMES, prev]), no_sleep, company="Haleon")
+    assert out.unsupported and "lists nothing to choose" in out.unsupported
+    assert await source_pills(page) == []

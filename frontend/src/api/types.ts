@@ -268,6 +268,7 @@ export interface Home {
   last_synced_at?: string | null;
   worker: { paused: boolean; portals: PortalHealth[] };
   needs_you: ApplicationCard[];
+  needs_counts?: Partial<Record<"failed" | "needs_answer", number>>; // all of them, not only the cards shown
   pipeline?: Record<PipelineStatus, number>;
   replies_7d?: number;
   upcoming?: UpcomingInterview[];

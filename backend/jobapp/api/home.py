@@ -132,6 +132,9 @@ def home(request: Request, session: Session = Depends(get_session)):
         select(Application).where(Application.status.in_(("needs_answer", "failed")))
         .order_by(Application.updated_at.desc(), Application.id.desc()).limit(10)
         .options(*with_relations())).all()
+    needs_counts = dict(session.execute(
+        select(Application.status, func.count()).where(Application.status.in_(("needs_answer", "failed")))
+        .group_by(Application.status)).all())
     upcoming = session.execute(
         select(Application.id, Job.company, Job.title, Application.interview_at, Application.interview_note)
         .join(Job, Job.id == Application.job_id)
@@ -154,6 +157,7 @@ def home(request: Request, session: Session = Depends(get_session)):
         "owner_name": owner_name(session, settings),
         "worker": {"paused": bool(settings and settings.paused), "portals": portals},
         "needs_you": [card(a) for a in needs_you],
+        "needs_counts": {s: needs_counts.get(s, 0) for s in ("failed", "needs_answer")},
         "pipeline": {s: counts.get(s, 0) for s in PIPELINE_STATUSES},
         "replies_7d": replies_7d,
         "upcoming": [{"app_id": i, "company": c, "title": t, "interview_at": at, "note": n}

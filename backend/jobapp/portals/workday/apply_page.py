@@ -266,6 +266,11 @@ class PlaywrightApplyPage:
         self.finalized = False  # POST .../finalize answered 200 (notes §10)
         page.on("response", self._on_response)
 
+    async def says_closed(self) -> bool:
+        """The page says the job is gone (read only when it shows no Apply button)."""
+        from jobapp.portals.closed import page_says_closed
+        return await page_says_closed(self._page)
+
     @property
     def raw(self):
         """The Playwright page (Take over streams and drives it)."""

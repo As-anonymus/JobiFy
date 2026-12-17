@@ -24,6 +24,7 @@ from jobapp.resume_versions import resume_for
 from jobapp.models import WorkdayCompany
 from jobapp.takeover import TakeoverSession, drive, submit_guard
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError
+from jobapp.portals.closed import CLOSED_REASON
 from jobapp.portals.naukri.chatbot import Delay, human_delay
 from jobapp.portals.workday import accounts
 from jobapp.portals.workday import selectors as S
@@ -31,7 +32,7 @@ from jobapp.portals.workday.apply_page import (
     ApplyPage, FlowError, PageState, PlaywrightApplyPage, is_submit_wording, job_page_url, requisition_of,
     same_requisition,
 )
-from jobapp.portals.workday.form import FieldView, FillError, StepView, fill_step
+from jobapp.portals.workday.form import FieldView, FillError, StepView, fill_step, require_fields
 from jobapp.portals.workday.parse import parse_detail, parse_jobs
 from jobapp.portals.workday.urls import WorkdaySite, parse_careers_url
 from jobapp.timeutil import now_utc
@@ -416,6 +417,12 @@ class WorkdayAdapter:
 _REQUIRED_ERROR = re.compile(r"The field (.+?) is required and must have a value", re.I)
 
 
+@dataclass(frozen=True)
+class _Missed:
+    """Save and Continue named required fields the step left empty (B2)."""
+    names: list[str]
+
+
 def _required_names(errors: str) -> list[str]:
     """Field names from Workday's "The field X is required and must have a value" errors, deduplicated."""
     return list(dict.fromkeys(n.strip() for n in _REQUIRED_ERROR.findall(errors or "") if n.strip()))
@@ -465,6 +472,13 @@ class _ApplyRun:
 
     def _fail(self, reason: str) -> ApplyResult:
         return ApplyResult("failed", reason=reason)
+
+    async def _closed(self) -> ApplyResult | None:
+        """A: the job page says the job is gone, so it is skipped (never retried), not failed."""
+        says = getattr(self.page, "says_closed", None)
+        if says is not None and await says():
+            return ApplyResult("failed", reason=CLOSED_REASON, closed=True)
+        return None
 
     async def takeover_confirmed(self) -> bool:
         """After a take-over: the page shows Workday's confirmation."""
@@ -531,7 +545,7 @@ class _ApplyRun:
         if st.captcha:
             return self._captcha()
         if not (st.requisition or st.apply_button or st.applied_marker):
-            return self._fail(st.page_error or "Job page didn't load")
+            return await self._closed() or self._fail(st.page_error or "Job page didn't load")
         expected = {r for r in (requisition_of(self.url),) if r}
         if self.job.portal == "workday" and ":" in (self.job.portal_job_id or ""):
             expected.add(self.job.portal_job_id.split(":", 1)[1].lower())
@@ -542,7 +556,7 @@ class _ApplyRun:
         if st.applied_marker and not st.apply_button:  # R24
             return ApplyResult("applied", reason="Already applied on Workday")
         if not st.apply_button:
-            return self._fail(st.page_error or "Apply button not found")
+            return await self._closed() or self._fail(st.page_error or "Apply button not found")
         draft = st.draft
         if draft:  # round 6: a saved draft; Workday resumes it at whatever step it reached
             log.info("Workday apply for %s: continuing the saved application", self.company)
@@ -719,6 +733,7 @@ class _ApplyRun:
             if stop := await self._next(st, PARSE_TIMEOUT_S):
                 return stop
         reread: set[str] = set()  # steps already read again after a tick (once each)
+        missed: dict[str, list[str]] = {}  # B2: step → fields Save and Continue said were required (once each)
         for _ in range(MAX_STEPS):
             st = await self._until(_ready, STATE_TIMEOUT_S)
             if st.captcha:
@@ -744,6 +759,10 @@ class _ApplyRun:
                 return await self._submit(st, step)
             if form_step and not step.fields:  # rendered, but read_step missed them (round 3)
                 return self._fail(f"Could not read the fields on '{step.title or st.title}'; not continued")
+            if names := missed.get(st.container):
+                step, found = require_fields(step, names)
+                if not found:  # not among the fields read: nothing to fill or ask
+                    return self._fail(f"{self.company} needs: {', '.join(names)}")
             outcome = await self.page.fill_step(step, self.bank, self.ad._apply_delay, self.company,
                                                 self.site.tenant, resume=str(self.resume))
             self._use(outcome.filled)
@@ -756,7 +775,11 @@ class _ApplyRun:
                     return self._fail(f"The {step.title or st.title} step kept changing after it was filled")
                 reread.add(st.container)
                 continue
-            if stop := await self._next(st, NEXT_TIMEOUT_S):
+            stop = await self._next(st, NEXT_TIMEOUT_S, missed=st.container not in missed)
+            if isinstance(stop, _Missed):  # B2: fill (or ask) those fields, then Save and Continue again
+                missed[st.container] = stop.names
+                continue
+            if stop:
                 return stop
         return self._fail(f"More than {MAX_STEPS} application steps on {self.company}")
 
@@ -786,8 +809,10 @@ class _ApplyRun:
             await asyncio.sleep(POLL_SECONDS)
             st = await self.page.state()
 
-    async def _next(self, st: PageState, timeout_s: float) -> ApplyResult | None:
-        """Save and Continue, then wait for the next step's container (the heading changes first)."""
+    async def _next(self, st: PageState, timeout_s: float, missed: bool = False) -> ApplyResult | _Missed | None:
+        """Save and Continue, then wait for the next step's container (the heading changes first).
+        `missed`: required-field errors come back as _Missed (the step is read and filled again) rather
+        than as a failure."""
         if is_submit_wording(st.next_text):  # R20
             return self._fail(f"Workday shows Submit on '{st.title}', which is not the Review step; not submitted")
         if stop := await self._uploads_finished():
@@ -800,6 +825,10 @@ class _ApplyRun:
         if _ready(after) and after.container != before:
             return None
         if names := _required_names(after.field_errors):  # round 3: "<company> needs: X, Y"
+            if missed:
+                log.info("Workday apply for %s: %d field(s) turned out required; filling them", self.company,
+                         len(names))
+                return _Missed(names)
             return self._fail(f"{self.company} needs: {', '.join(names)}")
         return self._fail(after.field_errors or after.page_error or f"Workday did not move past '{st.title}'")
 

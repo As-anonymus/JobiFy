@@ -111,6 +111,30 @@ function NeedCard({ chip, title, sub, why, action }: { chip: string; title: stri
   );
 }
 
+/** Skip every failed job, or every job waiting for answers, in one go (each asks first). */
+function NeedsBulk({ counts, busy, onSkipAll }: {
+  counts?: Partial<Record<"failed" | "needs_answer", number>>; busy: boolean;
+  onSkipAll: (status: "failed" | "needs_answer", n: number) => void;
+}) {
+  const failed = counts?.failed ?? 0;
+  const needs = counts?.needs_answer ?? 0;
+  if (!failed && !needs) return null;
+  return (
+    <div className="need-bulk">
+      {failed > 0 && (
+        <button type="button" className="btn ter" disabled={busy} onClick={() => onSkipAll("failed", failed)}>
+          Skip all failed ({failed})
+        </button>
+      )}
+      {needs > 0 && (
+        <button type="button" className="btn ter" disabled={busy} onClick={() => onSkipAll("needs_answer", needs)}>
+          Skip all needing answers ({needs})
+        </button>
+      )}
+    </div>
+  );
+}
+
 const SIGNAL_CHIP: Record<InboxSignal["kind"], string> = {
   interview: "Interview?", shortlisted: "Shortlisted?", assessment: "Test?", rejection: "Rejection?", offer: "Offer?",
 };
@@ -258,6 +282,24 @@ export default function Home() {
     onSettled: invalidate,
     onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
   });
+  const skipAll = useMutation({
+    mutationFn: (status: "failed" | "needs_answer") =>
+      apiSend<{ skipped: number }>("POST", "/api/applications/skip-all", { status }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["review"] });
+      qc.invalidateQueries({ queryKey: ["applications"] });
+      toast(r.skipped ? `Skipped ${r.skipped} job${r.skipped === 1 ? "" : "s"}` : "Nothing left to skip");
+    },
+    onSettled: invalidate,
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+  });
+  const confirmSkipAll = (status: "failed" | "needs_answer", n: number) => {
+    const jobs = `job${n === 1 ? "" : "s"}`;
+    const what = status === "failed" ? `${n} failed ${jobs}` : `${n} ${jobs} waiting for your answers`;
+    if (window.confirm(`Skip all ${what}? They move to Skipped and are not applied to.`)) {
+      skipAll.mutate(status);
+    }
+  };
   const scan = useMutation({
     mutationFn: (portal: string) =>
       apiSend<{ started: boolean; reason: string }>("POST", `/api/portals/${portal}/scan`),
@@ -369,6 +411,8 @@ export default function Home() {
             </div>
           </div>
         ) : (
+          <>
+          <NeedsBulk counts={data.needs_counts} busy={skipAll.isPending} onSkipAll={confirmSkipAll} />
           <div className="strip">
             {loggedOut.map((p) => (
               <NeedCard
@@ -415,11 +459,18 @@ export default function Home() {
                   title={c.job.title}
                   sub={c.job.company}
                   why={questionsText(c.pending_questions.length)}
-                  action={<Link className="btn sec" to={`/job/${c.id}`}>Answer</Link>}
+                  action={
+                    <span className="need-acts">
+                      <Link className="btn sec" to={`/job/${c.id}`}>Answer</Link>
+                      <button type="button" className="btn ter" aria-label={`Skip ${c.job.title}`}
+                        disabled={skipFailed.isPending && skipFailed.variables === c.id} onClick={() => skipFailed.mutate(c.id)}>Skip</button>
+                    </span>
+                  }
                 />
               ),
             )}
           </div>
+          </>
         )}
       </Section>
 

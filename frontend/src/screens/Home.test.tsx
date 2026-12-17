@@ -268,6 +268,45 @@ describe("Home Needs you", () => {
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/9/skip"]));
   });
 
+  test("a needs-answer card can be skipped", async () => {
+    const calls = mockFetch({
+      "/api/me": { email: "a@b.c" },
+      "/api/home": { ...home(), needs_you: [CARD_NEEDS_ANSWER] },
+      [`POST /api/applications/${CARD_NEEDS_ANSWER.id}/skip`]: { ...CARD_NEEDS_ANSWER, status: "skipped" },
+    });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    await userEvent.click(within(strip).getByRole("button", { name: `Skip ${CARD_NEEDS_ANSWER.job.title}` }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/${CARD_NEEDS_ANSWER.id}/skip`]));
+  });
+
+  test("Skip all failed asks first, then skips every failed job", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const calls = mockFetch({
+      "/api/me": { email: "a@b.c" },
+      "/api/home": { ...home(), needs_you: [FAILED, CARD_NEEDS_ANSWER], needs_counts: { failed: 14, needs_answer: 1 } },
+      "POST /api/applications/skip-all": { skipped: 14 },
+    });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(strip).getByRole("button", { name: "Skip all needing answers (1)" })).toBeInTheDocument();
+    const all = within(strip).getByRole("button", { name: "Skip all failed (14)" });
+    await userEvent.click(all);
+    expect(calls.some(([m, p]) => m === "POST" && p === "/api/applications/skip-all")).toBe(false);
+    await userEvent.click(all);
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/skip-all", { status: "failed" }]));
+    expect(await screen.findByText("Skipped 14 jobs")).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledWith("Skip all 14 failed jobs? They move to Skipped and are not applied to.");
+    confirm.mockRestore();
+  });
+
+  test("no Skip all buttons when nothing failed or waits", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [], needs_counts: { failed: 0, needs_answer: 0 } } });
+    renderHome();
+    await screen.findByRole("region", { name: "Needs you" });
+    expect(screen.queryByRole("button", { name: /Skip all/ })).not.toBeInTheDocument();
+  });
+
   test("after Retry the home query is refetched and the card leaves Needs you", async () => {
     let retried = false;
     const calls = mockFetch({

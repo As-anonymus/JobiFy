@@ -400,6 +400,10 @@ class UpcomingOut(BaseModel):
     note: str | None = None
 
 
+class SkipAllIn(BaseModel):
+    status: Literal["failed", "needs_answer"]
+
+
 class InterviewIn(BaseModel):
     interview_at: datetime | None = None
     note: str | None = Field(default=None, max_length=500)
@@ -409,6 +413,7 @@ class HomeOut(BaseModel):
     today: TodayOut
     worker: WorkerOut
     needs_you: list[ApplicationCard]
+    needs_counts: dict[str, int] = Field(default_factory=dict)  # all failed / needs_answer, not just shown
     pipeline: PipelineOut = Field(default_factory=PipelineOut)
     replies_7d: int = 0
     metrics: MetricsOut = Field(default_factory=MetricsOut)

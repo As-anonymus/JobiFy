@@ -15,6 +15,8 @@ This list on Home holds everything that is waiting for you. You may see a "Logge
 
 Tap "I've logged in again" once you have signed in on the Mac and the app carries on. When the list is empty it says "All caught up".
 
+Failed and Needs answer cards each have a Skip button. To clear many at once, tap "Skip all failed" or "Skip all needing answers" above the cards; the app asks first, then moves every such job (not only the ones shown) to Skipped. A job whose posting has expired or been taken down is skipped by itself with "Job closed".
+
 ## Pause and Resume
 The Pause button at the top of Home stops everything at once. A scan that is running stops straight away, and nothing new is scanned or applied until you press Resume. Resume also clears a portal that was stopped after repeated errors, but not a login wall, which needs you to sign in.
 
@@ -120,6 +122,8 @@ For any other site you apply yourself: open the link, or use Take over to drive 
 Workday is the careers system many big companies use. The app watches a list of Workday company sites, applies through them, and creates the account on a company's site the first time you apply there. The account password is kept safe on the Mac.
 
 Verification emails are read from your Gmail automatically, which needs Gmail connected. By default Workday jobs wait in Review for your tap rather than applying on their own. If a CAPTCHA appears, the job stops as Failed so you can finish it.
+
+For "How did you hear about us?", the app picks a career site, an advert or a job board, in that order; when the choice opens a list of its own (Job Sites, then LinkedIn, Indeed and so on), it picks inside it the same way, else "Other". When Workday says a question is required only after Save and Continue, the app fills it from your saved answers, or asks you once in Needs answer and remembers your answer for the next company.
 
 ## Workday companies
 Under Profile, "Workday companies" lists the careers sites the app watches. Tap to add one by pasting its careers-site address, for example one ending in myworkdayjobs.com, and give it a name. You can delete a company too.
