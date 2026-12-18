@@ -44,8 +44,8 @@ interface BreakdownRow {
 function Breakdown({ title, head, rows }: { title: string; head: string; rows?: BreakdownRow[] }) {
   if (!rows?.length) return null;
   return (
-    <section className="card" aria-label={title}>
-      <h3 className="t-section">{title}</h3>
+    <section className="an-sec" aria-label={title}>
+      <h3>{title}</h3>
       <div className="tbl-wrap">
         <table className="tbl">
           <thead>
@@ -105,10 +105,10 @@ export default function Analytics() {
       {d && none && <EmptyState icon={ChartColumn} title="Nothing to chart yet" hint="Applications, replies and per-source results will show up here." />}
       {d && !none && (
         <>
-          <div className="metrics rates">
+          <div className="an-rates">
             {RATES.map((r) => (
-              <div key={r.key} className="card metric" role="group" aria-label={r.label}>
-                <div className="t-meta">{r.label}</div>
+              <div key={r.key} className="an-rate" role="group" aria-label={r.label}>
+                <div className="an-label">{r.label}</div>
                 <div className="big">{pct(d.rates[r.key])}</div>
                 <Change now={d.rates[r.key]} prev={d.prev_rates[r.key]} />
               </div>
@@ -118,12 +118,12 @@ export default function Analytics() {
             <EmptyState icon={ChartColumn} title="No weekly data" hint="Weekly charts appear once there is something to count." />
           ) : (
             <div className="charts">
-              <div className="card"><BarChart label="Applications per week" unit="applications" points={weeks.map((w) => ({ label: w.label, value: w.applied }))} /></div>
-              <div className="card"><LineChart label="Recruiter replies per week" unit="replies" points={weeks.map((w) => ({ label: w.label, value: w.replies }))} /></div>
+              <div className="an-chart"><BarChart label="Applications per week" unit="applications" points={weeks.map((w) => ({ label: w.label, value: w.applied }))} /></div>
+              <div className="an-chart"><LineChart label="Recruiter replies per week" unit="replies" points={weeks.map((w) => ({ label: w.label, value: w.replies }))} /></div>
             </div>
           )}
-          <section className="card" aria-label="By source">
-            <h3 className="t-section">By source</h3>
+          <section className="an-sec" aria-label="By source">
+            <h3>By source</h3>
             <div className="tbl-wrap">
               <table className="tbl">
                 <thead>

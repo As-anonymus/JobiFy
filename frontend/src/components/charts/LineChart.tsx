@@ -22,17 +22,17 @@ export function LineChart({ points, label, unit }: { points: Point[]; label: str
           <line x1={PAD.l} x2={W - PAD.r} y1={H - PAD.b} y2={H - PAD.b} stroke="var(--line)" />
           <text x={PAD.l - 4} y={PAD.t + 6} textAnchor="end" className="ax">{max}</text>
           <text x={PAD.l - 4} y={H - PAD.b} textAnchor="end" className="ax">0</text>
-          {points.length > 1 && <polyline points={xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
+          {points.length > 1 && <polyline points={xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} fill="none" stroke="var(--wire)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />}
           {xy.map(([x, y], i) => (
             <g key={i}>
               <circle
                 className={`dot${active === i ? " on" : ""}`}
                 cx={x}
                 cy={y}
-                r={active === i ? 6 : 4}
+                r={active === i ? 4.5 : 3}
                 pointerEvents="none"
               />
-              {i % skip === 0 && <text x={x} y={H - 6} textAnchor="middle" className="ax">{points[i].label}</text>}
+              {i % skip === 0 && <text x={x} y={H - 6} textAnchor={points.length > 1 && i === 0 ? "start" : points.length > 1 && i === points.length - 1 ? "end" : "middle"} className="ax">{points[i].label}</text>}
             <rect
               className="hit"
               x={x - slot / 2}

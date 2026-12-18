@@ -4,7 +4,6 @@ import { FileText } from "lucide-react";
 import { useResumePrompt, useResumeVersions, useSavePrompt, useVersionActions, type ResumeVersion } from "../api/resume";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
-import { Marquee } from "../components/Marquee";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/ToastHost";
 
@@ -17,10 +16,10 @@ function VersionRow({ v }: { v: ResumeVersion }) {
   const title = v.label || (v.job_title ? `${v.job_title}${v.company ? ` · ${v.company}` : ""}` : "Original resume");
   const onError = (e: unknown) => show({ text: errorText(e) });
   return (
-    <li className="card set" style={{ flexWrap: "wrap" }}>
+    <li className="row-item top ver">
       <div className="main">
-        <div className="t"><Marquee>{`v${v.number} · ${title}`}</Marquee></div>
-        <div className="xs muted">{shortDate(v.created_at)}{v.model ? ` · ${v.model}` : ""}</div>
+        <div className="t"><span className="clip1" title={`v${v.number} · ${title}`}>{`v${v.number} · ${title}`}</span></div>
+        <div className="sub">{shortDate(v.created_at)}{v.model ? ` · ${v.model}` : ""}</div>
         <div className="ver-actions">
           <a className="pill" href={`/api/resume/versions/${v.number}/pdf`} target="_blank" rel="noopener noreferrer" aria-label={`View v${v.number}`}>View</a>
           {!v.is_default && (
@@ -43,7 +42,7 @@ function VersionRow({ v }: { v: ResumeVersion }) {
           )}
         </div>
       </div>
-      {v.is_default && <span className="chip c-ok">Default</span>}
+      {v.is_default && <span className="tag t-on">Default</span>}
     </li>
   );
 }
@@ -59,8 +58,9 @@ function PromptEditor() {
   const onError = (e: unknown) => show({ text: errorText(e) });
   const dirty = !!prompt.data && text !== prompt.data.prompt;
   return (
-    <section className="card hub" aria-label="Default prompt">
-      <h3 className="card-title">Default prompt</h3>
+    <section className="hub" aria-label="Default prompt">
+      <h3 className="hub-title">Default prompt</h3>
+      <div className="hub-panel prompt">
       {prompt.isError ? (
         <p className="xs muted">{errorText(prompt.error)}</p>
       ) : !prompt.data ? (
@@ -76,6 +76,7 @@ function PromptEditor() {
           </div>
         </>
       )}
+      </div>
     </section>
   );
 }
@@ -84,14 +85,14 @@ function PromptEditor() {
 export default function ResumeVersions() {
   const versions = useResumeVersions();
   return (
-    <div className="screen">
+    <div className="screen profile">
       <Link to="/profile" className="back">‹ Back to Profile</Link>
       <h2>Resume</h2>
       {versions.isError && <ErrorState message={errorText(versions.error)} onRetry={() => versions.refetch()} />}
       {versions.isPending && <Skeleton block lines={2} />}
       {versions.data?.length === 0 && <EmptyState icon={FileText} title="No versions yet" hint="Tailor a resume from any job." />}
       {versions.data && versions.data.length > 0 && (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }} aria-label="Resume versions">
+        <ul className="row-list ver-list" aria-label="Resume versions">
           {versions.data.map((v) => <VersionRow key={v.number} v={v} />)}
         </ul>
       )}

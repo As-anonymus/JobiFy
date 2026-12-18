@@ -43,10 +43,11 @@ test("lists cards with chips, applied date, last activity and filter counts", as
   expect(within(zeta).getByText("Senior Python Engineer")).toBeInTheDocument();
   expect(within(zeta).getByText("Mail sent")).toBeInTheDocument(); // chip from chips_for
   expect(within(zeta).getByText("Applied 4 Dec")).toBeInTheDocument();
-  expect(within(zeta).getByText(/^Mail sent · \d+[mhd]$/)).toBeInTheDocument();
+  // The time sits on the right of the row ("4m"); the event it belongs to is read out with it.
+  expect(zeta.querySelector(".tr-when")).toHaveTextContent(/^Mail sent · \d+[mhd]$/);
   // No events from an older backend: the last update stands in.
   const kite = screen.getByText("Kite Labs").closest(".tr-card") as HTMLElement;
-  expect(within(kite).getByText(/^Updated · \d+[mhd]$/)).toBeInTheDocument();
+  expect(kite.querySelector(".tr-when")).toHaveTextContent(/^Updated · \d+[mhd]$/);
   expect(screen.getByRole("button", { name: "Interview 1" })).toBeInTheDocument();
 });
 
@@ -459,7 +460,7 @@ test("a board card shows chips, the applied date and the last event like the lis
   const zeta = (await screen.findByText("Zeta")).closest(".kb-card") as HTMLElement;
   expect(within(zeta).getByText("Mail sent")).toBeInTheDocument();
   expect(within(zeta).getByText("Applied 4 Dec")).toBeInTheDocument();
-  expect(within(zeta).getByText(/^Mail sent · \d+[mhd]$/)).toBeInTheDocument();
+  expect(zeta.querySelector(".tr-when")).toHaveTextContent(/^Mail sent · \d+[mhd]$/);
 });
 
 test("an Offer card dropped on Interviewing or Rejected is refused with no request", async () => {

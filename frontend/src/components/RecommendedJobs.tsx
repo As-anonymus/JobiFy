@@ -8,9 +8,7 @@ import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Review } from "../api/types";
 import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
-import { logoColor } from "./JobCard";
 import { MatchRing } from "./MatchRing";
-import { Marquee } from "./Marquee";
 import { Skeleton } from "./Skeleton";
 import { useToast } from "./ToastHost";
 
@@ -33,18 +31,18 @@ export function RecommendedJobs() {
   const top = [...q.data.ready].sort((a, b) => b.score - a.score).slice(0, 3);
   if (top.length === 0) return <EmptyState icon={Sparkles} title="No matches to review" hint="New matches will be listed here, best first." action={{ label: "Open Review", to: "/review" }} />;
   return (
-    <div className="rec">
+    <div className="rec row-list">
       {top.map((c) => {
         const { job } = c;
         const meta = [job.company, job.location_text].filter(Boolean).join(" · ");
         const url = job.external_url ?? job.url;
         return (
-          <article key={c.id} className="card rec-card lift" aria-label={job.title}>
+          <article key={c.id} className="rec-card" aria-label={job.title}>
             <div className="rec-top">
-              <span className="logo" aria-hidden="true" style={{ background: logoColor(job.company) }}>{job.company.charAt(0).toUpperCase()}</span>
+              <span className="logo plain" aria-hidden="true">{job.company.charAt(0).toUpperCase()}</span>
               <div className="who">
-                <Link className="jc-title" to={`/job/${c.id}`}><Marquee>{job.title}</Marquee></Link>
-                <div className="t-meta"><Marquee>{meta}</Marquee></div>
+                <Link className="jc-title" to={`/job/${c.id}`}>{job.title}</Link>
+                <div className="t-meta rec-meta">{meta}</div>
                 {job.salary_text && <div className="t-meta">{job.salary_text}</div>}
               </div>
               <MatchRing score={c.score} />
@@ -60,7 +58,7 @@ export function RecommendedJobs() {
               {applyKind(c) === "external" && (
                 <a className="btn sec" href={url} target="_blank" rel="noopener noreferrer">{siteLabel(url)}</a>
               )}
-              <Link className="btn sec" to={`/job/${c.id}`}>View details</Link>
+              <Link className="btn ter" to={`/job/${c.id}`}>View details</Link>
             </div>
           </article>
         );

@@ -34,13 +34,13 @@ export default function Help() {
   }, [topic, sections.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="screen help">
+    <div className="screen profile help">
       <h2>Help</h2>
-      <button type="button" className="card help-ask" onClick={() => openChat()}>
+      <button type="button" className="help-ask" onClick={() => openChat()}>
         <MessageCircle size={20} aria-hidden="true" />
         <span>
           <strong>Have a question?</strong>
-          <span className="t-meta">Ask in the chat — the bubble in the corner, on every screen.</span>
+          <span className="t-meta">Ask in the chat. Its button sits in the corner of every screen.</span>
         </span>
       </button>
 
@@ -55,10 +55,10 @@ export default function Help() {
       {guide.isError && <p className="muted">{guide.error instanceof Error ? guide.error.message : "Failed to load"}</p>}
       {!guide.data && !guide.isError && <Skeleton block lines={4} />}
       {guide.data && shown.length === 0 && <p className="muted">No help matches — try asking in the chat</p>}
-      {shown.map((s) => {
+      {shown.length > 0 && <div className="help-list">{shown.map((s) => {
         const isOpen = open.has(s.id);
         return (
-          <section key={s.id} id={`help-${s.id}`} className="card help-sec">
+          <section key={s.id} id={`help-${s.id}`} className="help-sec">
             <h3>
               <button
                 type="button"
@@ -70,10 +70,10 @@ export default function Help() {
                 <ChevronDown size={18} aria-hidden="true" className={isOpen ? "chev open" : "chev"} />
               </button>
             </h3>
-            {isOpen && s.body.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}
+            {isOpen && <div className="help-body">{s.body.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div>}
           </section>
         );
-      })}
+      })}</div>}
     </div>
   );
 }

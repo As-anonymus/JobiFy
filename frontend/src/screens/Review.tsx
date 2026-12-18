@@ -12,6 +12,7 @@ import { InviteActions } from "../components/InviteActions";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
 import { TakeoverButton } from "../components/TakeoverButton";
+import { useCollapseExit } from "../components/useCollapseExit";
 import { useToast } from "../components/ToastHost";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
 
@@ -193,6 +194,7 @@ function useReviewState() {
 
 export default function Review() {
   const qc = useQueryClient();
+  const collapse = useCollapseExit<HTMLDivElement>();
   const { show } = useToast();
   const { seg, setSeg, filters, toggle, setOne, clearAll } = useReviewState();
   const [sortBy, setSortBy] = useState<SortBy>(savedSort);
@@ -427,12 +429,14 @@ export default function Review() {
         ]}
       />
       {list.length === 0 && empty}
+      {list.length > 0 && <div className="jc-list" ref={collapse}>
       {list.map((c) => {
         const kind = applyKind(c);
         return (
           <ReviewCard
             key={c.id}
             card={c}
+            rail={seg === "needs_answer" ? "needs" : seg === "skipped" ? "idle" : undefined}
             note={seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago`
               : c.status === "needs_answer" && c.pending_questions.length === 0 && c.last_error ? c.last_error : twinNote(c)}
             action={seg === "ready" ? quickAction(c) : null}
@@ -451,6 +455,7 @@ export default function Review() {
           </ReviewCard>
         );
       })}
+      </div>}
       <Sheet open={filtersOpen} onClose={() => setFiltersOpen(false)} title="Filters">
         <div className="fsheet">
           {sources.length > 0 && (

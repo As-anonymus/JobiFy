@@ -42,8 +42,9 @@ function Change({ pct, text }: { pct?: number | null; text?: string }) {
   return <span className={`chg ${pct > 0 ? "up" : "down"}`}>{pct > 0 ? "▲" : "▼"} {Math.abs(pct)}%</span>;
 }
 
-/** An icon, a big number ("—" when there is none), the change against the last period, and a 14-day sparkline. */
-export function MetricCard({ icon: Icon, label, value, pct, changeText, series }: {
+/** A label, a big number ("—" when there is none), the change against the last period, and a 14-day sparkline.
+ * `icon` is kept for callers; the quiet Overview no longer draws it. */
+export function MetricCard({ label, value, pct, changeText, series }: {
   icon: LucideIcon;
   label: string;
   value: number | null | undefined;
@@ -55,9 +56,8 @@ export function MetricCard({ icon: Icon, label, value, pct, changeText, series }
 }) {
   const shown = useCountUp(value);
   return (
-    <div className="card metric lift" role="group" aria-label={label}>
+    <div className="metric" role="group" aria-label={label}>
       <div className="m-top">
-        <span className="m-ico" aria-hidden="true"><Icon size={16} /></span>
         <span className="m-label">{label}</span>
       </div>
       <b className="m-val">

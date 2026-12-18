@@ -120,7 +120,7 @@ test("same question: equal answers merge in one tap, keeping the more used entry
   const calls = mockFetch({ ...base, "/api/answers?q=": ANSWERS, "/api/answers/similar": PAIR("3", "3"),
     "POST /api/answers/merge": { ...ANSWERS[0], id: 41, label: "Years in GEN AI" } });
   renderAt("/profile/answers");
-  await userEvent.click(await screen.findByRole("button", { name: /1 look like the same question/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /2 answers look like the same question/ }));
   expect(screen.getByText("Same wording")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Merge" }));
   await waitFor(() => expect(calls).toContainEqual(["POST", "/api/answers/merge", { keep_id: 41, drop_id: 40 }]));

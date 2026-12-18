@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SegBox } from "../components/Segmented";
 import { Skeleton } from "../components/Skeleton";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -66,45 +67,54 @@ export default function Pacing() {
 
   const loadError = ps.error ?? app.error;
   const ready = form && mailCap !== null;
+  const portalLabel = PORTALS.find(([p]) => p === portal)?.[1] ?? portal;
   return (
-    <div className="screen">
+    <div className="screen profile">
       <Link to="/profile" className="back">‹ Back to Profile</Link>
       <h2>Pacing</h2>
-      <div className="seg">
+      <SegBox label="Job site">
         {PORTALS.map(([p, name]) => (
           <button key={p} type="button" className={portal === p ? "on" : ""} aria-pressed={portal === p} onClick={() => switchPortal(p)}>
             {name}
           </button>
         ))}
-      </div>
+      </SegBox>
       {loadError && <p className="muted">{loadError instanceof Error ? loadError.message : "Failed to load"}</p>}
       {!ready && !loadError && <Skeleton />}
       {ready && (
-        <div className="card">
-          {NUM_FIELDS.filter(([key]) => portal !== "linkedin" || !key.startsWith("scan_")).map(([key, label]) => (
-            <label className="field" key={key}>
-              <span className="k">{label}</span>
-              <input type="number" min={1} value={form[key]} onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) })} />
-            </label>
-          ))}
-          <div className="row2">
-            <label className="field">
-              <span className="k">Active from</span>
-              <input type="time" value={form.active_start} onChange={(e) => setForm({ ...form, active_start: e.target.value })} />
-            </label>
-            <label className="field">
-              <span className="k">Active until</span>
-              <input type="time" value={form.active_end} onChange={(e) => setForm({ ...form, active_end: e.target.value })} />
-            </label>
-          </div>
-          <label className="field">
-            <span className="k">Daily mail cap</span>
-            <input type="number" min={1} max={100} value={mailCap} onChange={(e) => setMailCap(Number(e.target.value))} />
-          </label>
-        </div>
+        <>
+          <section className="hub">
+            <h3 className="hub-title">{portalLabel} schedule</h3>
+            <div className="hub-panel pace">
+              {NUM_FIELDS.filter(([key]) => portal !== "linkedin" || !key.startsWith("scan_")).map(([key, label]) => (
+                <label className="field" key={key}>
+                  <span className="k">{label}</span>
+                  <input type="number" inputMode="numeric" min={1} value={form[key]} onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) })} />
+                </label>
+              ))}
+              <label className="field">
+                <span className="k">Active from</span>
+                <input type="time" value={form.active_start} onChange={(e) => setForm({ ...form, active_start: e.target.value })} />
+              </label>
+              <label className="field">
+                <span className="k">Active until</span>
+                <input type="time" value={form.active_end} onChange={(e) => setForm({ ...form, active_end: e.target.value })} />
+              </label>
+            </div>
+          </section>
+          <section className="hub">
+            <h3 className="hub-title">Every site</h3>
+            <div className="hub-panel pace">
+              <label className="field">
+                <span className="k">Daily mail cap</span>
+                <input type="number" inputMode="numeric" min={1} max={100} value={mailCap} onChange={(e) => setMailCap(Number(e.target.value))} />
+              </label>
+            </div>
+          </section>
+        </>
       )}
       {error && <div className="err" role="alert">{error}</div>}
-      <div className="btns">
+      <div className="btns pace-save">
         <button type="button" className="btn pri" disabled={!ready || save.isPending} onClick={() => { setError(null); save.mutate(); }}>
           Save
         </button>

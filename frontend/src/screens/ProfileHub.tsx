@@ -1,4 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { SegBox } from "../components/Segmented";
 import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -30,12 +31,14 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { d
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Failed to load");
 
-function HubCard({ title, id: anchor, children }: { title: string; id?: string; children: ReactNode }) {
+/** A settings group: a display-face title over one panel of rows split by rules. */
+function HubCard({ title, id: anchor, foot, children }: { title: string; id?: string; foot?: ReactNode; children: ReactNode }) {
   const id = useId();
   return (
-    <section className="card hub" id={anchor} aria-labelledby={id}>
-      <h3 id={id} className="card-title">{title}</h3>
-      {children}
+    <section className="hub" id={anchor} aria-labelledby={id}>
+      <h3 id={id} className="hub-title">{title}</h3>
+      <div className="hub-panel">{children}</div>
+      {foot}
     </section>
   );
 }
@@ -90,7 +93,15 @@ function Resume() {
 function portalStatus(p: PortalHealth): string {
   if (p.health === "ok") return p.portal === "naukri" ? "Logged in on the Mac" : "Online";
   if (p.portal === "linkedin" && p.health === "needs_login") return LINKEDIN_LOGIN_MESSAGE;
-  return `Needs attention: ${p.health}${p.last_error ? ` — ${p.last_error}` : ""}`;
+  return p.last_error || "Needs attention";
+}
+
+/** A job site's connection as a rail colour and, when it needs something, a tag that says what. */
+function portalRail(p: PortalHealth): { rail: string; tag?: [string, string] } {
+  if (p.health === "ok") return { rail: "rail-sent" };
+  if (p.health === "needs_login") return { rail: "rail-needs", tag: ["t-needs", "Needs sign-in"] };
+  if (p.health === "paused" || p.paused) return { rail: "rail-idle", tag: ["t-idle", "Paused"] };
+  return { rail: "rail-failed", tag: ["t-failed", "Not working"] };
 }
 
 function JobSites({ home, conns }: { home: Home | undefined; conns: Connections | undefined }) {
@@ -115,12 +126,12 @@ function JobSites({ home, conns }: { home: Home | undefined; conns: Connections 
         const healthy = p.health === "ok";
         const ps = settings[i]?.data;
         const hours = ps ? `Active ${ps.active_start}–${ps.active_end} · ` : "";
+        const { rail, tag } = portalRail(p);
         return (
-          <div key={p.portal}>
+          <div key={p.portal} className={`site ${rail}`}>
             <Link to="/profile/pacing" className="row set">
-              <span className={`dot ${healthy ? "c-ok" : "c-bad"}`} aria-hidden="true">●</span>
               <div className="main">
-                <div className="t">{SOURCE_LABELS[p.portal] ?? chipLabel(p.portal)}</div>
+                <div className="t">{SOURCE_LABELS[p.portal] ?? chipLabel(p.portal)}{tag && <span className={`tag ${tag[0]}`}>{tag[1]}</span>}</div>
                 <div className="xs muted">{healthy ? "" : `${portalStatus(p)} · `}{hours}{p.applied_today}/{p.daily_apply_cap} today</div>
               </div>
               <span className="chev" aria-hidden="true">›</span>
@@ -275,6 +286,7 @@ function AiSection({ ai }: { ai: AiConnection }) {
   };
   return (
     <>
+      <div className="hub-group">
       <div className="set">
         <div className="main">
           <div className="t">AI writing</div>
@@ -285,12 +297,12 @@ function AiSection({ ai }: { ai: AiConnection }) {
           </div>
         </div>
       </div>
-      <div className="btns" role="group" aria-label="AI source">
-        <button type="button" className={`btn ${local.use ? "sec" : "pri"}`} aria-pressed={!local.use}
+      <SegBox label="AI source">
+        <button type="button" className={local.use ? "" : "on"} aria-pressed={!local.use}
           disabled={save.isPending} onClick={() => local.use && save.mutate({ use: false })}>Online</button>
-        <button type="button" className={`btn ${local.use ? "pri" : "sec"}`} aria-pressed={local.use}
+        <button type="button" className={local.use ? "on" : ""} aria-pressed={local.use}
           disabled={save.isPending} onClick={() => !local.use && void turnOn()}>Local (this Mac)</button>
-      </div>
+      </SegBox>
       <p className="xs muted">Local is free and private, but slower: about 6–12 seconds per email instead of 2–4.</p>
       {local.use && models.isError && <p className="xs">The local AI (Ollama) isn't running on this Mac.</p>}
       {local.use && models.data && models.data.models.length > 0 && (
@@ -301,6 +313,7 @@ function AiSection({ ai }: { ai: AiConnection }) {
           </select>
         </div>
       )}
+      </div>
       {!local.use && <AiRow ai={ai} />}
     </>
   );
@@ -475,7 +488,7 @@ function EmailAndAi({ conns }: { conns: UseQueryResult<Connections> }) {
     <HubCard title="Email & AI" id="connections">
       {conns.isError && (
         <>
-          <div className="set">
+          <div className="set rail-failed">
             <div className="main">
               <div className="t">Gmail</div>
               <div className="xs muted">Couldn't check Gmail</div>
@@ -486,14 +499,13 @@ function EmailAndAi({ conns }: { conns: UseQueryResult<Connections> }) {
       )}
       {conns.data && (
         <>
-          <div className="set">
+          <div className={`set ${conns.data.gmail.connected ? "rail-sent" : "rail-needs"}`}>
             <div className="main">
               <div className="t">Gmail</div>
               <div className="xs muted">
                 {conns.data.gmail.connected ? "Connected · sends your recruiter emails, reads replies" : "Sends recruiter emails and reads replies and verification codes"}
               </div>
             </div>
-            {conns.data.gmail.connected && <span className="dot c-ok" aria-hidden="true">●</span>}
           </div>
           {!conns.data.gmail.connected && <ConnectGmail />}
           {conns.data.gmail.connected && !conns.data.gmail.can_send && (
@@ -572,7 +584,7 @@ function OwnerName() {
 function AppCard() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me") });
   return (
-    <HubCard title="App">
+    <HubCard title="App" foot={<p className="xs muted about">Signed in as {me.data?.email ?? "…"} · JobiFy v{__APP_VERSION__}</p>}>
       <OwnerName />
       <div className="set">
         <div className="main">
@@ -582,7 +594,6 @@ function AppCard() {
       </div>
       <NotificationSettings />
       <SettingsLink to="/help" title="Help & questions" meta="How things work, and ask a question" />
-      <p className="xs muted about">Signed in as {me.data?.email ?? "…"} · JobiFy v{__APP_VERSION__}</p>
     </HubCard>
   );
 }
@@ -592,7 +603,7 @@ export default function ProfileHub() {
   const home = useQuery({ queryKey: ["home"], queryFn: () => apiGet<Home>("/api/home") });
   const conns = useQuery({ queryKey: ["connections"], queryFn: () => apiGet<Connections>("/api/connections") });
   return (
-    <div className="screen">
+    <div className="screen profile">
       <h2>Profile</h2>
       <HubCard title="Job search">
         <SearchProfiles />

@@ -7,6 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-19
+
+### Changed
+- **New look: the dispatch board.** The app is redesigned around what the robot did and what needs you.
+  - Home opens with a board: one line per job site, one tick per application today (green sent, red failed,
+    amber needs you), and a plain headline such as "36 sent today. 4 need you."
+  - Jobs are rows with a colored status bar on the left; every color means a status. Each "Needs you" row has one
+    clear main button, with Skip and Dismiss as quiet text.
+  - New type (Bricolage Grotesque and Instrument Sans, bundled), softer shapes, panels that sit lightly on a faint
+    dot grid, no gradients and no all-caps labels. Light and dark themes both updated.
+  - Smooth, short motion that follows what you do: screens fade in, sheets slide up and down, the selected tab and
+    filter slide into place, skipped rows fold away. All of it turns off when your phone asks for reduced motion.
+
 ## [1.7.3] - 2026-12-19
 
 ### Fixed

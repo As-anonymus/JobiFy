@@ -1,8 +1,5 @@
-import { useId } from "react";
-
-/** A small trend line (hand-written SVG). The same numbers sit in a visually hidden table for screen readers. */
+/** A small trend line (hand-written SVG), drawn in the text colour around it (flat: no gradient). The same numbers sit in a visually hidden table for screen readers. */
 export function Sparkline({ values, label, unit = "Count" }: { values: number[]; label: string; unit?: string }) {
-  const id = useId();
   const w = 100;
   const h = 28;
   const max = Math.max(1, ...values);
@@ -12,13 +9,7 @@ export function Sparkline({ values, label, unit = "Count" }: { values: number[];
   return (
     <>
       <svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" role="img" aria-label={`${label}, last ${values.length} days`}>
-        <defs>
-          <linearGradient id={id} x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0" stopColor="var(--accent)" />
-            <stop offset="1" stopColor="var(--violet)" />
-          </linearGradient>
-        </defs>
-        {values.length > 1 && <polyline points={line} fill="none" stroke={`url(#${id})`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+        {values.length > 1 && <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
       </svg>
       <table className="sr-only">
         <caption>{label}, last {values.length} days</caption>

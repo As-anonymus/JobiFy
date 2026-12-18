@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowUp, BookOpen, MessageCircle, Sparkles, X } from "lucide-react";
+import { ArrowUp, BookOpen, MessageCircle, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
@@ -149,7 +149,7 @@ export function ChatWidget() {
       {open && (
         <section className="chat" role="dialog" aria-label="Ask about the app" style={wide && drag.pos ? panelBeside(drag.pos, size) : undefined}>
           <header className="chat-head">
-            <span className="chat-av" aria-hidden="true"><Sparkles size={18} /></span>
+            <span className="chat-av" aria-hidden="true"><i /><i /><i /></span>
             <div className="chat-who">
               <strong>Ask</strong>
               <span>Answers from the app's help guide</span>
@@ -246,7 +246,7 @@ export function ChatWidget() {
           if (!drag.wasDragged()) setOpen((o) => !o);
         }}
       >
-        {open ? <X size={22} /> : <MessageCircle size={24} />}
+        {open ? <X size={18} /> : <MessageCircle size={19} strokeWidth={1.75} />}
       </button>
     </>
   );

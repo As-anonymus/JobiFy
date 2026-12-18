@@ -20,7 +20,7 @@ export function RatingBadge({ company }: { company?: CompanyBrief | null }) {
   const label = `Rated ${r.toFixed(1)} out of 5${count != null ? ` from ${count} reviews` : ""}`;
   return (
     <span className={`rating r-${ratingTone(r)}`} aria-label={label} title={label}>
-      <span aria-hidden="true">★ {r.toFixed(1)}{count != null ? ` (${shortCount(count)})` : ""}</span>
+      <span aria-hidden="true"><span className="star">★</span> {r.toFixed(1)}{count != null ? <span className="cnt"> ({shortCount(count)})</span> : null}</span>
     </span>
   );
 }

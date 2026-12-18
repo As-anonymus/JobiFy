@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import { useSegInd } from "./useSegInd";
+
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
@@ -16,8 +19,9 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   label?: string;
 }) {
+  const ind = useSegInd<HTMLDivElement>();
   return (
-    <div className="seg" role="group" aria-label={label}>
+    <div className="seg" role="group" aria-label={label} ref={ind}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -27,6 +31,16 @@ export function Segmented<T extends string>({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** The track of a hand-built segmented control (buttons with class "on" / aria-pressed), with the sliding block. */
+export function SegBox({ label, children }: { label: string; children: ReactNode }) {
+  const ind = useSegInd<HTMLDivElement>();
+  return (
+    <div className="seg" role="group" aria-label={label} ref={ind}>
+      {children}
     </div>
   );
 }

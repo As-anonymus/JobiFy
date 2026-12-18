@@ -4,8 +4,7 @@ import { relativeTime } from "../api/format";
 import { NEXT } from "../api/status";
 import type { ApplicationCard, ChipKind } from "../api/types";
 import { Chip } from "./Chip";
-import { logoColor } from "./JobCard";
-import { Marquee } from "./Marquee";
+import { RatingBadge } from "./CompanyBits";
 import { eventText, shortDate } from "./trackerText";
 
 export interface Column {
@@ -13,6 +12,29 @@ export interface Column {
   label: string;
   /** A drop target. "In progress" is not: nothing moves into it. */
   drop: boolean;
+}
+
+/** The row's status rail: needs you = signal, failed = stop, a reply or interview = wire, sent = go, else dust. */
+export function railOf(c: ApplicationCard): string {
+  const chips = c.chips as string[];
+  if (c.status === "failed") return "rail-failed";
+  if (c.status === "needs_answer" || chips.includes("takeover") || chips.includes("takeover_queued")) return "rail-needs";
+  if (c.status === "interview" || c.status === "offer" || chips.includes("replied") || chips.includes("replied_probable")) return "rail-reply";
+  if (c.status === "applied") return "rail-sent";
+  return "rail-idle";
+}
+
+/** The row's compact time on the right ("4m"); what happened then is read out with it. */
+export function When({ card, last }: { card: ApplicationCard; last: ApplicationCard["last_event"] }) {
+  const what = last ? eventText(last) : "Updated";
+  const at = last ? last.at : card.updated_at;
+  const ago = relativeTime(at);
+  return (
+    <span className="tr-when" title={`${what}, ${ago} ago`}>
+      <span className="sr-only">{what} · </span>
+      <time dateTime={at}>{ago}</time>
+    </span>
+  );
 }
 
 /** Whether `card` may be dropped on the column `to`: only along the `NEXT` transitions. */
@@ -78,7 +100,7 @@ function BoardCard({ card, group, onStart, onEnd, onStatus }: {
   const last = card.last_event;
   return (
     <article
-      className="card kb-card"
+      className={`kb-card ${railOf(card)}`}
       draggable={movable}
       onDragStart={(e) => {
         if (!movable) return;
@@ -89,20 +111,18 @@ function BoardCard({ card, group, onStart, onEnd, onStatus }: {
       onDragEnd={onEnd}
     >
       <Link to={`/tracker/${card.id}`} className="kb-link" draggable={false}>
-        <span className="logo" aria-hidden="true" style={{ background: logoColor(card.job.company) }}>
-          {card.job.company.charAt(0).toUpperCase()}
+        <span className="tr-co">
+          <span className="tr-name" title={card.job.company}>{card.job.company}</span>
+          <RatingBadge company={card.company} />
         </span>
-        <span className="main">
-          <span className="tr-co"><Marquee>{card.job.company}</Marquee></span>
-          <span className="tr-title"><Marquee>{card.job.title}</Marquee></span>
-          {chips.length > 0 && (
-            <span className="tr-chips">
-              {chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}
-            </span>
-          )}
-          {card.applied_at && <span className="t-meta">Applied {shortDate(card.applied_at)}</span>}
-          <span className="t-meta">{last ? `${eventText(last)} · ${relativeTime(last.at)}` : `Updated · ${relativeTime(card.updated_at)}`}</span>
-        </span>
+        <span className="tr-title" title={card.job.title}>{card.job.title}</span>
+        {(chips.length > 0 || card.applied_at) && (
+          <span className="tr-meta">
+            {chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}
+            {card.applied_at && <span className="tr-date">Applied {shortDate(card.applied_at)}</span>}
+          </span>
+        )}
+        <When card={card} last={last} />
       </Link>
       {movable && (
         <button type="button" className="icon-btn kb-more" aria-label={`Change status: ${card.job.company}`} onClick={() => onStatus(card)}>

@@ -7,7 +7,7 @@ import type { ApplicationCard } from "../api/types";
 import { ToastHost } from "../components/ToastHost";
 import { CARD_92, CARD_NEEDS_ANSWER, HOME_FIXTURE, NAUKRI_PORTAL } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
-import Home, { pollInterval } from "./Home";
+import Home, { pollInterval, siteTicks } from "./Home";
 
 const home = (over: object = {}, paused = false) => ({
   ...HOME_FIXTURE,
@@ -700,11 +700,11 @@ describe("Home dashboard", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  test("the header shows the subtitle, the scanning state and when it last synced", async () => {
+  test("the header shows today's headline, the scanning state and when it last synced", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...full, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, scanning: true }] } } });
     renderAt("/");
     const head = await screen.findByRole("banner");
-    expect(within(head).getByText("Your next career opportunity is closer than you think.")).toBeInTheDocument();
+    expect(within(head).getByText(`${NAUKRI_PORTAL.applied_today} sent today.`)).toBeInTheDocument();
     expect(within(head).getByText("Scanning")).toBeInTheDocument();
     expect(within(head).getByText("Last synced 5m ago")).toBeInTheDocument();
   });
@@ -755,5 +755,28 @@ describe("Emails about your applications", () => {
     renderAt("/");
     await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/inbox/signals/7/ignore"]));
+  });
+});
+
+describe("Home dispatch board", () => {
+  test("one mark per application today: sent, failed, waiting for you, then the empty slots to the cap", () => {
+    const now = new Date().toISOString();
+    const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const p = { ...NAUKRI_PORTAL, applied_today: 3, daily_apply_cap: 8 };
+    const cards = [
+      { ...FAILED, updated_at: now, job: { ...FAILED.job, portal: "naukri" } },
+      { ...CARD_NEEDS_ANSWER, updated_at: now, job: { ...CARD_NEEDS_ANSWER.job, portal: "naukri" } },
+      { ...FAILED, id: 99, updated_at: old, job: { ...FAILED.job, portal: "naukri" } }, // not today
+      { ...FAILED, id: 98, updated_at: now, job: { ...FAILED.job, portal: "workday" } }, // another site
+    ];
+    expect(siteTicks(p, cards)).toEqual(["go", "go", "go", "stop", "sig", "empty", "empty", "empty"]);
+    expect(siteTicks({ ...p, applied_today: 9 }, [])).toHaveLength(9); // past the cap the run grows
+  });
+
+  test("the board has a line per site that says what it did today", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [] } });
+    renderAt("/");
+    const board = await screen.findByRole("region", { name: `${NAUKRI_PORTAL.applied_today} sent today. Nothing needs you.` });
+    expect(within(board).getByText(`Naukri: ${NAUKRI_PORTAL.applied_today} sent, cap ${NAUKRI_PORTAL.daily_apply_cap} a day.`)).toBeInTheDocument();
   });
 });

@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { chipLabel, INBOX_URL } from "../api/format";
 import type { ApplicationCard } from "../api/types";
 import { CompanyTags, RatingBadge } from "./CompanyBits";
-import { Marquee } from "./Marquee";
 import { MatchRing } from "./MatchRing";
 
 const LOGO_COLORS = ["#0ea5e9", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6366f1"];
@@ -46,8 +45,10 @@ export function postingUrl(card: ApplicationCard): string | null {
  * matched skills, a quick action and a ⋯ button. Tapping the card (or its title link) opens job details at `/job/:id`; links and buttons
  * inside keep their own action. `children` (invite or answer blocks) sit below and do not navigate.
  */
-export function ReviewCard({ card, note, action, onMore, children }: {
+export function ReviewCard({ card, note, action, onMore, rail, children }: {
   card: ApplicationCard;
+  /** A status rail on the row's left edge, e.g. "needs" or "idle" (Review's lists). */
+  rail?: string;
   /** A meta line under "company · location", e.g. "Skipped · 2h ago". */
   note?: string;
   action?: ReactNode;
@@ -71,16 +72,16 @@ export function ReviewCard({ card, note, action, onMore, children }: {
     if (!(e.target as Element).closest("a, button")) navigate(to);
   };
   return (
-    <article className="card jc" aria-labelledby={titleId}>
+    <article className={`card jc${rail ? ` rail-${rail}` : ""}`} aria-labelledby={titleId}>
       <div className="jc-row">
         {/* Mouse/touch convenience only: the title link is the keyboard and screen-reader path. */}
         <div className="jc-main" onClick={open}>
-          <div className="logo" aria-hidden="true" style={{ background: logoColor(job.company) }}>
+          <div className="logo plain" aria-hidden="true">
             {job.company.charAt(0).toUpperCase()}
           </div>
           <div className="who">
-            <Link id={titleId} className="jc-title" to={to}><Marquee>{job.title}</Marquee></Link>
-            <div className="t-meta jc-meta"><Marquee>{metaLine}</Marquee></div>
+            <Link id={titleId} className="jc-title" to={to}>{job.title}</Link>
+            <div className="t-meta jc-meta">{metaLine}</div>
             {job.salary_text && <div className="t-meta jc-salary">{job.salary_text}</div>}
             {note && <div className="t-meta">{note}</div>}
             {cardWarning(card) && <div className="t-meta jc-warn">{cardWarning(card)}</div>}

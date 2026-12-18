@@ -1,11 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Bell, ChevronDown, BriefcaseBusiness, CalendarCheck, MessageSquareReply, Sparkles } from "lucide-react";
 import { Skeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, isChallengeFailure } from "../api/apply";
-import { SignInButton } from "../components/SignInButton";
+import { SIGN_IN_PORTALS, SignInButton } from "../components/SignInButton";
 import { LINKEDIN_LOGIN_MESSAGE, formatLocal, isApplyPortal, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import type { ApplicationCard, Home as HomeData, InboxSignal, PipelineStatus, PortalHealth } from "../api/types";
@@ -15,9 +15,9 @@ import { AutomationOverview, nextScanShort } from "../components/AutomationOverv
 import { MetricCard, pctChange } from "../components/MetricCard";
 import { PipelineBar } from "../components/PipelineBar";
 import { RecommendedJobs } from "../components/RecommendedJobs";
-import { Carousel } from "../components/Carousel";
 import { SourceCard, loginText, portalName, statusOf, resumable } from "../components/SourceCard";
 import { postingUrl } from "../components/JobCard";
+import { useCollapseExit } from "../components/useCollapseExit";
 import { useToast } from "../components/ToastHost";
 
 const greeting = () => {
@@ -83,11 +83,11 @@ function FailedAction({ card, retrying, onRetry, skipping, onSkip }: {
   const posting = postingUrl(card);
   const challenge = isChallengeFailure(card);
   const main = challenge && posting ? (
-    <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Open</a>
+    <a className="btn pri" href={posting} target="_blank" rel="noopener noreferrer">Open</a>
   ) : appliesHere(card) && !challenge ? (
-    <button type="button" className="btn sec" disabled={retrying} onClick={onRetry}>Retry</button>
+    <button type="button" className="btn pri" disabled={retrying} onClick={onRetry}>Retry</button>
   ) : (
-    <Link className="btn sec" to={`/job/${card.id}`}>Open</Link>
+    <Link className="btn pri" to={`/job/${card.id}`}>Open</Link>
   );
   return (
     <span className="need-acts">
@@ -99,15 +99,123 @@ function FailedAction({ card, retrying, onRetry, skipping, onSkip }: {
 
 const questionsText = (n: number) => (n === 0 ? "Questions to answer" : n === 1 ? "1 question" : `${n} questions`);
 
-function NeedCard({ chip, title, sub, why, action }: { chip: string; title: string; sub: string; why: string; action: ReactNode }) {
+/** What a row in Needs you (or an email row) is about: its rail and tag colour. */
+type Tone = "needs" | "failed" | "reply" | "idle";
+
+/** One row of Needs you or of the emails list: a status rail on the left, a tag, the job, why, and what to do. */
+function NeedCard({ tone = "needs", chip, title, sub, why, action }: { tone?: Tone; chip: string; title: string; sub: string; why: string; action: ReactNode }) {
   return (
-    <div className="card need">
-      <span className="chip st st-needs"><span aria-hidden="true">!</span>{chip}</span>
+    <li className={`need rail-${tone}`}>
+      <span className={`tag t-${tone}`}>{chip}</span>
       <div className="t">{title}</div>
-      <div className="t-meta">{sub}</div>
-      <div className="t-meta why">{why}</div>
+      <div className="sub">{sub}</div>
+      <div className="why">{why}</div>
       {action}
-    </div>
+    </li>
+  );
+}
+
+type Tick = "go" | "stop" | "sig" | "empty";
+
+const startOfToday = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+};
+
+/** One mark per application today on this site: sent (go), failed (stop) or waiting for the owner (signal), then
+ * the empty slots left under the daily cap. Sent comes from the portal's count; failed and waiting from the
+ * Needs you cards touched today, so a site's run can be longer than its cap. */
+export function siteTicks(p: PortalHealth, cards: ApplicationCard[], since = startOfToday()): Tick[] {
+  const today = cards.filter((c) => c.job.portal === p.portal && Date.parse(c.updated_at) >= since);
+  const stop = today.filter((c) => c.status === "failed").length;
+  const sig = today.length - stop;
+  const filled = p.applied_today + stop + sig;
+  const empty = Math.max(0, p.daily_apply_cap - filled);
+  return [
+    ...Array<Tick>(p.applied_today).fill("go"),
+    ...Array<Tick>(stop).fill("stop"),
+    ...Array<Tick>(sig).fill("sig"),
+    ...Array<Tick>(empty).fill("empty"),
+  ];
+}
+
+/** A site's state in two or three words, coloured only when it needs the owner or stopped. */
+function siteState(p: PortalHealth, paused: boolean): { text: string; tone: string } {
+  if (p.health === "needs_login") return { text: "Sign in needed", tone: "sig" };
+  if (p.health === "needs_token") return { text: "Token needed", tone: "sig" };
+  if (p.health === "error") return { text: "Stopped", tone: "stop" };
+  if (paused || p.paused || p.health === "paused") return { text: "Paused", tone: "" };
+  if (p.applying) return { text: "Applying now", tone: "go" };
+  if (p.scanning) return { text: "Scanning", tone: "" };
+  if (p.queued > 0) return { text: `${p.queued} in line`, tone: "" };
+  if (p.daily_apply_cap > 0 && p.applied_today >= p.daily_apply_cap) return { text: "Done for today", tone: "" };
+  return { text: "Waiting", tone: "" };
+}
+
+const MAX_COLS = 40; // past this many slots a run wraps onto a second line
+
+/** The dispatch board: one line per job site, one mark per application today, coloured by how it went. The marks
+ * drop in once when Home opens (not on every poll); with reduced motion they are simply there. */
+function DispatchBoard({ portals, cards, paused, labelledBy }: { portals: PortalHealth[]; cards: ApplicationCard[]; paused: boolean; labelledBy: string }) {
+  const [dropping, setDropping] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setDropping(false), 1200);
+    return () => window.clearTimeout(t);
+  }, []);
+  const apply = portals.filter((p) => isApplyPortal(p.portal));
+  const finders = portals.filter((p) => !isApplyPortal(p.portal));
+  const rows = apply.map((p) => ({ p, ticks: siteTicks(p, cards) }));
+  const cols = Math.min(MAX_COLS, Math.max(20, ...rows.map((r) => r.ticks.length)));
+  const totalTicks = rows.reduce((n, r) => n + r.ticks.length, 0) || 1;
+  let seen = 0;
+  return (
+    <section className={`board span2${dropping ? " drop" : ""}`} aria-labelledby={labelledBy} style={{ "--cols": cols } as CSSProperties}>
+      <ul className="bd-rows">
+        {rows.map(({ p, ticks }) => {
+          const name = portalName(p.portal);
+          const st = siteState(p, paused);
+          const stop = ticks.filter((t) => t === "stop").length;
+          const sig = ticks.filter((t) => t === "sig").length;
+          const start = seen;
+          seen += ticks.length;
+          return (
+            <li key={p.portal} className="bd-row">
+              <span className="bd-site">{name}</span>
+              <span className={`bd-st ${st.tone}`}>{st.text}</span>
+              <span className="bd-n" aria-hidden="true"><b>{p.applied_today}</b>/{p.daily_apply_cap}</span>
+              <span className="bd-ticks" aria-hidden="true">
+                {ticks.map((t, i) => (
+                  <i key={i} className={`bd-t ${t}`} style={{ "--d": `${Math.round(((start + i) / totalTicks) * 300)}ms` } as CSSProperties} />
+                ))}
+              </span>
+              <span className="sr-only">
+                {`${name}: ${p.applied_today} sent${stop ? `, ${stop} failed` : ""}${sig ? `, ${sig} waiting for you` : ""}, cap ${p.daily_apply_cap} a day.`}
+              </span>
+            </li>
+          );
+        })}
+        {finders.map((p) => {
+          const st = siteState(p, paused);
+          const found = p.funnel?.new ?? p.last_new;
+          return (
+            <li key={p.portal} className="bd-row finder">
+              <span className="bd-site">{portalName(p.portal)}</span>
+              <span className={`bd-st ${st.tone}`}>{st.text}</span>
+              <span className="bd-find">{`${found} new today`}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length > 0 && (
+        <ul className="bd-key" aria-label="What the marks mean">
+          <li><i className="bd-t go" aria-hidden="true" />sent</li>
+          <li><i className="bd-t stop" aria-hidden="true" />failed</li>
+          <li><i className="bd-t sig" aria-hidden="true" />needs you</li>
+          <li><i className="bd-t empty" aria-hidden="true" />left today</li>
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -144,6 +252,7 @@ const MARK_LABEL: Record<NonNullable<InboxSignal["mark_as"]>, string> = { interv
 /** Emails the local model read as news about an application. The tracker changes only on a tap. */
 function InboxSignals() {
   const qc = useQueryClient();
+  const collapse = useCollapseExit<HTMLUListElement>();
   const { show } = useToast();
   const signals = useQuery({ queryKey: ["inbox-signals"], queryFn: () => apiGet<InboxSignal[]>("/api/inbox/signals"), retry: false });
   const done = () => {
@@ -166,41 +275,43 @@ function InboxSignals() {
   if (list.length === 0) return null;
   return (
     <Section title="Emails about your jobs" className="span2">
-      <div className="strip">
+      <ul className="row-list need-list" ref={collapse}>
         {list.map((s) => s.kind === "outreach" ? (
           <NeedCard
             key={s.id}
+            tone="reply"
             chip={SIGNAL_CHIP.outreach}
             title={s.title}
             sub={`${s.company}${s.sender ? ` · from ${s.sender}` : ""}`}
             why={`“${s.evidence}”`}
             action={
               <div className="btns">
-                <button type="button" className="btn sec" disabled={busy} onClick={() => track.mutate(s.id)}>Add to Tracker</button>
-                <button type="button" className="btn sec" disabled={busy} onClick={() => ignore.mutate(s.id)}>Dismiss</button>
+                <button type="button" className="btn pri" disabled={busy} onClick={() => track.mutate(s.id)}>Add to Tracker</button>
+                <button type="button" className="btn ter" disabled={busy} onClick={() => ignore.mutate(s.id)}>Dismiss</button>
               </div>
             }
           />
         ) : (
           <NeedCard
             key={s.id}
+            tone={s.kind === "rejection" ? "idle" : "reply"}
             chip={SIGNAL_CHIP[s.kind] ?? "Email"}
             title={s.title}
             sub={`${s.company} · email: ${s.subject}`}
             why={`“${s.evidence}”`}
             action={
               <div className="btns">
-                <button type="button" className="btn sec" disabled={busy} onClick={() => accept.mutate(s.id)}>
+                <button type="button" className="btn pri" disabled={busy} onClick={() => accept.mutate(s.id)}>
                   {s.mark_as ? MARK_LABEL[s.mark_as] : "Mark"}
                 </button>
-                <button type="button" className="btn sec" disabled={busy} onClick={() => dismiss.mutate(s.id)}>
+                <button type="button" className="btn ter" disabled={busy} onClick={() => dismiss.mutate(s.id)}>
                   Not right
                 </button>
               </div>
             }
           />
         ))}
-      </div>
+      </ul>
     </Section>
   );
 }
@@ -209,9 +320,11 @@ const ZERO_PIPELINE: Record<PipelineStatus, number> = { applied: 0, interview: 0
 
 export default function Home() {
   const qc = useQueryClient();
+  const collapse = useCollapseExit<HTMLUListElement>();
   const { show } = useToast();
   const toast = (text: string) => show({ text });
   const needsRef = useRef<HTMLElement>(null);
+  const boardId = useId();
   const bellRef = useRef<HTMLDivElement>(null);
   const [bellOpen, setBellOpen] = useState(false);
   useEffect(() => {
@@ -365,81 +478,80 @@ export default function Home() {
   const status = worker.paused ? "Paused" : worker.portals.some((p) => p.scanning || p.portal in watch) ? "Scanning" : "Running";
   const m = data.metrics;
   const series = data.series;
+  const needLine = needCount === 0 ? "Nothing needs you." : `${needCount} need${needCount === 1 ? "s" : ""} you.`;
   return (
     <div className="screen home">
       <header className="home-head">
-        <div className="main">
+        <div className="top">
           <h2 className="t-title">{greeting()}{name ? `, ${name}` : ""}</h2>
-          <p className="t-meta sub">Your next career opportunity is closer than you think.</p>
-          <div className="t-meta conn">
-            <span className={`status-pill ${status.toLowerCase()}`}>
-              {status === "Scanning" ? <span className="spin-ring" aria-hidden="true" /> : <span className={`dot ${worker.paused ? "warn" : "ok pulse"}`} aria-hidden="true" />}
-              {status}
-            </span>
-            <span>{data.last_synced_at ? `Last synced ${relativeTime(data.last_synced_at)} ago` : "Not synced yet"}</span>
+          <div className="bell-wrap" ref={bellRef}>
+            <button
+              type="button"
+              className="icon-btn bell"
+              aria-label={needCount > 0 ? `${needCount} need you` : "Nothing needs you"}
+              aria-expanded={bellOpen}
+              aria-haspopup="true"
+              onClick={() => setBellOpen((o) => !o)}
+            >
+              <Bell size={20} aria-hidden="true" />
+              {needCount > 0 && <span className="badge" aria-hidden="true">{needCount}</span>}
+            </button>
+            {bellOpen && (
+              <div className="bell-pop" role="menu" aria-label="Needs you">
+                <div className="bell-pop-h">Needs you</div>
+                {needCount === 0 && <p className="bell-empty">All caught up — nothing needs you.</p>}
+                {loggedOut.map((p) => (
+                  <button key={`login-${p.portal}`} type="button" role="menuitem" className="bell-item"
+                    onClick={() => { setBellOpen(false); needsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); }}>
+                    <span className="tag t-needs">Logged out</span>
+                    <span className="bell-t">{portalName(p.portal)}</span>
+                  </button>
+                ))}
+                {needsToken.map((p) => (
+                  <Link key={`token-${p.portal}`} role="menuitem" className="bell-item" to="/profile" onClick={() => setBellOpen(false)}>
+                    <span className="tag t-needs">Apify token</span>
+                    <span className="bell-t">{portalName(p.portal)}</span>
+                  </Link>
+                ))}
+                {needs_you.map((c) => (
+                  <Link key={c.id} role="menuitem" className="bell-item" to={`/job/${c.id}`} onClick={() => setBellOpen(false)}>
+                    <span className={`tag ${c.status === "failed" ? "t-failed" : "t-needs"}`}>{c.status === "failed" ? "Failed" : "Needs answer"}</span>
+                    <span className="bell-t">{c.job.title}<span className="bell-s">{c.job.company}</span></span>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
-        </div>
-        <div className="bell-wrap" ref={bellRef}>
           <button
+            className={`pill ${worker.paused ? "pri" : "sec"}`}
             type="button"
-            className="icon-btn bell"
-            aria-label={needCount > 0 ? `${needCount} need you` : "Nothing needs you"}
-            aria-expanded={bellOpen}
-            aria-haspopup="true"
-            onClick={() => setBellOpen((o) => !o)}
+            onClick={() => pauseToggle.mutate(worker.paused)}
+            disabled={pauseToggle.isPending}
           >
-            <Bell size={20} aria-hidden="true" />
-            {needCount > 0 && <span className="badge" aria-hidden="true">{needCount}</span>}
+            {worker.paused ? "Resume" : "Pause"}
           </button>
-          {bellOpen && (
-            <div className="bell-pop" role="menu" aria-label="Needs you">
-              <div className="bell-pop-h">Needs you</div>
-              {needCount === 0 && <p className="bell-empty">All caught up — nothing needs you.</p>}
-              {loggedOut.map((p) => (
-                <button key={`login-${p.portal}`} type="button" role="menuitem" className="bell-item"
-                  onClick={() => { setBellOpen(false); needsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }); }}>
-                  <span className="chip c-bad">Logged out</span>
-                  <span className="bell-t">{portalName(p.portal)}</span>
-                </button>
-              ))}
-              {needsToken.map((p) => (
-                <Link key={`token-${p.portal}`} role="menuitem" className="bell-item" to="/profile" onClick={() => setBellOpen(false)}>
-                  <span className="chip c-warn">Apify token</span>
-                  <span className="bell-t">{portalName(p.portal)}</span>
-                </Link>
-              ))}
-              {needs_you.map((c) => (
-                <Link key={c.id} role="menuitem" className="bell-item" to={`/job/${c.id}`} onClick={() => setBellOpen(false)}>
-                  <span className={`chip ${c.status === "failed" ? "c-bad" : "c-acc"}`}>{c.status === "failed" ? "Failed" : "Needs answer"}</span>
-                  <span className="bell-t">{c.job.title}<span className="bell-s">{c.job.company}</span></span>
-                </Link>
-              ))}
-            </div>
-          )}
         </div>
-        <button
-          className={`pill ${worker.paused ? "pri" : "acc"}`}
-          type="button"
-          onClick={() => pauseToggle.mutate(worker.paused)}
-          disabled={pauseToggle.isPending}
-        >
-          {worker.paused ? "Resume" : "Pause"}
-        </button>
+        <p className="bd-head" id={boardId}><span>{appliedToday} sent today.</span> <span>{needLine}</span></p>
+        <div className="conn">
+          <span className={`status-pill ${status.toLowerCase()}`}>
+            {status === "Scanning" ? <span className="spin-ring" aria-hidden="true" /> : <span className={`dot ${worker.paused ? "warn" : "ok"}`} aria-hidden="true" />}
+            {status}
+          </span>
+          <span>{data.last_synced_at ? `Last synced ${relativeTime(data.last_synced_at)} ago` : "Not synced yet"}</span>
+        </div>
       </header>
 
-      <Section title="Needs you" className="span2" ref={needsRef}>
+      <DispatchBoard portals={worker.portals} cards={needs_you} paused={worker.paused} labelledBy={boardId} />
+
+      <Section title="Needs you" className="span2 needs-sec" ref={needsRef}>
         {needs_you.length === 0 && loggedOut.length === 0 && needsToken.length === 0 ? (
-          <div className="card empty">
-            <span className="tick" aria-hidden="true">✓</span>
-            <div>
-              <div className="t">All caught up</div>
-              <div className="xs muted">Nothing needs you right now.</div>
-            </div>
+          <div className="empty caught rail-sent">
+            <div className="t">All caught up</div>
+            <div className="sub">Nothing needs you right now.</div>
           </div>
         ) : (
           <>
-          <NeedsBulk counts={data.needs_counts} busy={skipAll.isPending} onSkipAll={confirmSkipAll} />
-          <div className="strip">
+          <ul className="row-list need-list" ref={collapse}>
             {loggedOut.map((p) => (
               <NeedCard
                 key={`login-${p.portal}`}
@@ -450,7 +562,8 @@ export default function Home() {
                 action={
                   <>
                     <SignInButton portal={p.portal} />
-                    <button type="button" className="btn sec" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
+                    {/* One filled button per row: Sign in when the phone can do it, else this. */}
+                    <button type="button" className={SIGN_IN_PORTALS.includes(p.portal) ? "btn ter" : "btn pri"} disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>
                       I've logged in again
                     </button>
                   </>
@@ -464,13 +577,14 @@ export default function Home() {
                 title={`${portalName(p.portal)} — ${p.last_error || "Apify token missing or invalid"}`}
                 sub="Jobs from this source are paused"
                 why="Add or replace the token under Profile → Job sites → Apify."
-                action={<Link className="btn sec" to="/profile">Add token</Link>}
+                action={<Link className="btn pri" to="/profile">Add token</Link>}
               />
             ))}
             {needs_you.map((c) =>
               c.status === "failed" ? (
                 <NeedCard
                   key={c.id}
+                  tone="failed"
                   chip="Failed"
                   title={c.job.title}
                   sub={c.job.company}
@@ -487,7 +601,7 @@ export default function Home() {
                   why={questionsText(c.pending_questions.length)}
                   action={
                     <span className="need-acts">
-                      <Link className="btn sec" to={`/job/${c.id}`}>Answer</Link>
+                      <Link className="btn pri" to={`/job/${c.id}`}>Answer</Link>
                       <button type="button" className="btn ter" aria-label={`Skip ${c.job.title}`}
                         disabled={skipFailed.isPending && skipFailed.variables === c.id} onClick={() => skipFailed.mutate(c.id)}>Skip</button>
                     </span>
@@ -495,12 +609,32 @@ export default function Home() {
                 />
               ),
             )}
-          </div>
+          </ul>
+          <NeedsBulk counts={data.needs_counts} busy={skipAll.isPending} onSkipAll={confirmSkipAll} />
           </>
         )}
       </Section>
 
       <InboxSignals />
+
+      {upcoming.length > 0 && (
+        <Section title="Upcoming" className="span2" collapseKey="home.upcoming">
+          <ul className="row-list upcoming">
+            {upcoming.map((u) => (
+              <li key={u.app_id}>
+                <Link className="row-item rail-interview" to={`/job/${u.app_id}`}>
+                  <div className="main">
+                    <div className="co">{u.company}</div>
+                    <div className="sub">{u.title}</div>
+                    {u.note && <div className="sub">{u.note}</div>}
+                  </div>
+                  <time className="end" dateTime={u.interview_at}>{formatLocal(u.interview_at)}</time>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <Section title="Overview" className="span2">
         <div className="metrics">
@@ -526,7 +660,7 @@ export default function Home() {
           nextScan={nextScanShort(worker.portals)}
           lastSynced={data.last_synced_at}
         />
-        <Carousel className="sources">
+        <div className="sources">
           {worker.portals.map((p) => (
             <SourceCard
               key={p.portal}
@@ -541,27 +675,8 @@ export default function Home() {
             />
           ))}
           {worker.portals.length === 0 && <div className="muted sm">No portals yet</div>}
-        </Carousel>
+        </div>
       </Section>
-
-      {upcoming.length > 0 && (
-        <Section title="Upcoming" collapseKey="home.upcoming">
-          <ul className="upcoming">
-            {upcoming.map((u) => (
-              <li key={u.app_id}>
-                <Link className="card row" to={`/job/${u.app_id}`}>
-                  <div className="main">
-                    <div className="t">{u.company}</div>
-                    <div className="t-meta">{u.title}</div>
-                    {u.note && <div className="t-meta">{u.note}</div>}
-                  </div>
-                  <time className="t-meta" dateTime={u.interview_at}>{formatLocal(u.interview_at)}</time>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
 
       <Section title="Live activity" collapseKey="home.activity">
         <ActivityFeed />

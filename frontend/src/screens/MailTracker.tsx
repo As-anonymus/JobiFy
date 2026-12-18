@@ -2,8 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { apiGet } from "../api/client";
 import type { AppSettings, Mail, MailBucket, MailList } from "../api/types";
-import { logoColor } from "../components/JobCard";
-import { Marquee } from "../components/Marquee";
 import { Segmented } from "../components/Segmented";
 import { Skeleton } from "../components/Skeleton";
 import { shortDate } from "../components/trackerText";
@@ -25,17 +23,17 @@ function statusLine(m: Mail, bucket: MailBucket): string {
   return m.followup_due_at && m.followup_state !== "cancelled" ? `${sent} · follow-up ${shortDate(m.followup_due_at)}` : sent;
 }
 
+const RAIL: Record<MailBucket, string> = { waiting: "rail-sent", followed_up: "rail-sent", replied: "rail-reply", problem: "rail-failed" };
+
 function MailCard({ m, bucket }: { m: Mail; bucket: MailBucket }) {
+  const rail = bucket === "waiting" && !m.sent_at ? "rail-idle" : RAIL[bucket];
   return (
-    <article className="card mail-card">
+    <article className={`mail-card ${rail}`}>
       <Link to={`/tracker/${m.application_id}`} className="tr-link">
-        <div className="logo" style={{ background: logoColor(m.company) }}>{m.company.charAt(0).toUpperCase()}</div>
-        <div className="main">
-          <div className="tr-co"><Marquee>{m.company}</Marquee></div>
-          <div className="tr-title"><Marquee>{m.role}</Marquee></div>
-          <div className="xs muted"><Marquee>{m.to_addr}</Marquee></div>
-          <div className={`xs mail-status ${bucket === "problem" ? "err-text" : "muted"}`}>{statusLine(m, bucket)}</div>
-        </div>
+        <span className="tr-co"><span className="tr-name" title={m.company}>{m.company}</span></span>
+        <span className="tr-title" title={m.role}>{m.role}</span>
+        <span className="mail-to" title={m.to_addr}>{m.to_addr}</span>
+        <span className={`mail-status${bucket === "problem" ? " err-text" : ""}`}>{statusLine(m, bucket)}</span>
       </Link>
       {bucket === "replied" && m.gmail_url && (
         <a className="btn sec" href={m.gmail_url} target="_blank" rel="noopener noreferrer">Open in Gmail</a>
@@ -57,7 +55,7 @@ export default function MailTracker() {
   const app = useQuery({ queryKey: ["app-settings"], queryFn: () => apiGet<AppSettings>("/api/settings/app") });
   const off = app.data?.mail_enabled === false;
   return (
-    <div className="screen">
+    <div className="screen mail">
       <Link to="/tracker" className="back">‹ Back to Tracker</Link>
       <h2>Recruiter emails</h2>
       {off && <p className="xs muted">Recruiter emails are off — turn on in Profile → Email & AI</p>}
@@ -71,7 +69,11 @@ export default function MailTracker() {
       {isError && <p className="muted">{error instanceof Error ? error.message : "Failed to load"}</p>}
       {!data && !isError && <Skeleton lines={3} />}
       {data?.items.length === 0 && <p className="muted">Nothing here.</p>}
-      {data?.items.map((m) => <MailCard key={m.id} m={m} bucket={state} />)}
+      {!!data?.items.length && (
+        <div className="row-list mail-rows">
+          {data.items.map((m) => <MailCard key={m.id} m={m} bucket={state} />)}
+        </div>
+      )}
     </div>
   );
 }

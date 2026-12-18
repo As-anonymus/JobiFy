@@ -14,7 +14,8 @@ import { MatchRing } from "../components/MatchRing";
 import { Chip } from "../components/Chip";
 import { InterviewEditor } from "../components/InterviewEditor";
 import { InviteActions } from "../components/InviteActions";
-import { logoColor, postedAgo, postingUrl } from "../components/JobCard";
+import { postedAgo, postingUrl } from "../components/JobCard";
+import { railOf } from "../components/KanbanBoard";
 import { CompanyTags, RatingBadge } from "../components/CompanyBits";
 import { Sheet } from "../components/Sheet";
 import { StickyBar } from "../components/StickyBar";
@@ -47,7 +48,7 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : "Request fai
 function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section className="card jd-sec" aria-labelledby={id}>
+    <section className="jd-sec" aria-labelledby={id}>
       <h3 id={id} className="t-section">{title}</h3>
       {children}
     </section>
@@ -120,7 +121,7 @@ function MailSummary({ mail }: { mail: Mail }) {
   );
 }
 
-function Header({ card }: { card: ApplicationCard }) {
+function Header({ card, status }: { card: ApplicationCard; status: boolean }) {
   const { job } = card;
   const tags = [
     card.portal_label || chipLabel(job.portal),
@@ -131,27 +132,33 @@ function Header({ card }: { card: ApplicationCard }) {
   ].filter(Boolean) as string[];
   const where = [job.location_text, postedAgo(job.posted_at)].filter(Boolean).join(" · ");
   return (
-    <header className="jd-head">
+    <header className={`jd-head ${railOf(card)}`}>
       <div className="jd-co">
-        <div className="logo" aria-hidden="true" style={{ background: logoColor(job.company) }}>
-          {job.company.charAt(0).toUpperCase()}
-        </div>
-        <div className="who">
-          <h2 className="t-title">{job.title}</h2>
-          <div className="t-body">
-            {card.company ? <Link className="co-link" to={`/company/${encodeURIComponent(card.company.key)}`}>{job.company}</Link> : job.company}
-            {" "}<RatingBadge company={card.company} />
-          </div>
-          {where && <div className="t-meta">{where}</div>}
-        </div>
+        {card.company ? <Link className="co-link" to={`/company/${encodeURIComponent(card.company.key)}`}>{job.company}</Link> : <span>{job.company}</span>}
+        <RatingBadge company={card.company} />
       </div>
-      <CompanyTags company={card.company} max={8} />
-      <ul className="jd-tags" aria-label="Job tags">
-        {tags.map((t, i) => <li key={i} className="chip">{t}</li>)}
+      <h2>{job.title}</h2>
+      {where && <div className="jd-where">{where}</div>}
+      {status && card.chips.length > 0 && (
+        <div className="chips jd-status">{card.chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}</div>
+      )}
+      <ul className="jd-facts" aria-label="Job tags">
+        {tags.map((t, i) => <li key={i}>{t}</li>)}
         {applyKind(card) === "external" && <li className="chip c-warn">Apply on company site</li>}
       </ul>
+      <CompanyTags company={card.company} max={8} />
     </header>
   );
+}
+
+/** The timeline dot's colour, by what happened: sent = go, failed = stop, replies = wire, needs you = signal. */
+function eventTone(e: ApplicationEvent): string {
+  const k = e.kind === "status_set" ? (e.detail ?? "").toLowerCase() : e.kind;
+  if (["applied", "mail_sent", "followed_up", "answered"].includes(k)) return "ev-go";
+  if (["failed", "mail_failed"].includes(k)) return "ev-stop";
+  if (["replied", "replied_probable", "invited", "interview", "offer"].includes(k)) return "ev-wire";
+  if (["needs_answer", "takeover"].includes(k)) return "ev-sig";
+  return "";
 }
 
 /**
@@ -363,35 +370,17 @@ export default function JobDetails({ back, backLabel = "Back" }: {
   return (
     <div className="screen jd">
       {backLink}
-      <Header card={data} />
+      <Header card={data} status={!inReview} />
       <button type="button" className="t-meta jd-ask" onClick={() => openChat(data.id)}>Ask about this job</button>
 
-      <section className="card jd-sec jd-match" aria-label="Why this matches">
-        <h3 className="t-section">Why this matches</h3>
-        <div className="jd-score">
-          <MatchRing score={data.score} size={56} />
-          <div>
-            <div className="t-meta">Match score</div>
-            <div className="t-meta">{data.profile_name ? `Profile: ${data.profile_name}` : "No profile recorded"}</div>
-          </div>
-        </div>
-        {data.matched_keywords.length > 0 ? (
-          <Tags label="Matched keywords" items={data.matched_keywords} />
-        ) : (
-          <div className="t-meta">No keyword matches</div>
-        )}
-        <p className="jd-why">{whySentence(data)}</p>
-      </section>
-
       {inReview && kind === "invite" && (
-        <section className="card jd-sec" aria-label="Recruiter invite">
+        <section className="jd-sec" aria-label="Recruiter invite">
           <InviteActions card={data} onSkip={() => skip.mutate()} onMark={() => markApplied.mutate()} />
         </section>
       )}
 
       {!inReview && (
-        <section className="card jd-sec" aria-label="Status">
-          <div className="chips">{data.chips.map((k) => <Chip key={k} kind={k as ChipKind} />)}</div>
+        <section className="jd-sec jd-actions" aria-label="Status">
           <div className="btns">
             {posting && (
               <a className="btn sec" href={posting} target="_blank" rel="noopener noreferrer">Open job</a>
@@ -444,7 +433,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       )}
 
       {(data.mail || canSendMail) && (
-        <section className="card jd-sec" aria-label="Recruiter email">
+        <section className="jd-sec" aria-label="Recruiter email">
           <h3 className="t-section">Recruiter email</h3>
           {data.mail ? <MailSummary mail={data.mail} /> : (
             <div className="btns">
@@ -457,12 +446,29 @@ export default function JobDetails({ back, backLabel = "Back" }: {
 
       {data.status === "interview" && <InterviewEditor card={data} />}
 
+      <section className="jd-sec jd-match" aria-label="Why this matches">
+        <h3 className="t-section">Why this matches</h3>
+        <div className="jd-score">
+          <MatchRing score={data.score} size={48} />
+          <div>
+            <div className="t-meta">Match score</div>
+            <div className="t-meta">{data.profile_name ? `Profile: ${data.profile_name}` : "No profile recorded"}</div>
+          </div>
+        </div>
+        {data.matched_keywords.length > 0 ? (
+          <Tags label="Matched keywords" items={data.matched_keywords} />
+        ) : (
+          <div className="t-meta">No keyword matches</div>
+        )}
+        <p className="jd-why">{whySentence(data)}</p>
+      </section>
+
       {/* An invite's description is its message, already shown with the invite actions. */}
       {description && !(data.invite && description === data.invite.message) && <Description text={description} />}
 
       {/* Only before applying: once sent, a tailored resume can no longer be used for this job. */}
       {TAILOR_STATUSES.includes(data.status) && (
-        <section className="card jd-sec" aria-label="Resume">
+        <section className="jd-sec" aria-label="Resume">
           <button type="button" className="btn sec" onClick={() => setTailoring(true)}>Tailor resume</button>
         </section>
       )}
@@ -475,15 +481,16 @@ export default function JobDetails({ back, backLabel = "Back" }: {
 
       {!inReview && (
         <>
-          <h3>Timeline</h3>
-          <div className={`card tl${events.length ? "" : " none"}`}>
-            {events.length === 0 && <div className="muted sm">No events yet.</div>}
+          <h3 className="jd-tl-h">Timeline</h3>
+          <ol className={`jd-tl${events.length ? "" : " none"}`}>
+            {events.length === 0 && <li className="muted">No events yet.</li>}
             {events.map((e, i) => (
-              <div key={`${e.at}-${i}`}>
-                {eventLabel(e)} <span className="muted">· {relativeTime(e.at)}</span>
-              </div>
+              <li key={`${e.at}-${i}`} className={eventTone(e)}>
+                <span className="ev">{eventLabel(e)}</span>
+                <time dateTime={e.at}>{relativeTime(e.at)}</time>
+              </li>
             ))}
-          </div>
+          </ol>
         </>
       )}
 

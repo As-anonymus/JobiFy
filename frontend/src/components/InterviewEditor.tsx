@@ -29,13 +29,19 @@ export function InterviewEditor({ card }: { card: ApplicationCard }) {
   });
   const dirty = when !== toLocalInput(card.interview_at) || note.trim() !== (card.interview_note ?? "");
   return (
-    <section className="card jd-sec" aria-label="Interview">
+    <section className="jd-sec jd-iv rail-interview" aria-label="Interview">
       <h3 className="t-section">Interview</h3>
-      {card.interview_at && <div className="t-meta">{formatLocal(card.interview_at)}</div>}
-      <label className="xs muted" htmlFor="interview-at">Date and time</label>
-      <input id="interview-at" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-      <label className="xs muted" htmlFor="interview-note">Note</label>
-      <input id="interview-note" maxLength={200} autoComplete="off" placeholder="Round, link or interviewer" value={note} onChange={(e) => setNote(e.target.value)} />
+      {card.interview_at && <div className="jd-iv-when">{formatLocal(card.interview_at)}</div>}
+      <div className="row2">
+        <div className="field">
+          <label className="k" htmlFor="interview-at">Date and time</label>
+          <input id="interview-at" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+        </div>
+        <div className="field">
+          <label className="k" htmlFor="interview-note">Note</label>
+          <input id="interview-note" maxLength={200} autoComplete="off" placeholder="Round, link or interviewer" value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+      </div>
       <div className="btns">
         <button type="button" className="btn sec" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Save interview</button>
       </div>
