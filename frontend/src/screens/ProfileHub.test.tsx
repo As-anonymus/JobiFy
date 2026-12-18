@@ -80,7 +80,7 @@ test("shows email, disabled rows, and re-login button only when unhealthy", asyn
   const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": sick, "POST /api/portals/naukri/login-ok": 204 });
   renderAt("/profile");
   expect(await screen.findByText(/Signed in as a@b\.c/)).toBeInTheDocument();
-  expect(await screen.findByText(/Needs attention: login_required/)).toBeInTheDocument();
+  expect(await screen.findByText(/Needs attention ·/)).toBeInTheDocument();
   await userEvent.click(await screen.findByText("I've logged in again"));
   await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/login-ok"]));
   await waitFor(() => expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(1));

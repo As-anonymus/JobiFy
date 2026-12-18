@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { initTheme } from "./theme";
 import "./theme.css";
+import "./styles/home.css";
+import "./styles/tracker.css";
+import "./styles/profile.css";
 
 initTheme(); // before first render, so the saved theme is on <html> when the app first paints
 

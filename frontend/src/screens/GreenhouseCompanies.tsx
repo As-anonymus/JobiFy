@@ -66,14 +66,14 @@ function CompanyRow({ c }: { c: GreenhouseCompany }) {
     onError: (e) => { setConfirming(false); fail(e); },
   });
   return (
-    <div className="li top">
+    <div className={`row-item top co-row ${c.last_error ? "rail-failed" : c.enabled ? "rail-sent" : "rail-idle"}`}>
       <div className="main">
-        <div className="t">{c.name}</div>
-        <div className="xs muted">
+        <div className="co">{c.name}</div>
+        <div className="sub">
           {c.token}
           {ADDED_FROM[c.source] && <> · <span>{ADDED_FROM[c.source]}</span></>}
         </div>
-        <div className="xs muted">{c.last_scan_at ? `Last scan ${relativeTime(c.last_scan_at)} ago` : "Not scanned yet"}</div>
+        <div className="sub">{c.last_scan_at ? `Last scan ${relativeTime(c.last_scan_at)} ago` : "Not scanned yet"}</div>
         {c.last_error && <div className="xs err-text">{c.last_error}</div>}
         {confirming ? (
           <div className="btns">
@@ -98,13 +98,13 @@ export default function GreenhouseCompanies() {
     queryFn: () => apiGet<GreenhouseCompany[]>("/api/greenhouse/companies"),
   });
   return (
-    <div className="screen">
+    <div className="screen profile">
       <Link to="/profile" className="back">‹ Back to Profile</Link>
       <div className="head">
         <h2>Greenhouse companies</h2>
         <button type="button" className="pill acc" onClick={() => setAdding(true)}>+ Add company</button>
       </div>
-      <p className="xs muted">Companies whose Greenhouse job boards the app checks every 6 hours. Jobs that link to a new board add it here.</p>
+      <p className="sm muted lede">Companies whose Greenhouse job boards the app checks every 6 hours. Jobs that link to a new board add it here.</p>
       {adding && <AddForm onClose={() => setAdding(false)} />}
       {isPending && <Skeleton />}
       {isError && (
@@ -114,7 +114,7 @@ export default function GreenhouseCompanies() {
         </div>
       )}
       {data && data.length === 0 && <p className="muted">No companies yet.</p>}
-      {data && data.length > 0 && <div className="card list">{data.map((c) => <CompanyRow key={c.id} c={c} />)}</div>}
+      {data && data.length > 0 && <div className="row-list co-list">{data.map((c) => <CompanyRow key={c.id} c={c} />)}</div>}
     </div>
   );
 }

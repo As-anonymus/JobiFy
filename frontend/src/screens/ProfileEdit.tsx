@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SegBox } from "../components/Segmented";
 import { Skeleton } from "../components/Skeleton";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -127,7 +128,7 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
   });
 
   return (
-    <div className="screen">
+    <div className="screen profile">
       <Link to="/profile" className="back">‹ Back to Profile</Link>
       <h2>{id ? "Edit profile" : "New profile"}</h2>
       <h3>Search</h3>
@@ -199,13 +200,13 @@ function ProfileForm({ id, initial }: { id?: string; initial: ProfileInput }) {
           return (
             <div className="set" key={portal}>
               <div className="main"><div className="t">{name}</div></div>
-              <div className="seg" role="group" aria-label={`${name} auto-apply`}>
+              <SegBox label={`${name} auto-apply`}>
                 {OVERRIDES.filter(([, v]) => !own || v !== null).map(([text, v]) => (
                   <button key={text} type="button" className={cur === v ? "on" : ""} aria-pressed={cur === v} onClick={() => setOverride(portal, v)}>
                     {text}
                   </button>
                 ))}
-              </div>
+              </SegBox>
             </div>
           );
         })}

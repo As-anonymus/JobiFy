@@ -119,21 +119,21 @@ function SameQuestions() {
   if (list.length === 0) return null;
   const busy = merge.isPending || notSame.isPending;
   return (
-    <div className="card">
-      <button type="button" className="row set link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="main"><span className="t">{list.length} look like the same question</span>
-          <span className="xs muted"> · merging keeps one answer and saves the other wording, so it isn't asked again</span></span>
-        <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+    <div className="same-q">
+      <button type="button" className="same-q-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="main"><span className="t">{list.length === 1 ? "2 answers look" : `${list.length} pairs look`} like the same question</span>
+          <span className="sub">Merging keeps one answer and saves the other wording, so it isn't asked again.</span></span>
+        <span className="fold-act" aria-hidden="true">{open ? "Hide" : "Review"}</span>
       </button>
       {open && list.map(({ a, b, how }) => {
         const same = a.answer.trim().toLowerCase() === b.answer.trim().toLowerCase();
         const [keep, drop] = a.usage_count >= b.usage_count ? [a, b] : [b, a];
         return (
-          <div className="li top" key={`${a.id}-${b.id}`}>
+          <div className="same-pair" key={`${a.id}-${b.id}`}>
             <div className="main">
               <div className="xs muted">{how === "wording" ? "Same wording" : "Similar meaning"}</div>
-              <div className="t">{a.label}</div><div className="ans">{shown(a)}</div>
-              <div className="t">{b.label}</div><div className="ans">{shown(b)}</div>
+              <div className="pair"><div className="t">{a.label}</div><div className="ans">{shown(a)}</div></div>
+              <div className="pair"><div className="t">{b.label}</div><div className="ans">{shown(b)}</div></div>
               <div className="btns">
                 {same ? (
                   <button type="button" className="btn pri" disabled={busy} onClick={() => merge.mutate({ keep_id: keep.id, drop_id: drop.id })}>Merge</button>
@@ -164,7 +164,7 @@ export default function AnswerBank() {
   const reveal = (id: number) => setRevealed((p) => new Set(p).add(id));
 
   return (
-    <div className="screen">
+    <div className="screen profile answers">
       <Link to="/profile" className="back">‹ Back to Profile</Link>
       <div className="head">
         <h2>Answer bank</h2>

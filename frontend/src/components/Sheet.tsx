@@ -10,6 +10,36 @@ interface Entry {
   before: HTMLElement | null;
 }
 
+/** Motion runs only in a real browser (jsdom has no Web Animations) and when the owner hasn't asked for less. */
+export function canAnimate(el: Element | null | undefined): el is HTMLElement {
+  if (!el || typeof (el as HTMLElement).animate !== "function") return false;
+  return !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+/** The close motion. React has already taken the sheet out of the page (focus, inert and scroll are back at once);
+ * its last frame is moved into a ghost that can't be touched or read, slides down, fades, and is dropped. */
+function playClose(backdrop: HTMLElement | null) {
+  if (!canAnimate(backdrop) || backdrop.parentNode) return; // only once React has let go of it
+  const panel = backdrop.querySelector<HTMLElement>(".bsheet");
+  const ghost = document.createElement("div");
+  ghost.className = "sheet-ghost";
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.setAttribute("inert", "");
+  ghost.appendChild(backdrop);
+  document.body.appendChild(ghost);
+  const wide = typeof matchMedia === "function" && matchMedia("(min-width: 900px)").matches;
+  const opts: KeyframeAnimationOptions = { duration: 200, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" };
+  const runs = [backdrop.animate([{ opacity: 1 }, { opacity: 0 }], { ...opts, pseudoElement: "::before" })];
+  if (panel) {
+    panel.style.animation = "none";
+    runs.push(panel.animate(wide ? [{ transform: "none", opacity: 1 }, { transform: "translateY(12px)", opacity: 0 }]
+      : [{ transform: "none" }, { transform: "translateY(100%)" }], opts));
+  }
+  const drop = () => ghost.remove();
+  Promise.all(runs.map((a) => a.finished)).then(drop, drop);
+  setTimeout(drop, 400); // never leave a ghost behind, even if an animation is cancelled without settling
+}
+
 /** Open sheets in the order they opened: the last one is on top. */
 const stack: Entry[] = [];
 
@@ -94,6 +124,11 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   useEffect(() => {
     close.current = onClose;
   });
+  // The rendered backdrop, kept after React removes it, and whether the latest render is open: a cleanup that
+  // runs because the sheet closed plays the close motion; one from an unmount while open (leaving the screen) doesn't.
+  const backdropEl = useRef<HTMLDivElement | null>(null);
+  const isOpen = useRef(open);
+  isOpen.current = open;
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -111,6 +146,8 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       const wasTop = stack[stack.length - 1] === entry;
       popSheet(entry);
       if (wasTop) entry.before?.focus?.();
+      if (!isOpen.current) playClose(backdropEl.current);
+      backdropEl.current = null;
     };
   }, [open, root]);
 
@@ -142,7 +179,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 
   if (!open) return null;
   return createPortal(
-    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="sheet-backdrop" ref={(el) => { if (el) backdropEl.current = el; }} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={panel} className="bsheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onKeyDown={onKeyDown}>
         <div className="grab" aria-hidden="true" />
         <h3 id={titleId} className="bsheet-title">{title}</h3>

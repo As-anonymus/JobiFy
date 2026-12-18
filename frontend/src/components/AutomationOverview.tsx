@@ -30,7 +30,7 @@ export function AutomationOverview({ status, scanned, matched, applied, cap, mai
     ["Last successful scan", lastSynced ? `${relativeTime(lastSynced)} ago` : "—"],
   ];
   return (
-    <div className="card ov">
+    <div className="ov">
       {stats.map(([k, v]) => (
         <div className="stat" key={k}>
           <b>{v}</b>

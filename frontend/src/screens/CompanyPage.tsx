@@ -5,7 +5,7 @@ import { apiGet, apiSend } from "../api/client";
 import type { CompanyInfo } from "../api/types";
 import { RatingBadge } from "../components/CompanyBits";
 import { ErrorState } from "../components/ErrorState";
-import { logoColor, ReviewCard } from "../components/JobCard";
+import { ReviewCard } from "../components/JobCard";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/ToastHost";
 
@@ -63,7 +63,6 @@ export default function CompanyPage() {
     <div className="screen company">
       <button type="button" className="back" onClick={() => navigate(-1)}>‹ Back</button>
       <div className="co-head">
-        <div className="logo" aria-hidden="true" style={{ background: logoColor(c.name) }}>{c.name.charAt(0).toUpperCase()}</div>
         <div>
           <h2>{c.name}</h2>
           {c.rating != null ? (
@@ -80,7 +79,7 @@ export default function CompanyPage() {
       </div>
 
       <h3>Tags</h3>
-      <div className="card">
+      <div className="card co-card">
         {c.tags.length > 0 ? (
           <ul className="co-tags" aria-label="Company tags">
             {c.tags.map((t) => (

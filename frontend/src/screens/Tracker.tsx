@@ -3,19 +3,17 @@ import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
-import { relativeTime } from "../api/format";
 import { MOVED, NEXT } from "../api/status";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
 import type { ApplicationCard, ChipKind, MailList, QueueLine, Tracker as TrackerData } from "../api/types";
-import { Marquee } from "../components/Marquee";
 import { RatingBadge } from "../components/CompanyBits";
 import { Chip } from "../components/Chip";
-import { KanbanBoard, type Column } from "../components/KanbanBoard";
+import { KanbanBoard, railOf, When, type Column } from "../components/KanbanBoard";
 import { useMedia } from "../components/nav";
 import { Segmented } from "../components/Segmented";
-import { logoColor } from "../components/JobCard";
 import { Sheet } from "../components/Sheet";
-import { eventText, shortDate } from "../components/trackerText";
+import { shortDate } from "../components/trackerText";
+import { useCollapseExit } from "../components/useCollapseExit";
 import { useToast } from "../components/ToastHost";
 
 const FILTERS = [
@@ -115,7 +113,7 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
     gesture.current = null;
     setDx(0);
   };
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const onPointerDown = (e: ReactPointerEvent<HTMLLIElement>) => {
     if (e.button !== 0) return;
     end();
     swallowClick.current = false;
@@ -129,7 +127,7 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
     }
     gesture.current = g;
   };
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (e: ReactPointerEvent<HTMLLIElement>) => {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
     const mx = e.clientX - g.x;
@@ -149,7 +147,7 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
     }
     if (g.axis === "x" && onStatus) setDx(Math.max(-MAX_DRAG_PX, Math.min(0, mx)));
   };
-  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const onPointerUp = (e: ReactPointerEvent<HTMLLIElement>) => {
     const g = gesture.current;
     if (!g || e.pointerId !== g.pointer) return;
     end();
@@ -158,8 +156,9 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
 
   const chips = card.chips.filter((k) => k !== group); // the group header already says the status
   const last = card.last_event;
+  const rail = railOf(card);
   return (
-    <div
+    <li
       className="tr-swipe"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -181,29 +180,23 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
           Status
         </div>
       )}
-      <div className={`card tr-card${dx ? " dragging" : ""}`} style={dx ? { transform: `translateX(${dx}px)` } : undefined}>
+      <div className={`tr-card ${rail}${dx ? " dragging" : ""}`} style={dx ? { transform: `translateX(${dx}px)` } : undefined}>
         <Link to={`/tracker/${card.id}`} className="tr-link" draggable={false}>
-          <div className="logo" style={{ background: logoColor(card.job.company) }}>
-            {card.job.company.charAt(0).toUpperCase()}
-          </div>
-          <div className="main">
-            <div className="tr-co"><Marquee>{card.job.company}{card.company?.rating != null && <> <RatingBadge company={card.company} /></>}</Marquee></div>
-            <div className="tr-title"><Marquee>{card.job.title}</Marquee></div>
-            {chips.length > 0 && (
-              <div className="tr-chips">
-                {chips.map((k) => (
-                  <Chip key={k} kind={k as ChipKind} />
-                ))}
-              </div>
-            )}
-            {card.queue && (
-              <div className={`tr-queue t-meta q-${card.queue.state}`}>{queueText(card.queue)}</div>
-            )}
-            <div className="tr-meta t-meta">
-              {card.applied_at && <span>Applied {shortDate(card.applied_at)}</span>}
-              <span>{last ? `${eventText(last)} · ${relativeTime(last.at)}` : `Updated · ${relativeTime(card.updated_at)}`}</span>
-            </div>
-          </div>
+          <span className="tr-co">
+            <span className="tr-name" title={card.job.company}>{card.job.company}</span>
+            <RatingBadge company={card.company} />
+          </span>
+          <span className="tr-title" title={card.job.title}>{card.job.title}</span>
+          {(chips.length > 0 || card.applied_at) && (
+            <span className="tr-meta">
+              {chips.map((k) => (
+                <Chip key={k} kind={k as ChipKind} />
+              ))}
+              {card.applied_at && <span className="tr-date">Applied {shortDate(card.applied_at)}</span>}
+            </span>
+          )}
+          {card.queue && <span className={`tr-queue q-${card.queue.state}`}>{queueText(card.queue)}</span>}
+          <When card={card} last={last} />
         </Link>
         {onStatus && (
           <button type="button" className="icon-btn tr-more" aria-label={`Change status: ${card.job.company}`} onClick={onStatus}>
@@ -211,20 +204,25 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
           </button>
         )}
       </div>
-    </div>
+    </li>
   );
 }
 
 function Group({ label, cards, group, onStatus }: { label: string; cards: ApplicationCard[]; group: GroupKey | null; onStatus: (c: ApplicationCard) => void }) {
   const id = useId();
+  const collapse = useCollapseExit<HTMLUListElement>();
   return (
     <section className="tr-group" aria-labelledby={id}>
       <h3 id={id}>
         {label} <span className="n">{cards.length}</span>
       </h3>
-      {cards.map((c) => (
-        <TrackerCard key={c.id} card={c} group={group} onStatus={NEXT[c.status] ? () => onStatus(c) : null} />
-      ))}
+      {cards.length > 0 && (
+        <ul className={`row-list tr-rows${group === "rejected" ? " bare" : ""}`} ref={collapse}>
+          {cards.map((c) => (
+            <TrackerCard key={c.id} card={c} group={group} onStatus={NEXT[c.status] ? () => onStatus(c) : null} />
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -308,7 +306,7 @@ export default function Tracker() {
     <div className={`screen tracker${board ? " board" : ""}`} ref={scroll.ref} onScroll={scroll.onScroll}>
       <div className="tr-head">
         <h2>Tracker</h2>
-        <Link to="/tracker/mail" className="pill acc">
+        <Link to="/tracker/mail" className="pill tr-mail">
           Mail{mailCount ? ` ${mailCount}` : ""}
         </Link>
         {wide && (
@@ -333,7 +331,7 @@ export default function Tracker() {
           <button
             key={f.key}
             type="button"
-            className={`chip ${filter === f.key ? "c-acc" : ""}`.trim()}
+            className="chip"
             aria-pressed={filter === f.key}
             onClick={() => update({ filter: f.key === "all" ? null : f.key })}
           >

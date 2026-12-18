@@ -14,7 +14,7 @@ export function BarChart({ points, label, unit }: { points: Point[]; label: stri
   const [active, setActive] = useState<number | null>(null);
   const max = Math.max(1, ...points.map((p) => p.value));
   const slot = (W - PAD.l - PAD.r) / Math.max(1, points.length);
-  const bw = Math.min(28, slot * 0.6);
+  const bw = Math.min(12, slot * 0.4); // fine marks, like the Home board's ticks
   const ph = H - PAD.t - PAD.b;
   const skip = Math.ceil(points.length / 6); // thin the x labels on 12 weeks
   return (
@@ -31,12 +31,12 @@ export function BarChart({ points, label, unit }: { points: Point[]; label: stri
             return (
               <g key={i}>
                 <rect
-                  className={`bar${active === i ? " on" : ""}`}
+                  className={`col${active === i ? " on" : ""}`}
                   x={x}
                   y={H - PAD.b - h}
                   width={bw}
                   height={Math.max(h, 1)}
-                  rx="4"
+                  rx="1"
                 pointerEvents="none"
                 />
                 {i % skip === 0 && <text x={x + bw / 2} y={H - 6} textAnchor="middle" className="ax">{p.label}</text>}

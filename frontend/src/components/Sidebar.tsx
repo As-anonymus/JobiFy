@@ -1,7 +1,6 @@
-import { PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { Marquee } from "./Marquee";
 import { NAV, navIndex, useNavHome } from "./nav";
 
 export const SIDEBAR_KEY = "sidebar-collapsed";
@@ -32,8 +31,8 @@ export function Sidebar() {
   return (
     <aside className={`sidebar${collapsed ? " collapsed" : ""}`} aria-label="Sidebar">
       <div className="brand">
-        <span className="mark" aria-hidden="true"><Sparkles size={18} /></span>
-        <span className="name">Job App</span>
+        <span className="mark" aria-hidden="true"><i /><i /><i /></span>
+        <span className="name">JobiFy</span>
       </div>
       <nav aria-label="Main" style={{ "--i": Math.max(idx, 0) } as React.CSSProperties}>
         <span className={`tab-ind${idx < 0 ? " off" : ""}`} aria-hidden="true" />
@@ -52,7 +51,7 @@ export function Sidebar() {
             {status && <span className={`dot ${tone}${status === "Running" ? " pulse" : ""}`} />}
           </span>
           <div className="who">
-            {name && <div className="nm"><Marquee>{name}</Marquee></div>}
+            {name && <div className="nm"><span className="clip1" title={name}>{name}</span></div>}
             {status && (
               <div className="stt" role="status">
                 <span className={`dot ${tone}${status === "Running" ? " pulse" : ""}`} aria-hidden="true" />

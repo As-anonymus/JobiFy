@@ -61,8 +61,9 @@ test("status tokens meet AA in light and dark", () => {
 test("spacing, radius and shadow tokens use the design values", () => {
   expect([1, 2, 3, 4, 5, 6].map((i) => shared[`--space-${i}`])).toEqual(["4px", "8px", "16px", "24px", "32px", "48px"]);
   expect(shared["--radius-card"]).toBe("12px");
-  expect(shared["--radius-chip"]).toBe("14px");
-  expect(shared["--shadow-card"]).toBe("0 1px 3px rgba(0,0,0,.08)");
+  expect(shared["--radius-ctl"]).toBe("8px");
+  expect(shared["--radius-chip"]).toBe("999px");
+  expect(shared["--shadow-card"]).toBe("var(--lift)"); // panels sit on the grid by fill and a faint lift, not an outline
 });
 
 test("the button focus ring layers on each variant's own shadow instead of replacing it", () => {
@@ -71,7 +72,7 @@ test("the button focus ring layers on each variant's own shadow instead of repla
   expect(rule(".btn:focus-visible")).toContain("--btn-ring");
   expect(rule(".btn")).toMatch(/box-shadow:\s*var\(--btn-ring[^;]*var\(--btn-sh/);
   expect(rule(".btn.pri")).toContain("--btn-sh: var(--btn-shadow)");
-  expect(rule(".btn.sec")).toContain("--btn-sh: inset 0 0 0 1px var(--line)");
+  expect(rule(".btn.sec")).toContain("--btn-sh: 0 0 #0000"); // secondary is a quiet fill: no line of its own
 });
 
 test("each theme sets color-scheme so iOS draws pickers and selects to match", () => {
@@ -79,17 +80,31 @@ test("each theme sets color-scheme so iOS draws pickers and selects to match", (
   expect(darkSrc).toMatch(/(^|[\s;])color-scheme:\s*dark\s*;/);
 });
 
-test("dark uses the spec palette", () => {
-  expect(dark["--bg"]).toBe("#090b14");
-  expect(dark["--sidebar"]).toBe("#101421");
-  expect(dark["--surface"]).toBe("#171c2b");
-  expect(dark["--elevated"]).toBe("#1d2435");
-  expect(dark["--accent"]).toBe("#748bff");
-  expect(dark["--violet"]).toBe("#a78bfa");
-  expect(dark["--ok"]).toBe("#34d399");
-  expect(dark["--warn"]).toBe("#fbbf24");
-  expect(dark["--text"]).toBe("#f4f5fa");
-  expect(dark["--muted"]).toBe("#929bb0");
+test("dark uses the dispatch-board palette", () => {
+  expect(dark["--bg"]).toBe("#10151c"); // board
+  expect(dark["--surface"]).toBe("#18202a"); // panel
+  expect(dark["--surface2"]).toBe("#1f2833"); // panel-2
+  expect(dark["--line"]).toBe("#29323f"); // rule
+  expect(dark["--text"]).toBe("#e8ecf1"); // chalk
+  expect(dark["--muted"]).toBe("#8d98a7"); // dust
+  expect(dark["--signal"]).toBe("#f2b33d");
+  expect(dark["--go"]).toBe("#3dd68c");
+  expect(dark["--stop"]).toBe("#ff5d4d");
+  expect(dark["--wire"]).toBe("#6cb4ff");
+  expect(dark["--accent"]).toBe(dark["--wire"]);
+});
+
+test("light uses the dispatch-board palette, with signal darkened when it is text", () => {
+  expect(light["--bg"]).toBe("#eef1f4");
+  expect(light["--surface"]).toBe("#ffffff");
+  expect(light["--text"]).toBe("#121820");
+  expect(light["--muted"]).toBe("#566173");
+  expect(light["--signal"]).toBe("#f2b33d");
+  expect(light["--signal-text"]).toBe("#8a5a00");
+});
+
+test("no gradient washes in the theme tokens", () => {
+  for (const t of [light, dark]) for (const [k, v] of Object.entries(t)) expect(v, k).not.toMatch(/gradient/);
 });
 
 /** [foreground, background] token pairs that carry text, each at least 4.5:1 in both themes. */
@@ -102,6 +117,9 @@ const TEXT_PAIRS: [string, string][] = [
   ["--bad-text", "--bad-soft"], ["--bad-text", "--surface"],
   ["--st-applied", "--surface2"], ["--st-interview", "--surface2"], ["--st-offer", "--surface2"], ["--st-rejected", "--surface2"], ["--st-needs", "--surface2"],
   ["--on-accent", "--accent"], ["--on-accent", "--violet"],
+  ["--on-signal", "--signal"], ["--signal-text", "--signal-soft"], ["--signal-text", "--surface"], ["--signal-text", "--surface2"],
+  ["--go-text", "--go-soft"], ["--go-text", "--surface"], ["--stop-text", "--stop-soft"], ["--stop-text", "--surface"],
+  ["--wire-text", "--wire-soft"], ["--wire-text", "--surface"], ["--dust", "--panel-2"], ["--chalk", "--board"],
 ];
 
 test("text pairs meet AA (4.5:1) in the light and the dark token set", () => {
@@ -111,7 +129,7 @@ test("text pairs meet AA (4.5:1) in the light and the dark token set", () => {
       expect(t[bg], `${mode} ${bg} defined`).toBeDefined();
       expect(contrast(t[fg], t[bg]), `${mode} ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     }
-    expect(contrast("#ffffff", t["--badge"]), `${mode} badge text`).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t["--on-signal"], t["--badge"]), `${mode} badge text`).toBeGreaterThanOrEqual(4.5);
   }
 });
 

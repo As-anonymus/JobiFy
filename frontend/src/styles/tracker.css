@@ -1,0 +1,249 @@
+/* Tracker group: Tracker, Kanban board, Job details, Recruiter emails, Company, Analytics.
+   Dispatch rows: the Tracker list is one continuous board on the page (no panel per group). Rows and group
+   headers are split by 1px rules; each row has a 2px status rail, the company in condensed display type, the role
+   under it and the time of the last event on the right. Colour only ever names a status. */
+
+/* ---------- Shared row parts (Tracker list, Kanban card, mail row) ---------- */
+.tr-co { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-family: var(--font); font-stretch: 100%; letter-spacing: 0; }
+.tr-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display); font-stretch: 100%; font-weight: 600; font-size: var(--fs-4); line-height: 1.2; letter-spacing: -.005em; color: var(--text); }
+.tr-co .rating { flex: none; }
+.tr-co .rating .cnt { display: none; } /* rows stay dense: the count lives on the job and company pages */
+.tr-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); line-height: 1.35; color: var(--text); }
+.tr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; font-size: var(--fs-1); line-height: 1.3; color: var(--muted); }
+.tr-meta .chip { margin: 0; }
+.tr-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tr-queue { display: block; margin-top: 3px; font-size: var(--fs-1); line-height: 1.35; font-weight: 500; color: var(--text); }
+.tr-queue.q-hold { color: var(--stop-text); }
+.tr-when { position: absolute; top: 11px; right: 12px; font-size: var(--fs-1); line-height: 1.3; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Rating: a quiet number; only the star carries the tone (4.0+ go, 3.0+ signal, below stop). */
+.rating, .rating.r-ok, .rating.r-warn, .rating.r-bad { padding: 0; background: none; color: var(--muted); font-family: var(--font); font-stretch: 100%; font-size: var(--fs-1); font-weight: 400; letter-spacing: 0; font-variant-numeric: tabular-nums; vertical-align: baseline; }
+.rating .star { color: var(--muted); }
+/* A rating is not a status, so it never borrows a status colour: the star stays quiet. */
+.rating.r-ok .star, .rating.r-warn .star, .rating.r-bad .star { color: var(--muted); }
+.rating .cnt { font-weight: 500; }
+
+/* ---------- Tracker list ---------- */
+.tr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 4px 0 14px; }
+.tr-head h2 { margin: 0; flex: 1; min-width: 0; }
+.tr-head .seg { margin-bottom: 0; min-width: 180px; }
+.tr-mail { min-height: 32px; padding: 0 12px; background: var(--fill); color: var(--text); }
+.tr-mail .n, .filters .chip .n { font-variant-numeric: tabular-nums; font-weight: 500; }
+.filters .chip .n { opacity: .75; }
+.tracker .filters { margin-bottom: 4px; }
+/* The chosen filter is a control state, not a status: inverted, like the pills. */
+.filters button.chip[aria-pressed=true] { background: var(--text); color: var(--bg); box-shadow: none; }
+.filters button.chip[aria-pressed=true] .n { opacity: 1; }
+.tr-only { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 8px 0 0; }
+
+/* Each group is one panel lifted off the grid; its title sits above it as a quiet label, split by space, not rules. */
+.tr-group { margin: 0; }
+.tracker .filters + .tr-group, .tr-only + .tr-group { margin-top: 6px; }
+.tr-group > h3 { display: flex; align-items: baseline; gap: 6px; margin: 0; padding: 18px 2px 8px; font-family: var(--font); font-stretch: 100%; font-size: var(--fs-2); font-weight: 600; line-height: 1.3; letter-spacing: 0; color: var(--muted); }
+.tr-group > h3 .n { font-size: var(--fs-2); font-weight: 400; color: var(--muted); opacity: .8; font-variant-numeric: tabular-nums; }
+.row-list.tr-rows, .row-list.bare.tr-rows { margin: 0; background: var(--surface); border: 0; border-radius: var(--radius-card); box-shadow: var(--lift); overflow: hidden; }
+.tr-swipe { position: relative; overflow: hidden; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* The swipe hint only shows while a row is being dragged off it. */
+.tr-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: var(--space-3); background: var(--surface2); color: var(--muted); font-size: var(--fs-1); font-weight: 500; visibility: hidden; }
+.tr-swipe:has(.tr-card.dragging) .tr-hint { visibility: visible; }
+.tr-card { position: relative; background: transparent; transition: transform var(--dur) var(--ease); }
+.tr-card.dragging { transition: none; background: var(--surface); }
+.tr-link { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 56px; padding: 12px 48px 12px 17px; color: inherit; text-decoration: none; -webkit-user-drag: none; }
+.tr-rows .tr-link .tr-when { top: 14px; right: 14px; }
+.tr-card:has(.tr-more) .tr-link { min-height: 64px; }
+.tr-link:active { background: var(--surface2); }
+@media (hover: hover) { .tr-link:hover { background: color-mix(in srgb, var(--surface2) 60%, transparent); } }
+.tr-link:focus-visible, .tr-more:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 2px; }
+.tr-more { position: absolute; right: 2px; bottom: 2px; width: 44px; height: 44px; background: transparent; color: var(--muted); font-size: 16px; }
+.tr-more:active { background: var(--surface2); }
+/* Rejected: done and quiet. */
+.row-list.bare.tr-rows .tr-name { color: var(--muted); }
+
+/* ---------- Kanban board (900px and wider) ---------- */
+.kb { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(168px, 1fr); gap: 12px; align-items: start; overflow-x: auto; padding: 4px 0 var(--space-2); }
+.kb-col { min-height: 160px; min-width: 0; border-radius: var(--radius-card); transition: opacity var(--dur) var(--ease); }
+.kb-col > h3 { display: flex; align-items: baseline; gap: 6px; margin: 4px 2px 8px; font-size: var(--fs-4); line-height: 1.2; }
+.kb-col > h3 .n { font-family: var(--font); font-stretch: 100%; font-size: var(--fs-1); font-weight: 400; letter-spacing: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kb-list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid transparent; border-radius: var(--radius-card); box-shadow: var(--lift); overflow: hidden; transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.kb-list:empty { min-height: 72px; background: transparent; border: 1px dashed var(--line); box-shadow: none; }
+.kb-list > * + * { border-top: 1px solid var(--rule-in); }
+.kb-card { position: relative; background: var(--surface); }
+.kb-card[draggable="true"] { cursor: grab; }
+.kb-link { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 10px 44px 10px 14px; color: inherit; text-decoration: none; -webkit-user-drag: none; }
+.kb-link .tr-name { font-size: 15px; }
+.kb-link .rating { display: none; } /* narrow columns: the name gets the room */
+.kb-link .tr-when { top: 12px; right: 12px; }
+.kb-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 2px; }
+@media (hover: hover) { .kb-link:hover { background: color-mix(in srgb, var(--surface2) 60%, transparent); } }
+.kb-more { position: absolute; right: 0; bottom: 0; width: 40px; height: 40px; background: transparent; color: var(--muted); font-size: 16px; }
+/* Dragging: columns that can't take the card step back (text keeps full contrast); allowed ones get a chalk edge, the one under the pointer the focus edge. */
+.kb-col.dim > h3 { color: var(--muted); }
+.kb-col.dim .kb-list { border-style: dashed; background: transparent; }
+.kb-col.dim .kb-card { background: transparent; }
+.kb-col.ok .kb-list { border-color: var(--text); }
+.kb-col.over .kb-list { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+@media (min-width: 900px) {
+  .screen.tracker.board { max-width: 1240px; }
+}
+
+/* ---------- Job details ---------- */
+.jd-head { margin: 6px 0 4px; padding: 2px 0 2px 14px; }
+.jd-head::before { border-radius: 2px; }
+.jd-co { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; font-family: var(--font-display); font-stretch: 100%; font-weight: 600; font-size: 26px; line-height: 1.1; letter-spacing: -.01em; color: var(--text); overflow-wrap: anywhere; }
+.jd-co .co-link { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--line); text-underline-offset: 5px; }
+@media (hover: hover) { .jd-co .co-link:hover { text-decoration-color: var(--text); } }
+.jd-co .rating { font-size: var(--fs-2); }
+.jd-head h2 { margin: 6px 0 2px; font-family: var(--font); font-stretch: 100%; font-size: 15px; font-weight: 600; line-height: 1.3; letter-spacing: 0; overflow-wrap: anywhere; }
+.jd-where { font-size: var(--fs-2); color: var(--muted); }
+.jd-status { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.jd-status .chip { margin: 0; min-height: 20px; }
+/* The job's facts: plain words split by hairlines, not a row of pills. */
+/* Every item has a rule on its left; the clip hides the one that starts each line. */
+.jd-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; list-style: none; margin: 12px 0 0 -10px; padding: 0; clip-path: inset(0 0 0 1px); font-size: var(--fs-2); line-height: 1.25; color: var(--text); }
+.jd-facts li { padding: 0 10px; border-left: 1px solid var(--line); white-space: nowrap; }
+.jd-facts li.chip { margin: 0 0 0 10px; padding: 2px 8px; border-left: 0; }
+.jd-head .jc-tags { margin-top: 10px; }
+.jd-head .jc-tags .chip { min-height: 20px; padding: 0 7px; }
+.jd-ask { position: relative; display: inline-flex; align-items: center; min-height: 32px; margin: 8px 0 8px 14px; color: var(--accent); font-size: var(--fs-2); font-weight: 500; }
+.jd-ask::after { content: ""; position: absolute; inset: -6px -4px; }
+
+/* Sections are quiet: a rule above, no panel. Only true units (the sticky bar, sheets) get a surface. */
+.jd-sec { margin: 0; padding: 14px 0; border-top: 1px solid var(--rule-in); }
+.jd-sec > h3, .jd-sec > .t-section { margin: 0 0 10px; }
+.jd-actions .btns { margin-top: 0; }
+.jd-actions .sheet { margin-top: 10px; }
+.jd-score { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.jd .ring-fill { stroke: var(--text); }
+.jd-why { margin: 12px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); max-width: 62ch; }
+.jd-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.jd-tags .chip { min-height: 22px; margin: 0; padding: 0 8px; border-radius: var(--radius-ctl); background: var(--fill); color: var(--text); }
+.jd-desc { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 70ch; }
+.jd-desc.clamp { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.btn.ter.jd-more { margin-top: var(--space-1); padding: 0; }
+/* Interview: the one dated thing on the page, with the reply rail. */
+.jd-iv { padding-left: 14px; }
+.jd-iv::before { top: 16px; bottom: 16px; border-radius: 2px; }
+.jd-iv-when { margin: -4px 0 12px; font-family: var(--font-display); font-weight: 600; font-size: var(--fs-5); line-height: 1.2; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.jd-iv .row2 { flex-direction: column; gap: 0; }
+@media (min-width: 600px) { .jd-iv .row2 { flex-direction: row; gap: 10px; } }
+.jd-iv .btns { margin-top: 0; }
+
+/* Timeline: newest first, a hairline with one dot per event in the event's status colour; time on the right. */
+.jd-tl-h { margin: 24px 0 8px; }
+.jd-tl { position: relative; list-style: none; margin: 0 0 16px; padding: 0 0 0 20px; }
+.jd-tl::before { content: ""; position: absolute; left: 3px; top: 14px; bottom: 14px; width: 1px; background: var(--line); }
+.jd-tl li { position: relative; display: flex; align-items: baseline; gap: 12px; padding: 6px 0; font-size: var(--fs-2); line-height: 1.4; }
+.jd-tl li::before { content: ""; position: absolute; left: -19px; top: 12px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 3px var(--bg); }
+.jd-tl li.ev-go::before { background: var(--go); }
+.jd-tl li.ev-stop::before { background: var(--stop); }
+.jd-tl li.ev-wire::before { background: var(--wire); }
+.jd-tl li.ev-sig::before { background: var(--signal); }
+.jd-tl .ev { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.jd-tl time { flex: none; font-size: var(--fs-1); font-weight: 400; color: var(--muted); }
+.jd-tl.none { padding-left: 0; }
+.jd-tl.none::before, .jd-tl.none li::before { display: none; }
+
+/* Compose with AI (the recruiter email sheet). */
+.compose { display: flex; flex-direction: column; gap: 12px; }
+.compose .fld { display: flex; flex-direction: column; gap: 6px; }
+.compose .fld > span { font-size: var(--fs-2); font-weight: 500; color: var(--muted); }
+.compose .fld input, .compose .fld select, .compose .fld textarea { display: block; width: 100%; min-height: 44px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-ctl); font-size: 16px; line-height: 1.4; color: var(--text); }
+.compose .fld textarea { resize: vertical; }
+.compose .fld :is(input, select, textarea):focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.compose .fgroup { display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 12px 14px; position: relative; background: var(--surface2); border-radius: var(--radius-card); }
+.compose .fgroup::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--rail-w); border-radius: var(--radius-card) 0 0 var(--radius-card); background: var(--rail-needs); }
+.compose .btns { margin-top: 4px; }
+.compose p.xs { margin: 0; }
+
+/* Resume tailoring sheet */
+.tailor-pdf { width: 100%; height: 360px; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--fill); }
+.tailor-list { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
+.tailor-list li + li { margin-top: 8px; }
+.tailor-list.warn { color: var(--signal-text); }
+.tailor-list ins { display: block; text-decoration: none; background: var(--go-soft); color: var(--go-text); border-radius: 4px; padding: 2px 6px; }
+.tailor-list del { display: block; font-size: var(--fs-2); }
+
+/* ---------- Recruiter emails ---------- */
+.mail h2 { margin-bottom: 8px; }
+.mail > .xs.muted { margin: 0 0 10px; }
+.mail .seg { margin: 12px 0 14px; }
+.mail-card { position: relative; display: flex; flex-direction: column; background: var(--surface); }
+.mail-card .tr-link { min-height: 0; padding: 10px 12px 10px 14px; }
+.mail-to { display: block; min-width: 0; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--muted); }
+.mail-status { display: block; margin-top: 2px; font-size: var(--fs-1); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.mail-status.err-text { color: var(--stop-text); font-weight: 500; }
+.mail-card > .btn { flex: none; align-self: flex-start; min-height: 32px; margin: -2px 12px 10px 14px; font-size: var(--fs-2); }
+.mail-card > .btn::after { inset: -6px 0; }
+
+/* ---------- Company ---------- */
+.co-head { margin: 6px 0 8px; padding-left: 14px; position: relative; }
+.co-head::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: var(--rail-w); border-radius: 2px; background: var(--rail-idle); }
+.co-head h2 { margin: 0 0 6px; font-stretch: 100%; font-size: 26px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+@media (min-width: 600px) { .co-head h2 { font-size: var(--fs-7); } }
+.co-head .t-meta { font-size: var(--fs-2); line-height: 1.5; }
+.co-link { color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.co-card { padding: 12px; }
+.co-tags { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 14px; padding: 0; }
+.co-tags li { margin: 0; }
+.co-tags .chip { padding-right: 2px; }
+.co-tags .chip button { position: relative; display: inline-grid; place-items: center; min-width: 24px; min-height: 24px; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; border-radius: 999px; }
+.co-tags .chip button::after { content: ""; position: absolute; inset: -10px -4px; }
+.co-add { display: flex; gap: var(--space-2); margin-bottom: 12px; }
+.co-add input { flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-ctl); font-size: 16px; color: var(--text); }
+.co-add input::placeholder { color: var(--muted); opacity: 1; }
+.co-add input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.co-add .btn { flex: none; }
+.co-card .fgroup { display: flex; flex-wrap: wrap; gap: 12px 6px; margin-bottom: 4px; }
+.co-card .fgroup .chip { margin: 0; }
+.co-hidden { margin-top: var(--space-2); }
+.co-jobs { display: flex; flex-direction: column; gap: 12px; }
+
+/* ---------- Analytics ---------- */
+/* Rates: one strip split by hairlines, the numbers in big condensed display type. */
+.an-rates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 4px 0 8px; background: var(--surface); border-radius: var(--radius-card); box-shadow: var(--lift); overflow: hidden; }
+.an-rate { min-width: 0; padding: 12px 10px 12px 14px; }
+.an-rate + .an-rate { border-left: 1px solid var(--rule-in); }
+.an-label { min-height: 2.6em; font-size: var(--fs-1); line-height: 1.3; font-weight: 400; color: var(--muted); }
+.an-rate .big { margin: 4px 0 4px; font-family: var(--font-display); font-stretch: 100%; font-size: 28px; font-weight: 600; line-height: 1.05; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.an-rate .t-meta, .an-rate .chg { display: block; font-size: var(--fs-1); line-height: 1.35; }
+.chg { font-weight: 500; font-variant-numeric: tabular-nums; }
+.chg.up { color: var(--go-text); }
+.chg.down { color: var(--stop-text); }
+.analytics.busy .an-rates, .analytics.busy .charts, .analytics.busy .an-sec { opacity: .5; transition: opacity var(--dur) var(--ease); }
+.charts { display: grid; gap: 0; }
+@media (min-width: 900px) { .charts { grid-template-columns: 1fr 1fr; column-gap: 28px; } }
+.an-chart { min-width: 0; padding: 16px 0 8px; border-bottom: 1px solid var(--rule-in); }
+.chart { margin: 0; }
+.chart figcaption { margin-bottom: 8px; }
+.chart-box { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart .ax { font-size: 9px; fill: var(--muted); font-family: var(--font); font-variant-numeric: tabular-nums; }
+/* Applications are sends: go. Replies: wire. */
+.chart .col { fill: var(--go); cursor: pointer; transition: opacity var(--dur) var(--ease); }
+.chart .col.on { opacity: .7; }
+.chart .dot { fill: var(--bg); stroke: var(--wire); stroke-width: 1.5; }
+.chart .dot.on { fill: var(--wire); }
+.chart .hit { cursor: pointer; }
+.chart .hit:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.chart-tip { position: absolute; top: 0; transform: translateX(-50%); padding: 4px 8px; border-radius: var(--radius-ctl); background: var(--text); color: var(--bg); font-size: var(--fs-1); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.an-sec > h3 { margin: 24px 0 6px; }
+.an-sec > .t-meta { margin: 8px 0 0; }
+.tbl-wrap { overflow-x: auto; }
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-2); font-variant-numeric: tabular-nums; }
+.tbl th, .tbl td { padding: 8px 5px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl th:first-child { padding-left: 0; text-align: left; white-space: normal; }
+.tbl tr > :last-child { padding-right: 0; }
+.tbl thead th { color: var(--muted); font-weight: 500; font-size: var(--fs-1); line-height: 1.25; vertical-align: bottom; white-space: normal; }
+.tbl tbody th { font-weight: 500; }
+
+/* A source with no icon: its letter on a plain tile (colour is kept for statuses). */
+.logo.plain { background: var(--surface2); color: var(--text); font-family: var(--font-display); font-stretch: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tr-card, .kb-col, .kb-list, .chart .col { transition: none; }
+}
+
+/* Wide screens: section buttons size to their label instead of stretching across the page. */
+@media (min-width: 600px) {
+  .jd-sec .btns .btn { flex: 0 1 auto; min-width: 168px; }
+}

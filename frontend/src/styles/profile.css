@@ -1,0 +1,147 @@
+/* Profile group (Profile, search profile, Pacing, Answer bank, Resume, Workday / Greenhouse companies, Help).
+   Settings read as grouped rows: a display-face title in sentence case over one panel, rows split by 1px rules.
+   A row's left rail is its connection status: go online, signal needs you, stop broken, dust off. */
+
+/* Groups */
+.hub { margin: 0 0 var(--space-4); }
+.hub-title { margin: 0 0 var(--space-2); font-size: var(--fs-sec); font-weight: 600; line-height: 1.2; letter-spacing: -.01em; color: var(--text); }
+.hub-panel { background: var(--surface); border: 0; border-radius: var(--radius-card); box-shadow: var(--lift); overflow: hidden; }
+.hub-panel > * + * { border-top: 1px solid var(--rule-in); }
+.hub > .about { margin: var(--space-2) 2px 0; }
+
+/* Rows */
+.hub-panel .set { min-height: 52px; padding: 11px 14px 11px 17px; border-bottom: 0; }
+.hub-panel .set .xs { font-size: var(--fs-2); line-height: 1.4; }
+.hub-panel .set .t + .xs { margin-top: 1px; }
+.hub-panel a.row { color: inherit; text-decoration: none; }
+.hub-panel a.row:active, .hub-panel .fold > summary:active { opacity: 1; background: var(--surface2); }
+@media (hover: hover) { .hub-panel a.row:hover, .hub-panel .fold > summary:hover { background: color-mix(in srgb, var(--surface2) 60%, transparent); } }
+.hub-panel :focus-visible { outline-offset: -2px; }
+.site .t .tag { margin-left: 6px; vertical-align: 1px; }
+.hub-panel .add-row { min-height: 48px; color: var(--accent); font-weight: 500; }
+.hub-panel > .btns, .hub-panel > p, .hub-panel > form { margin: 0; padding: 12px 12px 12px 14px; }
+.hub-panel > .set + .btns { border-top: 0; padding-top: 0; }
+.hub-panel .btn { flex: 0 1 auto; }
+.hub-panel .set .main > .btns { margin-top: var(--space-2); }
+
+/* A job site: its row and, when signed out, the sign-in actions under it share one rail. */
+.site > .btns { margin: 0; padding: 0 12px 12px 14px; }
+
+/* Folded editors: tap a row to open its form; the action word stays put. */
+.fold > summary { list-style: none; cursor: pointer; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold-act { flex: none; font-size: var(--fs-2); font-weight: 500; color: var(--accent); }
+.fold[open] > summary .fold-act { color: var(--muted); }
+.fold-body { display: grid; gap: 10px; padding: 0 12px 12px 14px; }
+.fold-body > .btns, .fold-body > form, .fold-body > .owner-form { margin: 0; padding: 0; }
+.fold-body .set { min-height: 0; padding: 10px 0 0; border-top: 1px solid var(--rule-in); }
+.owner-form .btns { margin-top: var(--space-1); }
+.owner-form > label:not(.sr-only) { display: block; margin: 0 0 6px 1px; font-weight: 500; }
+
+/* A small group inside a panel (AI source: the row, the Online / Local switch and its note). */
+.hub-group { display: grid; gap: 10px; padding: 12px 12px 12px 14px; }
+.hub-panel .hub-group > .set { min-height: 0; padding: 0; }
+.hub-group > .seg, .hub-group > p, .hub-group > .btns { margin: 0; }
+
+/* Fields inside settings panels: inset into the board colour, 6px, a 2px signal edge on focus. */
+.hub-panel :is(input:not([type=checkbox]):not([type=range]), select, textarea) {
+  flex: 1 1 160px; min-width: 0; width: 100%; min-height: 44px; padding: 10px 12px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-ctl);
+  font-size: 16px; line-height: 1.35; color: var(--text); transition: box-shadow .15s, border-color .15s;
+}
+.hub-panel :is(input, select, textarea)::placeholder { color: var(--muted); opacity: 1; }
+.hub-panel :is(input:not([type=checkbox]):not([type=range]), select, textarea):focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.hub-panel textarea { resize: vertical; }
+.hub-panel select { padding-right: 36px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.hub-panel .btns > :is(input, select) + .btn { flex: none; }
+
+/* Pacing: one row per setting, label left, a short number field right. */
+.pace .field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; margin: 0; padding: 4px 8px 4px 14px; }
+.pace .field > .k { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-3); font-weight: 400; color: var(--text); }
+.pace .field > input:not([type=checkbox]) { flex: none; width: 96px; text-align: right; font-variant-numeric: tabular-nums; }
+.pace .field > input[type=time] { width: 140px; }
+.screen.profile > .seg { margin-bottom: var(--space-4); }
+.pace-save { margin-top: 0; }
+
+/* Status dots on job-site cards: dust when paused. */
+.dot.idle { background: var(--rail-idle); }
+/* The source cards carry their status rail on the left edge (Home and Profile). */
+.src[class*="rail-"] { overflow: hidden; padding-left: 14px; }
+
+/* Workday / Greenhouse companies and resume versions: dispatch rows. */
+.screen.profile .head { align-items: flex-start; }
+.screen.profile .head h2 { min-width: 0; overflow-wrap: anywhere; }
+.screen.profile .head .pill { margin-top: -2px; }
+.row-item.top { align-items: flex-start; }
+.co-row .sub + .sub { margin-top: 1px; }
+.co-row .err-text { margin-top: 4px; line-height: 1.35; overflow-wrap: anywhere; }
+.co-row .link-btn { margin: 4px 0 -6px -8px; color: var(--muted); font-weight: 500; }
+.co-row .btns { margin-top: var(--space-2); }
+.co-row .btns .btn { flex: none; }
+.co-row > input[type=checkbox] { margin-top: 4px; }
+.lede { max-width: 60ch; margin: -8px 0 var(--space-3); line-height: 1.45; }
+.ver .t { font-weight: 600; }
+.ver-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tag.t-on { background: var(--text); color: var(--bg); }
+.ver-list { margin-bottom: var(--space-4); }
+.prompt { padding: 12px 12px 12px 14px; }
+.prompt .field { margin: 0; }
+.hub-panel.prompt > * + * { border-top: 0; }
+.hub-panel.prompt > .btns { margin: 12px 0 0; padding: 0; }
+.prompt .btn { flex: none; }
+
+/* Answer bank */
+.answers .card.list { padding: 0; overflow: hidden; }
+.answers .card.list > .li { padding: 10px 12px 10px 14px; }
+.answers .card.list > .card.sheet { margin: 0; border-width: 0 0 1px; border-radius: 0; background: var(--surface2); }
+.answers .card.list > .card.sheet:last-child { border-bottom: 0; }
+.answers .li .t { margin-bottom: 2px; }
+.answers .ans { overflow-wrap: anywhere; }
+.answers .li .xs { line-height: 1.4; }
+/* Suspected duplicates need a decision from the owner: signal rail. */
+.same-q { position: relative; margin: 0 0 var(--space-3); background: var(--surface); border: 0; border-radius: var(--radius-card); box-shadow: var(--lift); overflow: hidden; }
+.same-q::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--rail-w); background: var(--rail-needs); }
+.same-q-toggle { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 10px 12px 10px 14px; text-align: left; }
+.same-q-toggle .main { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.same-q-toggle .t { font-weight: 600; }
+.same-q-toggle .sub { font-size: var(--fs-2); color: var(--muted); line-height: 1.4; }
+.same-q-toggle:focus-visible { outline-offset: -2px; }
+.same-pair { padding: 12px 12px 12px 14px; border-top: 1px solid var(--rule-in); }
+.same-pair .pair { margin-top: 8px; padding-left: 10px; border-left: 1px solid var(--line); }
+.same-pair .pair .t { font-weight: 600; }
+.same-pair .btns { margin-top: 12px; }
+.same-pair .btn { flex: 0 1 auto; white-space: normal; line-height: 1.25; }
+
+/* Search profile form: groups under display titles. Delete stays smaller than Save. */
+.screen.profile > .btns > .btn.bad { flex: 0 0 auto; }
+.screen.profile > h3 { margin: var(--space-4) 0 var(--space-2); }
+.screen.profile > h2 + h3 { margin-top: 0; }
+.screen.profile .card .set:first-child { padding-top: 0; }
+.screen.profile .card .set .seg { min-width: 0; flex: 0 1 220px; }
+
+/* Help: the chat prompt as a quiet row, then the guide as one panel of folding rows. */
+.help-ask { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0 0 var(--space-3); padding: 10px 12px 10px 14px; text-align: left; color: var(--accent); background: var(--surface); border: 0; border-radius: var(--radius-card); box-shadow: var(--lift); }
+.help-ask > svg { flex: none; }
+.help-ask > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text); }
+.help-ask strong { font-weight: 600; }
+@media (hover: hover) { .help-ask:hover { background: color-mix(in srgb, var(--surface2) 50%, var(--surface)); } }
+.help-list { background: var(--surface); border: 0; border-radius: var(--radius-card); box-shadow: var(--lift); overflow: hidden; }
+.help-sec + .help-sec { border-top: 1px solid var(--rule-in); }
+.help-sec h3 { margin: 0; font-family: var(--font); font-stretch: normal; font-size: var(--fs-3); font-weight: 500; letter-spacing: 0; }
+.help-sec .sect-toggle { box-sizing: border-box; min-height: 50px; padding: 10px 12px 10px 14px; gap: 12px; }
+.help-sec .sect-toggle:focus-visible { outline-offset: -2px; border-radius: 0; }
+@media (hover: hover) { .help-sec .sect-toggle:hover { background: color-mix(in srgb, var(--surface2) 60%, transparent); } }
+.help-body { padding: 0 12px 12px 14px; max-width: 68ch; color: var(--text); }
+.help-body p { margin: 0; }
+.help-body p + p { margin-top: var(--space-2); }
+
+/* Chat avatar: the three ticks of the Home board, as in the sidebar mark. */
+.chat-av { display: grid; grid-template-rows: repeat(3, 1fr); align-content: stretch; gap: 3px; padding: 9px 8px; }
+.chat-av i { display: block; border-radius: 1px; background: var(--go); }
+.chat-av i:nth-child(1) { width: 100%; }
+.chat-av i:nth-child(2) { width: 70%; background: var(--signal); }
+.chat-av i:nth-child(3) { width: 40%; background: var(--stop); }
+
+@media (min-width: 900px) {
+  .screen.profile { max-width: 720px; }
+}

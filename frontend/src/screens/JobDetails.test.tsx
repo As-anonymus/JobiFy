@@ -71,7 +71,7 @@ describe("JobDetails", () => {
 
   test("details shows header, match, collapsible description", async () => {
     await openDetails(MATCHED);
-    expect(screen.getByText("Z")).toBeInTheDocument(); // letter logo
+    expect(screen.queryByText("Z")).toBeNull(); // no letter logo: the company name, in display type, heads the page
     expect(screen.getByText("Zeta")).toBeInTheDocument();
     expect(screen.getByText("Bengaluru · 3h ago")).toBeInTheDocument();
     // Portal, source, work mode, job type and salary (the Review card no longer shows the last two).

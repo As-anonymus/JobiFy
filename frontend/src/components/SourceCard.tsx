@@ -1,6 +1,5 @@
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, isApplyPortal, isSource, lastScanLabel, nextScanLabel } from "../api/format";
 import type { Funnel, PortalHealth } from "../api/types";
-import { Marquee } from "./Marquee";
 import { SourceLogo } from "./SourceLogo";
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -31,6 +30,14 @@ export function funnelText(f: Funnel): string {
   return `Today: found ${f.seen} · new ${f.new} · filtered ${f.filtered}${top ? ` (${top})` : ""}`;
 }
 
+/** The card's left rail and dot: go online, signal when it needs a sign-in, stop when broken, dust when paused. */
+function railOf(p: PortalHealth, paused: boolean): { rail: string; dot: string } {
+  if (p.health === "needs_login") return { rail: "rail-needs", dot: "warn" };
+  if (p.health === "error" || p.health === "needs_token") return { rail: "rail-failed", dot: "bad" };
+  if (paused || p.paused || p.health === "paused") return { rail: "rail-idle", dot: "idle" };
+  return { rail: "rail-sent", dot: "ok" };
+}
+
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** One source of jobs: monogram, health, scanning state, today's apply cap (apply portals only), last and next scan, and its own Pause / Resume. */
@@ -47,16 +54,17 @@ export function SourceCard({ p, globalPaused, scanning, onScan, onTogglePause, t
   const ready = p.ready_to_queue ?? 0;
   const nextApply = !p.queue_wait && p.next_apply_at && Date.parse(p.next_apply_at) > Date.now() ? ` · next about ${clock(p.next_apply_at)}` : "";
   const st = statusOf(p, globalPaused);
+  const { rail, dot } = railOf(p, globalPaused);
   const name = portalName(p.portal);
   const pct = p.daily_apply_cap > 0 ? Math.min(100, Math.round((p.applied_today / p.daily_apply_cap) * 100)) : 0;
   return (
-    <article className="card src lift" aria-label={name}>
+    <article className={`card src lift ${rail}`} aria-label={name}>
       <div className="src-head">
         <SourceLogo portal={p.portal} name={name} />
         <div className="main">
-          <div className="t"><Marquee>{name}</Marquee></div>
+          <div className="t"><span className="clip1" title={name}>{name}</span></div>
           <div className="src-st">
-            <span className={`dot ${st.cls}`} aria-hidden="true" />
+            <span className={`dot ${dot}`} aria-hidden="true" />
             <b>{st.text}</b>
             {scanning && <span className="spin-ring" aria-hidden="true" />}
           </div>
