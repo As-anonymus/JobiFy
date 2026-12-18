@@ -314,6 +314,10 @@ class MailSignal(Base):
     sender: Mapped[str] = mapped_column(default="")
     subject: Mapped[str] = mapped_column(default="")
     evidence: Mapped[str] = mapped_column(default="")  # the email's own words that decided the kind
+    # kind "outreach" (v1.7.0): a recruiter offering a role at a company with no application yet
+    company: Mapped[str] = mapped_column(default="")
+    role: Mapped[str] = mapped_column(default="")
+    outreach_checked: Mapped[bool | None] = mapped_column(default=None)  # NULL: read before v1.7.0, check once
     received_at: Mapped[datetime | None] = _tstamp(default=None)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
 

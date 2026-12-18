@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-18
+
+### Added
+- **"Recruiter reached out" on Home.** A recruiter writing to you about a role at a company you haven't applied to
+  (not job alerts, newsletters or job-site mail) now shows as a card with the company, the role, who wrote and the
+  email's own words. **Add to Tracker** adds it to the Tracker as Applied, so that company's next emails
+  (interview, test, rejection, offer) are matched to it; **Dismiss** hides it. Emails from the last 3 days that
+  were set aside before this version are looked at once more. Sorted on this Mac by the local model only;
+  nothing happens until you tap, and the app never replies.
+
 ## [1.6.1] - 2026-12-18
 
 ### Fixed
@@ -368,7 +378,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/As-anonymus/JobiFy/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/As-anonymus/JobiFy/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/As-anonymus/JobiFy/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/As-anonymus/JobiFy/compare/v1.5.0...v1.5.1

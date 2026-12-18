@@ -127,3 +127,90 @@ def test_two_emails_with_the_same_news_are_one_card(owner_client, session, make_
     assert len(rows) == 1
     owner_client.post(f"/api/inbox/signals/{rows[0]['id']}/dismiss")
     assert owner_client.get("/api/inbox/signals").json() == []
+
+
+# --- v1.7.0: a recruiter reaching out about a role, with no application yet ---
+
+OUTREACH_BODY = ("Hi, I came across your profile and we are hiring a Senior ML Engineer at Medlify in Bangalore. "
+                 "Would you be interested in this opportunity? Please share your updated resume.")
+OUTREACH_FROM = "Asha Rao <asha.rao@medlify.in>"
+OUTREACH_REPLY = {"outreach": True, "company": "Medlify", "role": "Senior ML Engineer",
+                  "evidence": "we are hiring a Senior ML Engineer at Medlify in Bangalore"}
+
+
+def _two_llms(outreach, kind=None):
+    """The outreach question gets `outreach`, the application sorter gets `kind`."""
+    def handler(request):
+        system = json.loads(request.content)["messages"][0]["content"]
+        reply = outreach if system.startswith("You read one email") else (kind or {"kind": "other", "evidence": ""})
+        return httpx.Response(200, json={"message": {"content": json.dumps(reply)}})
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def test_outreach_filter_skips_job_sites_and_no_reply_senders():
+    assert inbox.maybe_outreach(OUTREACH_FROM, "Job Opportunity_Senior ML Engineer", OUTREACH_BODY)
+    assert not inbox.maybe_outreach("Naukri <info@naukri.com>", "Job opportunity", OUTREACH_BODY)
+    assert not inbox.maybe_outreach("Jobs <jobs-noreply@linkedin.com>", "New role", OUTREACH_BODY)
+    assert not inbox.maybe_outreach("Team <no-reply@acme.com>", "Opening", OUTREACH_BODY)
+    assert not inbox.maybe_outreach(OUTREACH_FROM, "Lunch on Friday?", "See you at noon.")
+
+
+def test_outreach_needs_the_company_and_the_emails_own_words():
+    got = asyncio.run(inbox.classify_outreach(OUTREACH_FROM, "Opportunity", OUTREACH_BODY, None, _llm(OUTREACH_REPLY)))
+    assert got == ("Medlify", "Senior ML Engineer", OUTREACH_REPLY["evidence"])
+    invented = {**OUTREACH_REPLY, "company": "Google"}
+    assert asyncio.run(inbox.classify_outreach(OUTREACH_FROM, "Opportunity", OUTREACH_BODY, None, _llm(invented))) is False
+    made_up = {**OUTREACH_REPLY, "evidence": "We would love to offer you a job today"}
+    assert asyncio.run(inbox.classify_outreach(OUTREACH_FROM, "Opportunity", OUTREACH_BODY, None, _llm(made_up))) is False
+    no = {"outreach": False}
+    assert asyncio.run(inbox.classify_outreach(OUTREACH_FROM, "Opportunity", OUTREACH_BODY, None, _llm(no))) is False
+
+
+def test_outreach_card_adds_to_tracker_and_later_mail_is_matched(owner_client, session, engine, monkeypatch):
+    monkeypatch.setattr(inbox.push, "notify", lambda *a, **k: None)
+    gmail = FakeGmail({"m1": (OUTREACH_FROM, "Job Opportunity_Senior ML Engineer", OUTREACH_BODY)})
+    sorter = InboxSorter(lambda: Session(engine), lambda: gmail, http=_two_llms(OUTREACH_REPLY))
+    assert asyncio.run(sorter.run_once()) == {"read": 1, "signals": 1}  # no applications at all: still read
+    rows = owner_client.get("/api/inbox/signals").json()
+    assert [(r["kind"], r["company"], r["title"], r["sender"]) for r in rows] == [
+        ("outreach", "Medlify", "Senior ML Engineer", "Asha Rao")]
+    app_id = owner_client.post(f"/api/inbox/signals/{rows[0]['id']}/track").json()["application_id"]
+    assert owner_client.get("/api/inbox/signals").json() == []
+    app = session.get(Application, app_id)
+    assert (app.status, app.job.company, app.job.found_via, app.job.emails) == (
+        "applied", "Medlify", "recruiter_email", ["asha.rao@medlify.in"])
+    # their next email is about that application now
+    gmail.messages = {"m2": (OUTREACH_FROM, "Interview for Senior ML Engineer",
+                             "Can we schedule an interview call on Monday at 11?")}
+    sorter = InboxSorter(lambda: Session(engine), lambda: gmail,
+                         http=_two_llms(OUTREACH_REPLY, {"kind": "interview",
+                                                         "evidence": "Can we schedule an interview call on Monday at 11?"}))
+    asyncio.run(sorter.run_once())
+    rows = owner_client.get("/api/inbox/signals").json()
+    assert [(r["application_id"], r["kind"]) for r in rows] == [(app_id, "interview")]
+
+
+def test_mail_read_before_this_version_is_checked_once(owner_client, session, engine, monkeypatch):
+    monkeypatch.setattr(inbox.push, "notify", lambda *a, **k: None)
+    session.add(MailSignal(gmail_id="m1", kind="other", state="ignored", sender=OUTREACH_FROM,
+                           subject="Job Opportunity", outreach_checked=None))
+    session.commit()
+    gmail = FakeGmail({"m1": (OUTREACH_FROM, "Job Opportunity_Senior ML Engineer", OUTREACH_BODY)})
+    sorter = InboxSorter(lambda: Session(engine), lambda: gmail, http=_two_llms(OUTREACH_REPLY))
+    asyncio.run(sorter.run_once())
+    rows = owner_client.get("/api/inbox/signals").json()
+    assert [(r["kind"], r["company"]) for r in rows] == [("outreach", "Medlify")]
+    assert owner_client.post(f"/api/inbox/signals/{rows[0]['id']}/ignore").status_code == 204
+    assert owner_client.get("/api/inbox/signals").json() == []
+    asyncio.run(sorter.run_once())  # checked once: not offered again
+    assert owner_client.get("/api/inbox/signals").json() == []
+
+
+def test_a_greeting_as_evidence_falls_back_to_a_subject_naming_the_role():
+    subject = "Job Opportunity_Senior ML Engineer_ Medlify - Bangalore"
+    body = "Dear Candidate, please find the details below. " + OUTREACH_BODY
+    weak = {**OUTREACH_REPLY, "evidence": "Dear Candidate"}
+    got = asyncio.run(inbox.classify_outreach(OUTREACH_FROM, subject, body, None, _llm(weak)))
+    assert got == ("Medlify", "Senior ML Engineer", subject)
+    # a subject that doesn't name the role is no evidence
+    assert asyncio.run(inbox.classify_outreach(OUTREACH_FROM, "Hello", body, None, _llm(weak))) is False
