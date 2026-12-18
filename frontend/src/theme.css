@@ -489,6 +489,11 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 .tr-link:focus-visible, .tr-more:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--ring); border-radius: 8px; }
 .tr-co { font-size: 16px; line-height: 24px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tr-title { font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Recruiter emails: logo + one stacked column like a Tracker card; the status line wraps, never spills. */
+.mail-card { display: flex; flex-direction: column; gap: 10px; }
+.mail-card .xs { margin-top: 2px; }
+.mail-status { overflow-wrap: anywhere; }
+.mail-card > .btn { align-self: flex-start; }
 .tr-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
 .tr-chips .chip { margin: 0; }
 .tr-queue { margin-top: var(--space-1); font-weight: 600; }
