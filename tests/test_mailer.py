@@ -437,3 +437,26 @@ async def test_an_owner_composed_mail_goes_now_even_with_automatic_emails_off_an
     assert (await world.worker().run_once())["sent"] == 1  # the owner's, not the automatic one
     assert [m["msg"]["To"] for m in world.gmail.sent] == ["rec@acme.test"]
     assert world.session.scalar(select(Mail.state).where(Mail.application_id == auto.id)) == "pending"
+
+
+async def test_nudge_from_a_worker_thread_runs_a_pass():
+    """The Send endpoint is sync, so FastAPI calls nudge() from a thread with no event loop."""
+    import asyncio
+
+    worker = MailWorker(lambda: None, lambda: None, sleep=lambda s: asyncio.sleep(3600))
+    calls = []
+    second = asyncio.Event()
+
+    async def run_once():
+        calls.append(1)
+        if len(calls) == 2:
+            second.set()
+
+    worker.run_once = run_once
+    worker.start()
+    try:
+        await asyncio.sleep(0)  # the loop's own first pass, then it sleeps
+        await asyncio.to_thread(worker.nudge)
+        await asyncio.wait_for(second.wait(), 2)
+    finally:
+        await worker.stop()
