@@ -36,10 +36,14 @@ log = logging.getLogger(__name__)
 NEEDS_LOGIN = "Instahyre needs you to sign in — run the Instahyre sign-in helper"
 # The click went out but Instahyre's answer never came: it may have applied, so it is never retried.
 SUBMIT_UNCONFIRMED = "Submitted — no confirmation seen; check Instahyre's applied jobs"
+# The click sent nothing (twice): not applied, so it is tried again later ("No apply response" is temporary).
+NOT_SENT = "No apply response: 'Apply now' didn't react, nothing was sent"
+LOAD_WAIT_MS = 15_000  # the page's scripts must be in before Apply now does anything
+SETTLE_S = (1.0, 2.0)
 TIMEOUT_MS = 20_000
 BUTTON_WAIT_MS = 10_000
 APPLY_RESPONSE_MS = 15_000
-APPLY_DEADLINE_SECONDS = 90
+APPLY_DEADLINE_SECONDS = 120  # two clicks and a reload must fit
 SCREENSHOT_TIMEOUT_MS = 10_000
 CLOSE_TIMEOUT_SECONDS = 10
 MAX_FEED_PAGES = 15
@@ -175,13 +179,36 @@ class InstahyreAdapter:
             if await page_says_closed(page):
                 return ApplyResult("failed", reason=CLOSED_REASON, closed=True)
             return ApplyResult("failed", reason="Apply button not found")
+        await self._settle(page)
+        sent: list = []
+
+        def on_request(req) -> None:
+            if APPLY_MARKER in req.url and req.method == "POST":
+                sent.append(req)
+        page.on("request", on_request)
         try:
-            async with page.expect_response(
-                    lambda r: APPLY_MARKER in r.url and r.request.method == "POST", timeout=APPLY_RESPONSE_MS) as info:
-                await button.click(timeout=TIMEOUT_MS)
-            response = await info.value
-        except PlaywrightTimeout:
-            return ApplyResult("failed", reason=SUBMIT_UNCONFIRMED)
+            response = None
+            for _ in range(2):  # a second click only when the first sent nothing at all
+                try:
+                    async with page.expect_response(lambda r: APPLY_MARKER in r.url and r.request.method == "POST",
+                                                    timeout=APPLY_RESPONSE_MS) as info:
+                        await button.click(timeout=TIMEOUT_MS)
+                    response = await info.value
+                    break
+                except PlaywrightTimeout:
+                    if sent:  # it went out unanswered: never clicked again; the page may say Applied by now
+                        return ApplyResult("applied") if await self._shows_applied(page, job) else \
+                            ApplyResult("failed", reason=SUBMIT_UNCONFIRMED)
+                    if await applied.count():
+                        return ApplyResult("applied")
+                    if not await button.count():
+                        break
+                    log.info("Instahyre apply: Apply now sent nothing; clicking it once more")
+                    await self._settle(page)
+            if response is None:
+                return ApplyResult("failed", reason=NOT_SENT)
+        finally:
+            page.remove_listener("request", on_request)
         if response.status in (401, 403):
             raise PortalNeedsLogin(NEEDS_LOGIN)
         if not response.ok:
@@ -193,6 +220,24 @@ class InstahyreAdapter:
         if isinstance(body, dict) and body.get("success") is False:
             return ApplyResult("failed", reason=f"Submitted — Instahyre refused the apply: {body.get('message') or 'no reason'}")
         return ApplyResult("applied")
+
+    async def _settle(self, page: Page) -> None:
+        """Let the page finish loading (its Apply now handler comes with its scripts), then a short pause."""
+        try:
+            await page.wait_for_load_state("load", timeout=LOAD_WAIT_MS)
+        except PlaywrightError:
+            pass
+        await self._sleep(self._rng.uniform(*SETTLE_S))
+
+    async def _shows_applied(self, page: Page, job: Job) -> bool:
+        """The job page, opened again, shows Applied (Instahyre took the apply whose answer was lost)."""
+        try:
+            await page.goto(job.url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            applied = page.locator("button, a, span").filter(has_text=_APPLIED).filter(visible=True).first
+            await applied.wait_for(state="visible", timeout=BUTTON_WAIT_MS)
+            return True
+        except PlaywrightError:
+            return False
 
     @staticmethod
     async def _screenshot(page) -> bytes | None:

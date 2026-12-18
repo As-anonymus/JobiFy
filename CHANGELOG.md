@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-18
+
+### Fixed
+- **Instahyre: "Submitted — no confirmation seen" when nothing was sent.** If Instahyre's page wasn't ready, the
+  click on Apply now did nothing, yet the job was marked as possibly submitted and never tried again. The robot now
+  waits for the page to load, watches whether the apply actually goes out, and clicks once more only when nothing
+  was sent. If nothing goes out, the job is tried again later. If the apply went out but Instahyre didn't answer,
+  the robot reopens the job page and counts it as applied when it shows Applied; it never clicks twice.
+
 ## [1.6.0] - 2026-12-17
 
 ### Added
@@ -359,7 +368,8 @@ First version.
   Settings.
 - launchd service and a setup guide.
 
-[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/As-anonymus/JobiFy/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/As-anonymus/JobiFy/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/As-anonymus/JobiFy/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/As-anonymus/JobiFy/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/As-anonymus/JobiFy/compare/v1.4.0...v1.5.0

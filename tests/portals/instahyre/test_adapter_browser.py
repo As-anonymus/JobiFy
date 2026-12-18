@@ -1,5 +1,6 @@
 """Browser tests for the Instahyre robot: a throwaway headless Chrome over the scrubbed fixtures. Every request
 is answered by context.route; Chrome runs behind a dead proxy, so nothing can reach live Instahyre."""
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -33,13 +34,17 @@ async def site():
             ignore_default_args=["--disable-extensions", "--disable-component-extensions-with-background-pages"])
         ctx = await browser.new_context()
         await ctx.new_page()
-        state = SimpleNamespace(ctx=ctx, pages={}, apply_status=200, applied=[], api_status=200)
+        state = SimpleNamespace(ctx=ctx, pages={}, apply_status=200, applied=[], api_status=200,
+                                apply_delay=0.0, after_apply={})
 
         async def handle(route):
             req = route.request
             url = req.url
             if "/candidate_matching/apply" in url and req.method == "POST":
                 state.applied.append(json.loads(req.post_data or "{}"))
+                state.pages.update(state.after_apply)  # the job page as Instahyre shows it after the apply
+                if state.apply_delay:
+                    await asyncio.sleep(state.apply_delay)  # the answer comes too late
                 return await route.fulfill(status=state.apply_status, json={"success": state.apply_status == 200})
             if "/api/v1/candidate_opportunities/candidate_matching" in url:
                 if state.api_status != 200:
@@ -138,3 +143,55 @@ async def test_no_apply_button_is_a_failure(site):
     site.pages["/job-442770-data-scientist-at-zoomcar-bangalore/"] = PAGE.format(title="Data Scientist job", body="<p>x</p>")
     result = await adapter(site).apply(job(), bank=None)
     assert result.outcome == "failed" and result.reason == "Apply button not found"
+
+
+# --- A click that sends nothing is clicked once more; one that was sent is never clicked again ---
+
+APPLY_PATH = "/job-442770-data-scientist-at-zoomcar-bangalore/"
+LATE_HANDLER = PAGE.format(title="Data Scientist job", body="""
+<button id="go">Apply now</button>
+<script>let n = 0; document.getElementById('go').onclick = () => { if (++n < 2) return;
+  fetch('/api/v1/candidate_opportunities/candidate_matching/apply', {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({job_id: 442770, is_interested: true})}); };
+</script>""")
+DEAD_BUTTON = PAGE.format(title="Data Scientist job", body="<button>Apply now</button>")
+APPLIED_PAGE = PAGE.format(title="Data Scientist job", body='<button class="btn-filled" disabled>Applied</button>')
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    from jobapp.portals.instahyre import adapter as mod
+    monkeypatch.setattr(mod, "APPLY_RESPONSE_MS", 1500)
+
+
+async def test_a_click_that_sent_nothing_is_clicked_once_more(site, quick):
+    site.pages[APPLY_PATH] = LATE_HANDLER
+    result = await adapter(site).apply(job(), bank=None)
+    assert result.outcome == "applied", result.reason
+    assert site.applied == [{"job_id": 442770, "is_interested": True}]
+
+
+async def test_a_button_that_never_sends_is_a_temporary_failure_not_submitted(site, quick):
+    from jobapp.portals.instahyre.adapter import NOT_SENT
+    from jobapp.reasons import failure_kind
+    site.pages[APPLY_PATH] = DEAD_BUTTON
+    result = await adapter(site).apply(job(), bank=None)
+    assert result.outcome == "failed" and result.reason == NOT_SENT and site.applied == []
+    assert failure_kind(result.reason, "instahyre") == "temporary"
+
+
+async def test_a_sent_apply_without_an_answer_is_applied_when_the_page_says_applied(site, quick):
+    site.pages[APPLY_PATH] = APPLY_PAGE
+    site.apply_delay, site.after_apply = 3.0, {APPLY_PATH: APPLIED_PAGE}
+    result = await adapter(site).apply(job(), bank=None)
+    assert result.outcome == "applied", result.reason
+    assert len(site.applied) == 1  # never clicked twice
+
+
+async def test_a_sent_apply_without_an_answer_stays_unconfirmed_and_is_not_clicked_again(site, quick):
+    from jobapp.portals.instahyre.adapter import SUBMIT_UNCONFIRMED
+    site.pages[APPLY_PATH] = APPLY_PAGE
+    site.apply_delay = 3.0
+    result = await adapter(site).apply(job(), bank=None)
+    assert result.outcome == "failed" and result.reason == SUBMIT_UNCONFIRMED
+    assert len(site.applied) == 1
