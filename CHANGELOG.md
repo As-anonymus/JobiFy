@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-19
+
+### Fixed
+- **"Please complete a questionnaire" emails were missed.** A company asking you to fill in a questionnaire as part
+  of your application (Instahyre sends these) now shows on Home as a test to do, like any other assessment.
+- **Naukri recruiter cards showed "Naukri" as the company.** The card now shows the recruiting company, taken from
+  the email's sender name.
+
 ## [1.7.2] - 2026-12-19
 
 ### Fixed

@@ -50,6 +50,14 @@ def test_classify_needs_the_emails_own_words():
     assert asyncio.run(classify("x", "y", "z", None, _llm({"kind": "received", "evidence": ""}))) == ("other", "")
 
 
+def test_a_questionnaire_is_a_test_to_do():
+    # Instahyre, live 2026-12-18: the model said assessment but the quote's word wasn't a known cue.
+    body = ("Hi, Thanks for showing interest in working with Medlify. As part of the application process, "
+            "we would like you to complete a questionnaire.")
+    said = {"kind": "assessment", "evidence": "As part of the application process, we would like you to complete a questionnaire."}
+    assert asyncio.run(classify("Asha Rao <messages@instahyre.com>", "Medlify", body, None, _llm(said)))[0] == "assessment"
+
+
 def test_no_local_model_reads_nothing(session, engine, make_application):
     def down(request):
         raise httpx.ConnectError("refused")
@@ -164,6 +172,19 @@ def test_outreach_filter_lets_through_a_recruiter_writing_via_a_job_site():
     assert not inbox.maybe_outreach("Naukri <donotreply@naukri.com>", "Hiring for ML", OUTREACH_BODY)
     assert not inbox.maybe_outreach("Naukri <naukrialerts@jobs.naukri.com>", "Jobs for you", OUTREACH_BODY)
     assert not inbox.maybe_outreach("Naukri <recommendations@naukri.com>", "Job openings", OUTREACH_BODY)
+
+
+def test_outreach_via_naukri_names_the_recruiting_company_not_the_site():
+    # Live 2026-12-19: the model named "Naukri" / "Pro Nvite"; Naukri puts the company in the sender's name.
+    sender = "Medlify <asha.raobWVkbGlmeS5leGFtcGxl@naukri.com>"
+    body = "Job invite from recruiter. Medlify is hiring a Senior ML Engineer. Apply now on Naukri, Pro Nvite."
+    for site in ("Naukri", "Pro Nvite"):
+        said = {"outreach": True, "company": site, "role": "Senior ML Engineer", "evidence": "Medlify is hiring a Senior ML Engineer"}
+        got = asyncio.run(inbox.classify_outreach(sender, "Job | Senior ML Engineer", body, None, _llm(said)))
+        assert got and got[0] == "Medlify"
+    said = {"outreach": True, "company": "Instahyre", "role": "", "evidence": "Medlify is hiring a Senior ML Engineer"}
+    assert asyncio.run(inbox.classify_outreach("Asha Rao <messages@instahyre.com>", "Job", body + " Instahyre",
+                                               None, _llm(said))) is False
 
 
 def test_outreach_needs_the_company_and_the_emails_own_words():
