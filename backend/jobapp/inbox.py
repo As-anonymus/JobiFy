@@ -102,7 +102,7 @@ async def classify(sender: str, subject: str, body: str, model: str | None,
 # Each verdict needs its own kind of words in the quoted sentence: the model finds, the words confirm.
 CUES = {
     "interview": re.compile(r"\binterview|\bcall\b|\bdiscussion\b|\bschedul|\bslot\b|\bround\b|\bzoom\b|\bteams\b|\bmeet"),
-    "assessment": re.compile(r"\btest\b|assessment|assignment|challenge|hackerrank|codility|hackerearth|exercise|\bquiz"),
+    "assessment": re.compile(r"\btest\b|assessment|assignment|questionnaire|screening questions|challenge|hackerrank|codility|hackerearth|exercise|\bquiz"),
     "rejection": re.compile(r"\bnot\b|unfortunately|other candidates|\bregret|unsuccessful|disappoint|decided|"
                             r"move forward|moving forward|no longer|another role|another position"),
     "offer": re.compile(r"\boffer\b|\boffered\b"),
@@ -130,6 +130,8 @@ _OFFER_CUES = re.compile(r"opportunit|opening|position|\brole\b|hiring|intereste
                          r"looking for|connect|vacanc|requirement|\bjd\b|job")
 
 
+_JOB_SITE = re.compile(r"\b(naukri|nvite|instahyre|linkedin|indeed|glassdoor|foundit|monster|iimjobs|hirist|cutshort|"
+                       r"wellfound|apna|shine|timesjobs)\b", re.I)
 _NAUKRI_RELAY = re.compile(r"^[a-z][\w.-]*?([A-Za-z0-9+/]{8,}={0,2})@naukri\.com$")
 
 
@@ -178,6 +180,12 @@ async def classify_outreach(sender: str, subject: str, body: str, model: str | N
     said = _plain(evidence)
     if not company or _plain(company) not in text:
         return False
+    if _JOB_SITE.search(company):  # the site, not the employer: Naukri's relay names the company as the sender
+        name = parseaddr(sender)[0].strip()
+        if not (_NAUKRI_RELAY.match(parseaddr(sender)[1]) and name and not _JOB_SITE.search(name)
+                and _plain(name) in _plain(f"{subject} {body}")):
+            return False
+        company = name[:120]
     if role and _plain(role) not in text:
         role = ""
     if len(said.split()) >= 3 and said in text and _OFFER_CUES.search(said):
