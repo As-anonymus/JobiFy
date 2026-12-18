@@ -137,6 +137,7 @@ FOUND_VIA_LABELS = {
     "reco_other": "Recommended",
     "reco_neo": "Neo picks",
     "linkedin_post": "LinkedIn post",
+    "recruiter_email": "Recruiter email",
 }
 
 

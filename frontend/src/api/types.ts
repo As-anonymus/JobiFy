@@ -301,14 +301,15 @@ export interface AnswerEntry extends AnswerInput {
 /** `GET /api/inbox/signals`: an email the local model read as news about an application. */
 export interface InboxSignal {
   id: number;
-  application_id: number;
+  application_id: number | null; // null for a recruiter's outreach (no application yet)
   company: string;
   title: string;
-  status: string;
-  kind: "interview" | "shortlisted" | "assessment" | "rejection" | "offer";
+  status: string | null;
+  kind: "interview" | "shortlisted" | "assessment" | "rejection" | "offer" | "outreach";
   subject: string;
   evidence: string;
-  mark_as: "interview" | "rejected" | "offer";
+  mark_as: "interview" | "rejected" | "offer" | null;
+  sender?: string; // outreach: who wrote
   received_at: string | null;
 }
 

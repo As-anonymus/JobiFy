@@ -13,7 +13,7 @@ from email.utils import parseaddr
 
 import httpx
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from . import push
@@ -109,6 +109,62 @@ CUES = {
 }
 
 
+# --- Recruiter outreach (v1.7.0): a person at a company offering the user a role, with no application yet ---
+
+OUTREACH_SYSTEM = (
+    "You read one email. Decide if it is a recruiter or hiring manager personally reaching out to the user about "
+    "a specific job opening at a named company. Job alerts, newsletters, lists of many jobs, course or event "
+    "promotions, and replies about an application the user already sent are NOT outreach. Reply only with JSON: "
+    '{"outreach": true or false, "company": "...", "role": "...", "evidence": "..."}. company is the hiring '
+    "company (not a job site), role the job title, both as written in the email. evidence is one sentence copied "
+    "exactly from the email that offers the role."
+)
+# Mail from job sites, alerts and no-reply senders is never a person reaching out.
+_NOT_A_PERSON = re.compile(
+    r"(no-?reply|do-?not-?reply|notification|newsletter|alert|digest|updates?|info|marketing|mailer|news)@|"
+    r"@([\w-]+\.)*(naukri|linkedin|instahyre|indeed|glassdoor|foundit|monster|iimjobs|hirist|cutshort|wellfound|"
+    r"unstop|internshala|apna|shine|timesjobs|google|github|medium|substack)\.", re.I)
+_ROLE_WORDS = re.compile(r"opportunit|opening|\bposition|\brole\b|\bhiring\b|vacanc|\bjob\b|requirement|\bjd\b")
+_OFFER_CUES = re.compile(r"opportunit|opening|position|\brole\b|hiring|interested|profile|candidature|fit|"
+                         r"looking for|connect|vacanc|requirement|\bjd\b|job")
+
+
+def maybe_outreach(sender: str, subject: str, body: str) -> bool:
+    """Cheap filter before the local model: a person's address, and job words in the subject or opening."""
+    _, addr = parseaddr(sender)
+    if not addr or _NOT_A_PERSON.search(addr):
+        return False
+    return bool(_ROLE_WORDS.search(_plain(f"{subject} {body[:1500]}")))
+
+
+async def classify_outreach(sender: str, subject: str, body: str, model: str | None,
+                            http: httpx.AsyncClient | None = None) -> tuple[str, str, str] | None | bool:
+    """(company, role, evidence) for a recruiter's outreach; False when it is not one; None when the local
+    model isn't available. The company must be named in the email and the evidence be its own words."""
+    reply = await chat_json(OUTREACH_SYSTEM, f"From: {sender}\nSubject: {subject}\n\n{body[:3000]}", model, http)
+    if reply is None:
+        return None
+    if reply.get("outreach") is not True:
+        return False
+    company = " ".join(str(reply.get("company", "")).split())[:120]
+    role = " ".join(str(reply.get("role", "")).split())[:160]
+    evidence = " ".join(str(reply.get("evidence", "")).split())
+    text = _plain(f"{sender} {subject} {body}")
+    said = _plain(evidence)
+    if not company or _plain(company) not in text:
+        return False
+    if role and _plain(role) not in text:
+        role = ""
+    if len(said.split()) >= 3 and said in text and _OFFER_CUES.search(said):
+        return company, role, evidence[:300]
+    # The model saw it but quoted a greeting ("Dear Candidate", live Medlify 2026-12-18): the subject is the
+    # evidence when it names the role and is about a job ("Job Opportunity_Senior ML Engineer_ Medlify").
+    subj = _plain(subject)
+    if role and _plain(role) in subj and _ROLE_WORDS.search(subj):
+        return company, role, " ".join(subject.split())[:300]
+    return False
+
+
 LABELS = {"interview": "looks like an interview invite", "shortlisted": "says you're shortlisted", "assessment": "looks like a test or assignment",
           "rejection": "looks like a rejection", "offer": "looks like an offer"}
 
@@ -144,8 +200,6 @@ class InboxSorter:
         async with self._lock:
             with self._session_factory() as session:
                 apps = list(session.scalars(select(Application).join(Job).where(Application.status.in_(WATCHED))))
-                if not apps:
-                    return stats
                 settings = session.get(AppSettings, 1)
                 model = settings.ai_local_model if settings else None
                 try:
@@ -166,11 +220,45 @@ class InboxSorter:
                     signal = MailSignal(gmail_id=mid, application_id=app.id if app and kind in SIGNAL_KINDS else None,
                                         kind=kind, state="new" if app and kind in SIGNAL_KINDS else "ignored",
                                         sender=sender[:200], subject=subject[:300], evidence=evidence,
-                                        received_at=await client.internal_date(mid))
+                                        received_at=await client.internal_date(mid), outreach_checked=True)
+                    if app is None:
+                        found = await self._outreach(sender, subject, body, model)
+                        if found is None:
+                            break
+                        if found:
+                            signal.kind, signal.state = "outreach", "new"
+                            signal.company, signal.role, signal.evidence = found
                     session.add(signal)
                     session.commit()
                     stats["read"] += 1
                     if signal.state == "new":
                         stats["signals"] += 1
-                        push.notify("mail_signal", f"{app.job.company}: email {LABELS[kind]}", evidence[:120], "/")
+                        if signal.kind == "outreach":
+                            push.notify("mail_signal", f"{signal.company}: a recruiter reached out",
+                                        signal.role or signal.subject[:120], "/")
+                        else:
+                            push.notify("mail_signal", f"{app.job.company}: email {LABELS[kind]}", evidence[:120], "/")
+                await self._recheck(session, client, ids, model)
         return stats
+
+    async def _outreach(self, sender: str, subject: str, body: str, model: str | None):
+        """(company, role, evidence), False, or None when the local model isn't running."""
+        if not maybe_outreach(sender, subject, body):
+            return False
+        return await classify_outreach(sender, subject, body, model, self._http)
+
+    async def _recheck(self, session: Session, client, ids: list[str], model: str | None) -> None:
+        """Mail read before v1.7.0 and set aside (still in the last 3 days): looked at once for outreach."""
+        rows = session.scalars(select(MailSignal).where(
+            MailSignal.gmail_id.in_(ids), MailSignal.state == "ignored", MailSignal.application_id.is_(None),
+            or_(MailSignal.outreach_checked.is_(None), MailSignal.outreach_checked.is_(False)))).all()
+        for signal in rows:
+            sender, subject, body = await client.get_text(signal.gmail_id)
+            found = await self._outreach(sender, subject, body, model)
+            if found is None:
+                return
+            signal.outreach_checked = True
+            if found:
+                signal.kind, signal.state = "outreach", "new"
+                signal.company, signal.role, signal.evidence = found
+            session.commit()

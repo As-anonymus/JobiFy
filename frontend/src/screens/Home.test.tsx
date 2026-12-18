@@ -732,4 +732,28 @@ describe("Emails about your applications", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Not right" }));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/inbox/signals/5/dismiss"]));
   });
+
+  const OUTREACH = { id: 7, application_id: null, company: "Medlify", title: "Senior ML Engineer", status: null,
+    kind: "outreach", subject: "Job Opportunity", evidence: "We are hiring a Senior ML Engineer at Medlify",
+    mark_as: null, sender: "Asha Rao", received_at: "2026-12-18T05:55:00Z" };
+
+  test("a recruiter's outreach can be added to the Tracker", async () => {
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(), "/api/inbox/signals": [OUTREACH],
+      "POST /api/inbox/signals/7/track": { application_id: 42 } });
+    renderAt("/");
+    const section = await screen.findByRole("region", { name: "Emails about your jobs" });
+    expect(within(section).getByText("Recruiter reached out")).toBeInTheDocument();
+    expect(within(section).getByText("Medlify · from Asha Rao")).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole("button", { name: "Add to Tracker" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/inbox/signals/7/track"]));
+    expect(await screen.findByText("Added to Tracker: their next emails are matched to it")).toBeInTheDocument();
+  });
+
+  test("a recruiter's outreach can be dismissed", async () => {
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(), "/api/inbox/signals": [OUTREACH],
+      "POST /api/inbox/signals/7/ignore": 204 });
+    renderAt("/");
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/inbox/signals/7/ignore"]));
+  });
 });

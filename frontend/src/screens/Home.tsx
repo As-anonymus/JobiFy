@@ -137,12 +137,14 @@ function NeedsBulk({ counts, busy, onSkipAll }: {
 
 const SIGNAL_CHIP: Record<InboxSignal["kind"], string> = {
   interview: "Interview?", shortlisted: "Shortlisted?", assessment: "Test?", rejection: "Rejection?", offer: "Offer?",
+  outreach: "Recruiter reached out",
 };
-const MARK_LABEL: Record<InboxSignal["mark_as"], string> = { interview: "Mark interview", rejected: "Mark rejected", offer: "Mark offer" };
+const MARK_LABEL: Record<NonNullable<InboxSignal["mark_as"]>, string> = { interview: "Mark interview", rejected: "Mark rejected", offer: "Mark offer" };
 
 /** Emails the local model read as news about an application. The tracker changes only on a tap. */
 function InboxSignals() {
   const qc = useQueryClient();
+  const { show } = useToast();
   const signals = useQuery({ queryKey: ["inbox-signals"], queryFn: () => apiGet<InboxSignal[]>("/api/inbox/signals"), retry: false });
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["inbox-signals"] });
@@ -150,12 +152,36 @@ function InboxSignals() {
   };
   const accept = useMutation({ mutationFn: (id: number) => apiSend("POST", `/api/inbox/signals/${id}/accept`), onSuccess: done });
   const dismiss = useMutation({ mutationFn: (id: number) => apiSend("POST", `/api/inbox/signals/${id}/dismiss`), onSuccess: done });
+  const track = useMutation({
+    mutationFn: (id: number) => apiSend("POST", `/api/inbox/signals/${id}/track`),
+    onSuccess: () => {
+      done();
+      void qc.invalidateQueries({ queryKey: ["applications"] });
+      show({ text: "Added to Tracker: their next emails are matched to it" });
+    },
+  });
+  const ignore = useMutation({ mutationFn: (id: number) => apiSend("POST", `/api/inbox/signals/${id}/ignore`), onSuccess: done });
+  const busy = accept.isPending || dismiss.isPending || track.isPending || ignore.isPending;
   const list = signals.data ?? [];
   if (list.length === 0) return null;
   return (
-    <Section title="Emails about your applications" className="span2">
+    <Section title="Emails about your jobs" className="span2">
       <div className="strip">
-        {list.map((s) => (
+        {list.map((s) => s.kind === "outreach" ? (
+          <NeedCard
+            key={s.id}
+            chip={SIGNAL_CHIP.outreach}
+            title={s.title}
+            sub={`${s.company}${s.sender ? ` · from ${s.sender}` : ""}`}
+            why={`“${s.evidence}”`}
+            action={
+              <div className="btns">
+                <button type="button" className="btn sec" disabled={busy} onClick={() => track.mutate(s.id)}>Add to Tracker</button>
+                <button type="button" className="btn sec" disabled={busy} onClick={() => ignore.mutate(s.id)}>Dismiss</button>
+              </div>
+            }
+          />
+        ) : (
           <NeedCard
             key={s.id}
             chip={SIGNAL_CHIP[s.kind] ?? "Email"}
@@ -164,10 +190,10 @@ function InboxSignals() {
             why={`“${s.evidence}”`}
             action={
               <div className="btns">
-                <button type="button" className="btn sec" disabled={accept.isPending || dismiss.isPending} onClick={() => accept.mutate(s.id)}>
-                  {MARK_LABEL[s.mark_as]}
+                <button type="button" className="btn sec" disabled={busy} onClick={() => accept.mutate(s.id)}>
+                  {s.mark_as ? MARK_LABEL[s.mark_as] : "Mark"}
                 </button>
-                <button type="button" className="btn sec" disabled={accept.isPending || dismiss.isPending} onClick={() => dismiss.mutate(s.id)}>
+                <button type="button" className="btn sec" disabled={busy} onClick={() => dismiss.mutate(s.id)}>
                   Not right
                 </button>
               </div>

@@ -15,6 +15,8 @@ This list on Home holds everything that is waiting for you. You may see a "Logge
 
 Tap "I've logged in again" once you have signed in on the Mac and the app carries on. When the list is empty it says "All caught up".
 
+With Gmail connected and the local AI on, "Emails about your jobs" on Home shows emails that look like an interview, a test, a rejection or an offer for a job you applied to; tap to mark the job, or "Not right". When a recruiter writes to you about a role at a company you haven't applied to, a "Recruiter reached out" card shows the company, the role and who wrote. "Add to Tracker" adds it to the Tracker as Applied, so that company's next emails are matched to it; Dismiss hides it. The emails are read on this Mac only and the app never replies for you.
+
 Failed and Needs answer cards each have a Skip button. To clear many at once, tap "Skip all failed" or "Skip all needing answers" above the cards; the app asks first, then moves every such job (not only the ones shown) to Skipped. A job whose posting has expired or been taken down is skipped by itself with "Job closed".
 
 ## Pause and Resume
