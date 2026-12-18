@@ -21,13 +21,14 @@ test("shows segment counts and switches segments", async () => {
     "/api/mail?state=replied": list([{ ...MAIL, id: 2, company: "Zed", state: "replied", reply_snippet: "Let's talk" }]),
   });
   renderAt("/tracker/mail");
-  expect(await screen.findByText("Acme · Backend Dev")).toBeInTheDocument();
+  expect(await screen.findByText("Acme")).toBeInTheDocument();
+  expect(screen.getByText("Backend Dev")).toBeInTheDocument();
   expect(screen.getByText(/Sent 11 Dec · follow-up 15 Dec/)).toBeInTheDocument();
   const waiting = screen.getByRole("button", { name: /Waiting/ });
   expect(waiting).toHaveTextContent("3");
   expect(screen.getByRole("button", { name: /Followed up/ })).toHaveTextContent("2");
   await userEvent.click(screen.getByRole("button", { name: /Replied/ }));
-  expect(await screen.findByText("Zed · Backend Dev")).toBeInTheDocument();
+  expect(await screen.findByText("Zed")).toBeInTheDocument();
 });
 
 test("shows the off banner when recruiter emails are off", async () => {

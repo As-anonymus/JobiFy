@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-19
+
+### Fixed
+- **Recruiter messages sent through Instahyre or Naukri were missed.** A recruiter writing to you via Instahyre
+  ("… interested in an opportunity at …") or Naukri's recruiter mail now shows as "Recruiter reached out" on Home.
+  The job sites' own alerts, digests and newsletters are still left out.
+- **Recruiter emails screen: text squeezed and spilling over.** Each card put the company, role, address and status
+  side by side; they now stack under a logo like Tracker cards, and long error text wraps.
+
 ## [1.7.1] - 2026-12-19
 
 ### Fixed

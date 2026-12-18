@@ -155,6 +155,17 @@ def test_outreach_filter_skips_job_sites_and_no_reply_senders():
     assert not inbox.maybe_outreach(OUTREACH_FROM, "Lunch on Friday?", "See you at noon.")
 
 
+def test_outreach_filter_lets_through_a_recruiter_writing_via_a_job_site():
+    # Instahyre relays a recruiter's message from messages@; Naukri from name+base64(domain)@naukri.com.
+    subj = "Asha, interested in an opportunity at Medlify (Bangalore)?"
+    assert inbox.maybe_outreach("Asha Rao <messages@instahyre.com>", subj, OUTREACH_BODY)
+    assert inbox.maybe_outreach("Medlify <asha.raobWVkbGlmeS5leGFtcGxl@naukri.com>", "Job | ML Engineer", OUTREACH_BODY)
+    assert not inbox.maybe_outreach('"Instahyre.com" <noreply@instahyre.com>', "Opportunity", OUTREACH_BODY)
+    assert not inbox.maybe_outreach("Naukri <donotreply@naukri.com>", "Hiring for ML", OUTREACH_BODY)
+    assert not inbox.maybe_outreach("Naukri <naukrialerts@jobs.naukri.com>", "Jobs for you", OUTREACH_BODY)
+    assert not inbox.maybe_outreach("Naukri <recommendations@naukri.com>", "Job openings", OUTREACH_BODY)
+
+
 def test_outreach_needs_the_company_and_the_emails_own_words():
     got = asyncio.run(inbox.classify_outreach(OUTREACH_FROM, "Opportunity", OUTREACH_BODY, None, _llm(OUTREACH_REPLY)))
     assert got == ("Medlify", "Senior ML Engineer", OUTREACH_REPLY["evidence"])

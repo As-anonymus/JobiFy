@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { apiGet } from "../api/client";
 import type { AppSettings, Mail, MailBucket, MailList } from "../api/types";
+import { logoColor } from "../components/JobCard";
 import { Marquee } from "../components/Marquee";
 import { Segmented } from "../components/Segmented";
 import { Skeleton } from "../components/Skeleton";
@@ -28,9 +29,13 @@ function MailCard({ m, bucket }: { m: Mail; bucket: MailBucket }) {
   return (
     <article className="card mail-card">
       <Link to={`/tracker/${m.application_id}`} className="tr-link">
-        <div className="t"><Marquee>{`${m.company} · ${m.role}`}</Marquee></div>
-        <div className="xs muted"><Marquee>{m.to_addr}</Marquee></div>
-        <div className={`xs ${bucket === "problem" ? "err-text" : "muted"}`}>{statusLine(m, bucket)}</div>
+        <div className="logo" style={{ background: logoColor(m.company) }}>{m.company.charAt(0).toUpperCase()}</div>
+        <div className="main">
+          <div className="tr-co"><Marquee>{m.company}</Marquee></div>
+          <div className="tr-title"><Marquee>{m.role}</Marquee></div>
+          <div className="xs muted"><Marquee>{m.to_addr}</Marquee></div>
+          <div className={`xs mail-status ${bucket === "problem" ? "err-text" : "muted"}`}>{statusLine(m, bucket)}</div>
+        </div>
       </Link>
       {bucket === "replied" && m.gmail_url && (
         <a className="btn sec" href={m.gmail_url} target="_blank" rel="noopener noreferrer">Open in Gmail</a>

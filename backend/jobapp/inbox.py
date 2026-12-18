@@ -5,6 +5,7 @@ or Gmail it does nothing; email text never leaves the Mac."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import re
 from collections.abc import Callable
@@ -129,10 +130,34 @@ _OFFER_CUES = re.compile(r"opportunit|opening|position|\brole\b|hiring|intereste
                          r"looking for|connect|vacanc|requirement|\bjd\b|job")
 
 
+_NAUKRI_RELAY = re.compile(r"^[a-z][\w.-]*?([A-Za-z0-9+/]{8,}={0,2})@naukri\.com$")
+
+
+def _job_site_relay(addr: str) -> bool:
+    """A recruiter's own message passed on by a job site: Instahyre's messages@, or Naukri's
+    name+base64(recruiter's domain)@naukri.com (live 2026-12-18), never the site's own alerts."""
+    if addr.lower() == "messages@instahyre.com":
+        return True
+    m = _NAUKRI_RELAY.match(addr)
+    if not m:
+        return False
+    tail = m.group(1)
+    for start in range(len(tail) - 7):  # the name and the base64 run together: find where the domain starts
+        chunk = tail[start:]
+        try:
+            domain = base64.b64decode(chunk + "=" * (-len(chunk) % 4), validate=True).decode("ascii")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", domain, re.I):
+            return True
+    return False
+
+
 def maybe_outreach(sender: str, subject: str, body: str) -> bool:
-    """Cheap filter before the local model: a person's address, and job words in the subject or opening."""
+    """Cheap filter before the local model: a person's address (or a recruiter's message relayed by a job
+    site), and job words in the subject or opening."""
     _, addr = parseaddr(sender)
-    if not addr or _NOT_A_PERSON.search(addr):
+    if not addr or (_NOT_A_PERSON.search(addr) and not _job_site_relay(addr)):
         return False
     return bool(_ROLE_WORDS.search(_plain(f"{subject} {body[:1500]}")))
 
