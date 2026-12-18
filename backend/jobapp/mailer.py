@@ -164,9 +164,18 @@ class MailWorker:
         self._task: asyncio.Task | None = None
         self._pass_lock = asyncio.Lock()  # a nudge and the loop never run a pass at once
         self._nudged: asyncio.Task | None = None
+        self._event_loop: asyncio.AbstractEventLoop | None = None
 
     def nudge(self) -> None:
-        """Run a pass now (the owner just pressed Send), without waiting for the loop's next one."""
+        """Run a pass now (the owner just pressed Send), without waiting for the loop's next one.
+
+        Safe from any thread: the sync Send endpoint runs in FastAPI's thread pool, which has no event loop."""
+        loop = self._event_loop
+        if loop is None or loop.is_closed():
+            return  # not started: the loop's next pass sends it
+        loop.call_soon_threadsafe(self._spawn_nudge)
+
+    def _spawn_nudge(self) -> None:
         if self._nudged is None or self._nudged.done():
             self._nudged = asyncio.get_running_loop().create_task(self._nudge_pass())
 
@@ -178,7 +187,8 @@ class MailWorker:
 
     def start(self) -> None:
         if self._task is None or self._task.done():
-            self._task = asyncio.get_running_loop().create_task(self._loop())
+            self._event_loop = asyncio.get_running_loop()
+            self._task = self._event_loop.create_task(self._loop())
 
     async def stop(self) -> None:
         task = self._task

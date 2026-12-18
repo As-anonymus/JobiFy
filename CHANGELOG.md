@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-19
+
+### Fixed
+- **Sending an email showed "500 error".** Pressing Send saved the email but then failed while asking the mailer
+  to send it right away, so the app reported an error. The email still went out at the next mail pass. Send now
+  works without the error and the email goes right away.
+
 ## [1.7.0] - 2026-12-18
 
 ### Added
