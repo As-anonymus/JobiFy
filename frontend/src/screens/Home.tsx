@@ -462,10 +462,10 @@ export default function Home() {
   const applyPortals = worker.portals.filter((p) => isApplyPortal(p.portal));
   const appliedToday = applyPortals.reduce((n, p) => n + p.applied_today, 0);
   const dailyCap = applyPortals.reduce((n, p) => n + p.daily_apply_cap, 0);
+  const readyToSend = applyPortals.reduce((n, p) => n + (p.queued || 0), 0); // real jobs waiting, not room under the caps
   const loggedOut = worker.portals.filter((p) => p.health === "needs_login");
   const needsToken = worker.portals.filter((p) => p.health === "needs_token");
   const needCount = needs_you.length + loggedOut.length + needsToken.length;
-  const failedCount = data.needs_counts?.failed ?? needs_you.filter((c) => c.status === "failed").length;
   const name = data.owner_name?.trim() || "";
   const status = worker.paused ? "Paused" : worker.portals.some((p) => p.scanning || p.portal in watch) ? "Scanning" : "Running";
   const m = data.metrics;
@@ -529,10 +529,16 @@ export default function Home() {
         </div>
         <p className="bd-head" id={boardId}><span>{appliedToday} sent today.</span> <span className="muted">{needLine}</span></p>
         <ul className="tele" aria-label="Today">
-          <li><b>{appliedToday}</b><span>Sent</span></li>
-          <li className="bad"><b>{failedCount}</b><span>Failed</span></li>
-          <li className="warn"><b>{needCount}</b><span>Needs</span></li>
-          <li className="acc"><b>{Math.max(0, dailyCap - appliedToday)}</b><span>Left</span></li>
+          <li><b>{appliedToday}</b><span>Sent</span>
+            <small>{data.today.matched != null ? `of ${data.today.matched} matched` : "today"}</small></li>
+          <li className="acc"><b>{readyToSend}</b><span>Ready</span><small>queued to send</small></li>
+          <li className="ok"><b>{data.today.replies}</b><span>Replies</span><small>today</small></li>
+          <li className={needCount ? "warn" : undefined}>
+            <button type="button" className="tele-btn" disabled={!needCount}
+              onClick={() => needsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}>
+              <b>{needCount}</b><span>Needs you</span><small>{needCount ? "tap to see" : "all clear"}</small>
+            </button>
+          </li>
         </ul>
         <div className="sec-row">
           <span className="sec-label" aria-hidden="true">Dispatch board</span>

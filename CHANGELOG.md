@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-19
+
+### Changed
+- **Home's today tiles show what matters.** Sent (with how many matched), Ready (jobs actually queued to send),
+  Replies today, and Needs you, which jumps to the list when tapped. "Left" (room under the daily caps) and
+  "Failed" (already shown on the board and in Needs you) are gone.
+
 ## [1.9.1] - 2026-12-19
 
 ### Changed
