@@ -1311,3 +1311,11 @@ async def test_a_failing_applies_read_keeps_the_scan(session, profile_row):
 
     stats = await run_scan(session, Broken(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
     assert stats["new"] == 1 and stats["applies_error"] == "applies page returned HTTP 500"
+
+
+def test_the_login_warning_names_its_own_site():
+    from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE
+    from jobapp.scanner import needs_login_message
+    assert needs_login_message("instahyre") == "Instahyre login expired — log in on the Mac"
+    assert needs_login_message("naukri") == "Naukri login expired — log in on the Mac"
+    assert needs_login_message("linkedin") == LINKEDIN_NEEDS_LOGIN_MESSAGE

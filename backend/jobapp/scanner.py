@@ -32,8 +32,15 @@ log = logging.getLogger(__name__)
 NEEDS_LOGIN_MESSAGE = "Naukri login expired — log in on the Mac"
 
 
+LOGIN_SITE_NAMES = {"naukri": "Naukri", "instahyre": "Instahyre", "workday": "Workday", "greenhouse": "Greenhouse"}
+
+
 def needs_login_message(portal: str) -> str:
-    return LINKEDIN_NEEDS_LOGIN_MESSAGE if portal == "linkedin" else NEEDS_LOGIN_MESSAGE
+    """The sign-in warning for this job site, by its own name (it once said Naukri for every site)."""
+    if portal == "linkedin":
+        return LINKEDIN_NEEDS_LOGIN_MESSAGE
+    name = LOGIN_SITE_NAMES.get(portal) or SOURCE_LABELS.get(portal) or portal.replace("_", " ").title()
+    return f"{name} login expired — log in on the Mac"
 NEEDS_TOKEN_MESSAGE = "Apify token missing or invalid"
 CREDIT_MESSAGE = "Apify credit used up — sources paused until next month"
 # The Apify sources keep the scan hours of the Naukri portal (one set of owner-visible hours).
