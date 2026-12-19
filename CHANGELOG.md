@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-19
+
+### Changed
+- **Liquid glass dock.** The bottom bar on phones (Home, Review, Tracker, Analytics, Profile) floats as a rounded,
+  see-through glass bar; the selected tab is a glass lens that glides to the tab you tap.
+
+### Fixed
+- **Job-site cards on Home stopped moving.** The Naukri, Workday, LinkedIn... cards drift sideways again and pause
+  while you touch them, as before 1.8.0.
+- **Job-site status dots lost their glow.** Live sites show their green dot with its soft glow again (amber and red
+  too).
+
 ## [1.9.0] - 2026-12-19
 
 ### Changed

@@ -15,6 +15,7 @@ import { AutomationOverview, nextScanShort } from "../components/AutomationOverv
 import { MetricCard, pctChange } from "../components/MetricCard";
 import { PipelineBar } from "../components/PipelineBar";
 import { RecommendedJobs } from "../components/RecommendedJobs";
+import { Carousel } from "../components/Carousel";
 import { SourceCard, loginText, portalName, statusOf, resumable } from "../components/SourceCard";
 import { postingUrl } from "../components/JobCard";
 import { useCollapseExit } from "../components/useCollapseExit";
@@ -659,7 +660,7 @@ export default function Home() {
           nextScan={nextScanShort(worker.portals)}
           lastSynced={data.last_synced_at}
         />
-        <div className="sources">
+        <Carousel className="sources">
           {worker.portals.map((p) => (
             <SourceCard
               key={p.portal}
@@ -674,7 +675,7 @@ export default function Home() {
             />
           ))}
           {worker.portals.length === 0 && <div className="muted sm">No portals yet</div>}
-        </div>
+        </Carousel>
       </Section>
 
       <Section title="Live activity" collapseKey="home.activity">
