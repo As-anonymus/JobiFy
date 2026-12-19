@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.9.5] - 2026-12-19
+
+### Fixed
+- Desktop Home: when Needs you is short, Overview, Pipeline and the other sections no longer slide under a tall dispatch board.
+
 ## [1.9.4] - 2026-12-19
 
 ### Fixed

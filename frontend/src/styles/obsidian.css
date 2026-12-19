@@ -241,7 +241,7 @@ input[type=range]::-webkit-slider-thumb { background: var(--pri); }
 .sec-label { font-size: var(--fs-sec); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
 .sec-aside { font-family: var(--mono); font-size: var(--fs-x); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The board: one row per site, a thin bar for today against the cap */
-.home .board { margin: 0; padding: 0; overflow: hidden; }
+.home .board { margin: 0; padding: 0; overflow: hidden; overflow: clip; } /* clip, not hidden: a hidden box drops out of the grid row height, so short Needs you let the next sections slide under the board */
 .bd-rows > li + li { border-top: 1px solid var(--divider); }
 .bd-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "dot site st n" "bar bar bar bar"; align-items: center; column-gap: 8px; row-gap: 8px; min-height: 0; padding: 14px; }
 .bd-row.finder { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "dot site st n"; }
