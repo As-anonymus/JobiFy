@@ -962,3 +962,57 @@ async def test_a_job_the_owner_skips_just_as_the_robot_picks_it_up_is_not_applie
     session.expire_all()
     assert session.get(Application, app.id).status == "skipped"
     assert len(adapter.results) == 1  # the robot never applied
+
+
+# --- Watchdog (live 2026-12-19: a Workday run hung for an hour; every later run, a Take over too, was skipped) ---
+
+class _Clock:
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+async def _until(cond, tries=200):
+    for _ in range(tries):
+        if cond():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition never became true")
+
+
+async def test_watchdog_frees_a_run_stuck_waiting_for_the_browser_lock(session, make_application, make_queue):
+    make_application(status="queued")
+    q = make_queue(FakeApplyAdapter())
+    clock = _Clock()
+    q._monotonic = clock
+    lock = q._locks.get("naukri")
+    await lock.acquire()  # a hung scan holds the portal's browser
+    task = asyncio.create_task(q._run("naukri"))
+    await _until(lambda: "naukri" in q._running)
+    assert q.check_stuck() == []  # still within the limit
+    clock.t += apply_queue.LOCK_WAIT_LIMIT_SECONDS + 1
+    assert q.check_stuck() == ["naukri"]
+    await asyncio.wait_for(task, 2)
+    assert "naukri" not in q._running
+    assert q.scheduled and q.scheduled[-1][0] == "naukri"  # tries again shortly
+    lock.release()
+
+
+async def test_watchdog_fails_a_stuck_apply_and_never_retries_it(session, make_application, make_queue):
+    app = make_application(status="queued")
+    q = make_queue(FakeApplyAdapter(gate=asyncio.Event()))  # the apply never returns
+    clock = _Clock()
+    q._monotonic = clock
+    task = asyncio.create_task(q._run("naukri"))
+    await _until(lambda: _status(session, app) == "applying")
+    clock.t += apply_queue.RUN_LIMIT_SECONDS + 1
+    assert q.check_stuck() == ["naukri"]
+    await asyncio.wait_for(task, 2)
+    session.expire_all()
+    stuck = session.get(Application, app.id)
+    assert stuck.status == "failed"  # it may have been sent: never queued again by itself
+    assert "stuck" in (stuck.last_error or "").lower()
+    assert [e.kind for e in _events(session, app.id, "failed")] == ["failed"]
+    assert "naukri" not in q._running and q.scheduled[-1][0] == "naukri"

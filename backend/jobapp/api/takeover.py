@@ -69,6 +69,11 @@ async def start(app_id: int, request: Request, session: Session = Depends(get_se
     session.add(ApplicationEvent(application_id=app.id, kind="takeover_queued", source="owner", at=now))
     session.commit()
     sess.arm_abandon()  # nobody ever opening the stream must not hold the portal forever
+    # A scan holds the portal's browser for up to its timeout (a Workday scan: many tenants, live 2026-12-19 the
+    # owner waited on one): stop it now; jobs it had not stored yet are found again by the next scan.
+    scanner = getattr(request.app.state, "scheduler", None)
+    if scanner is not None and scanner.is_scanning(sess.portal):
+        scanner.halt(sess.portal)
     _kick(request, sess.portal, now=True)  # a take-over never waits for the pacing gap
     return {"status": "takeover_queued"}
 

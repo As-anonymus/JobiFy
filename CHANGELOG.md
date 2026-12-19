@@ -7,6 +7,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-12-19
+
+### Fixed
+- **A site's queue could freeze for hours.** If the robot's browser stopped answering, one stuck run blocked every
+  later apply on that site, a Take over too. A watchdog now checks every minute: a run waiting for the browser
+  longer than the longest scan (30 min), or still applying after 15 minutes, is reset, the browser is closed and
+  the queue starts again a minute later, with a notification. A job caught mid-apply is marked failed with "check
+  whether it was sent" and is never retried by itself. A Take over you are driving is never cut short.
+- **Take over waited for a scan to finish.** Asking to take over now stops that site's running scan at once
+  (a Workday scan can take 25 minutes); the next scan picks up anything it had not saved.
+
 ## [1.9.2] - 2026-12-19
 
 ### Changed
