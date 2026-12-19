@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-19
+
+### Fixed
+- The sign-in warning names the right job site: Instahyre, Workday and Greenhouse no longer say "Naukri login expired".
+
 ## [1.10.0] - 2026-12-19
 
 ### Added
