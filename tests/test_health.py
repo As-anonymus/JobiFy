@@ -1,7 +1,9 @@
 def test_health(client):
     r = client.get("/api/health")
     assert r.status_code == 200
-    assert r.json() == {"ok": True}
+    import tomllib
+    version = tomllib.loads(open("pyproject.toml").read())["project"]["version"]
+    assert r.json() == {"ok": True, "version": version}
 
 
 def test_local_day_bounds_uses_kolkata():

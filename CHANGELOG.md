@@ -7,6 +7,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-19
+
+### Added
+- Update JobiFy from your phone: Profile › App updates shows what's new and updates with one tap. It checks
+  GitHub once a day, and a dot on the Profile tab says when an update is ready.
+- The update backs up your data first, holds new applications, rebuilds beside the live screens and restarts.
+  If the new version doesn't start within 90 seconds, it goes back to the previous version by itself.
+- It refuses to start while an application is being sent or a Take over is open, when the copy has local edits
+  or its own commits, or when the app isn't running as the background service.
+- `scripts/update.sh` (Mac) and `scripts\windows\update.ps1` (Windows) do the same by hand.
+
+### Upgrading to 1.10.0
+This is the last update done by hand. On a Mac: `git pull && scripts/update.sh`. On Windows:
+`git pull; powershell -ExecutionPolicy Bypass -File scripts\windows\update.ps1`.
+
 ## [1.9.5] - 2026-12-19
 
 ### Fixed

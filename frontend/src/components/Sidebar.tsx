@@ -1,4 +1,5 @@
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useUpdateStatus } from "./AppUpdates";
 import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { NAV, navIndex, useNavHome } from "./nav";
@@ -24,6 +25,7 @@ export function Sidebar() {
     }
   };
   const idx = navIndex(useLocation().pathname);
+  const update = useUpdateStatus();
   const pending = home?.today.needs_review ?? 0;
   const name = home?.owner_name?.trim() ?? "";
   const status = !home ? null : home.worker.paused ? "Paused" : home.worker.portals.some((p) => p.scanning) ? "Scanning" : "Running";
@@ -41,6 +43,7 @@ export function Sidebar() {
             <Icon size={20} aria-hidden="true" />
             <span className="lbl">{label}</span>
             {to === "/review" && pending > 0 && <span className="badge" aria-label={`${pending} to review`}>{pending}</span>}
+            {to === "/profile" && update?.available && <span className="badge dot" aria-label="Update available" />}
           </NavLink>
         ))}
       </nav>

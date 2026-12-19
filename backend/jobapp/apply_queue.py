@@ -56,6 +56,7 @@ NOT_EASY_APPLY = "Not Easy Apply \u2014 apply on the company site"
 AUTO_RETRIES = 2
 RETRY_DELAYS = (timedelta(minutes=10), timedelta(minutes=30))
 PAUSED = "Paused"
+UPDATE_RECHECK_SECONDS = 60
 OUTSIDE_HOURS = "Outside active hours"
 CAP_REACHED = "Daily cap reached"
 TAKEOVER_RESTART = "take-over ended by restart"
@@ -196,8 +197,10 @@ class ApplyQueue:
         browser: BrowserManager | None = None,
         apply_timeout: float = APPLY_TIMEOUT_SECONDS,
         takeovers: TakeoverRegistry | None = None,
+        updating: Callable[[], bool] | None = None,
     ) -> None:
         self._session_factory = session_factory
+        self._updating = updating or (lambda: False)  # an app update is under way: start nothing new
         self._adapters = {name: a for name, a in adapters.items() if supports_apply(a)}
         self._locks = locks
         self._rng = rng or random.Random()
@@ -324,6 +327,9 @@ class ApplyQueue:
     def is_applying(self, portal: str) -> bool:
         return portal in self._applying
 
+    def any_applying(self) -> bool:
+        return bool(self._applying)
+
     @staticmethod
     def queued_count(session: Session, portal: str) -> int:
         return session.scalar(
@@ -381,6 +387,8 @@ class ApplyQueue:
         """Apply to at most one job. Returns when the queue should run next, or None."""
         now = now_utc()
         ps = _portal_settings(session, portal)
+        if self._updating():  # the app restarts soon: an application cut off mid-submit can't be retried safely
+            return now + timedelta(seconds=UPDATE_RECHECK_SECONDS)
         hold = _hold(session, portal, now)
         if hold == OUTSIDE_HOURS:
             return now + timedelta(seconds=seconds_until_active(ps, now, self._rng))

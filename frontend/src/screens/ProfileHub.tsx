@@ -11,6 +11,7 @@ import type { ApifyConnection, AppSettings, Connections, Home, PortalHealth, Por
 import { NotificationSettings } from "../components/NotificationSettings";
 import { ThemeControl } from "../components/ThemeControl";
 import { useToast } from "../components/ToastHost";
+import { AppUpdates } from "../components/AppUpdates";
 
 /** `GET /api/resume`: the resume file the app applies with. */
 interface ResumeInfo {
@@ -593,6 +594,7 @@ function AppCard() {
         <ThemeControl />
       </div>
       <NotificationSettings />
+      <AppUpdates />
       <SettingsLink to="/help" title="Help & questions" meta="How things work, and ask a question" />
     </HubCard>
   );
