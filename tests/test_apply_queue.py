@@ -1016,3 +1016,18 @@ async def test_watchdog_fails_a_stuck_apply_and_never_retries_it(session, make_a
     assert "stuck" in (stuck.last_error or "").lower()
     assert [e.kind for e in _events(session, app.id, "failed")] == ["failed"]
     assert "naukri" not in q._running and q.scheduled[-1][0] == "naukri"
+
+
+async def test_an_app_update_holds_new_applications(session, make_application, make_queue):
+    app = make_application(status="queued")
+    adapter = FakeApplyAdapter()
+    updating = [True]
+    q = make_queue(adapter, updating=lambda: updating[0])
+    await q._run("naukri")
+    assert adapter.applied == [] and _status(session, app) == "queued"
+    assert q.scheduled and q.scheduled[-1][0] == "naukri"  # it looks again in a minute
+    updating[0] = False
+    session.get(PortalState, "naukri").next_apply_at = None
+    session.commit()
+    await q._run("naukri")
+    assert adapter.applied == [app.job_id]

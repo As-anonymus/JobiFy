@@ -1,6 +1,6 @@
 # JobiFy
 
-**Version 1.9.5** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
+**Version 1.10.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
 
 **Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
 profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
@@ -165,6 +165,19 @@ tail -f data/logs/server.out.log data/logs/server.err.log
 | `JOBAPP_OWNER_EMAIL` | The only Google account allowed to sign in. |
 | `JOBAPP_GOOGLE_CLIENT_ID` | OAuth client ID from step 4. |
 | `JOBAPP_PUBLIC_BASE_URL` | `http://127.0.0.1:8000` (default) or your Tailscale URL. |
+
+### Updating
+
+From 1.10.0 on, update from the app: **Profile › App updates › Update & restart** (a dot on the Profile tab
+says when one is ready). It backs up your data, holds new applications, rebuilds, restarts, and goes back to the
+previous version by itself if the new one doesn't start. It needs a `git clone` install running as the
+background service, with no local edits.
+
+By hand (and once, to get to 1.10.0):
+
+```bash
+git pull && scripts/update.sh
+```
 
 ### 9. Phone access (optional)
 

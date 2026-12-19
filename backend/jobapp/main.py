@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,9 +13,10 @@ from jobapp import auth, db
 from jobapp.portal_signin import PortalSignIn
 from jobapp.site_takeover import SiteTakeover
 from jobapp.takeover import TakeoverRegistry
-from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, mail as mail_api, connections as connections_api, help as help_api, takeover as takeover_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api, greenhouse as greenhouse_api, companies as companies_api
+from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, mail as mail_api, connections as connections_api, help as help_api, takeover as takeover_api, update as update_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api, greenhouse as greenhouse_api, companies as companies_api
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
+from jobapp.updater import Updater
 from jobapp.browser import BrowserManager
 from jobapp.portals.apify_sources import CareersSource, IndeedJobsSource, LinkedInJobsSource, LinkedInPostsSource
 from jobapp.portals.linkedin.adapter import LinkedInAdapter
@@ -36,6 +38,8 @@ from jobapp import push
 from jobapp.resume_versions import seed_v1
 
 log = logging.getLogger(__name__)
+UPDATE_FIRST_CHECK_SECONDS = 5 * 60
+UPDATE_CHECK_EVERY_SECONDS = 24 * 60 * 60
 
 
 def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
@@ -71,12 +75,14 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        update_check = None
         try:
             if settings.scheduler_enabled:
                 locks = PortalLocks()
                 app.state.apply_queue = ApplyQueue(lambda: Session(engine), apply_adapters, locks, browser=browser,
                                                    screenshots_dir=settings.data_dir / "screenshots",
-                                                   takeovers=app.state.takeovers)
+                                                   takeovers=app.state.takeovers,
+                                                   updating=app.state.updater.busy)
                 app.state.scheduler = ScanScheduler(lambda: Session(engine), {**adapters, **sources}, browser=browser,
                                                     locks=locks, after_scan=app.state.apply_queue.kick)
                 app.state.link_checker = LinkChecker(lambda: Session(engine), browser, locks,
@@ -90,8 +96,11 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                 app.state.inbox.start()
                 app.state.link_checker.start()
                 app.state.scheduler.start()
+                update_check = asyncio.create_task(_daily_update_check(app.state.updater))
             yield
         finally:
+            if update_check is not None:
+                update_check.cancel()
             # Cancel in-flight scans and applies before Chrome goes away; each step on its own,
             # so one failure does not skip the rest.
             for worker in (app.state.scheduler, app.state.link_checker, app.state.mail_worker,
@@ -112,6 +121,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.portals = [*adapters, *sources]
     app.state.apify_http = apify_http
     app.state.scheduler = None
+    app.state.updater = Updater(settings.data_dir)
     app.state.apply_queue = None
     app.state.takeovers = TakeoverRegistry()
     app.state.site_takeover = SiteTakeover(lambda: Session(engine), browser, app.state.takeovers)
@@ -153,15 +163,29 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(greenhouse_api.router)
     app.include_router(connections_api.router)
     app.include_router(takeover_api.router)
+    app.include_router(update_api.router)
     app.include_router(push_api.router)
     app.include_router(help_api.router)
 
     @app.get("/api/health")
-    def health() -> dict[str, bool]:
-        return {"ok": True}
+    def health() -> dict:
+        # The version lets the update helper (and the open page) see that the new code is the one running.
+        return {"ok": True, "version": app.state.updater.status_version()}
 
     _mount_frontend(app, settings.frontend_dist)
     return app
+
+
+async def _daily_update_check(updater: Updater) -> None:
+    """Fetch the upstream branch a few minutes after start, then once a day, so Profile can show an update."""
+    await asyncio.sleep(UPDATE_FIRST_CHECK_SECONDS)
+    while True:
+        try:
+            if updater.status()["mode"] == "git":
+                await asyncio.to_thread(updater.fetch)
+        except Exception:
+            log.exception("update check failed")
+        await asyncio.sleep(UPDATE_CHECK_EVERY_SECONDS)
 
 
 def _mount_frontend(app: FastAPI, dist: Path) -> None:

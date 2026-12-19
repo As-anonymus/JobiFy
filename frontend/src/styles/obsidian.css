@@ -560,3 +560,21 @@ input[type=range]::-webkit-slider-thumb { background: var(--pri); }
 .tele-btn { padding: 10px 4px; border-radius: inherit; }
 .tele-btn:disabled { cursor: default; }
 .tele-btn:not(:disabled):active { transform: scale(.97); }
+
+/* v1.10.0 App updates (Profile › App): what's new, progress while it runs, and a dot on the Profile tab. */
+.upd-dot, .badge.dot { display: inline-block; width: 8px; height: 8px; min-width: 0; padding: 0; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.upd-dot { margin-left: 6px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.badge.dot { left: calc(50% + 8px); top: 6px; }
+.upd .fold-body { display: flex; flex-direction: column; gap: 10px; }
+.upd-state { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-ctl); font-size: var(--fs-1); background: var(--surface2); color: var(--text); }
+.upd-state.ok { background: color-mix(in srgb, var(--go) 14%, transparent); }
+.upd-state.bad { background: var(--stop-soft, color-mix(in srgb, var(--stop) 14%, transparent)); }
+.spinner { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: upd-spin .8s linear infinite; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+.upd-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 260px; overflow: auto; }
+.upd-changes > li { padding: 10px 12px; border-radius: var(--radius-ctl); background: var(--surface2); }
+.upd-v { font-family: var(--mono); font-size: var(--fs-1); font-weight: 600; margin-bottom: 4px; }
+.upd-changes ul { margin: 0; padding-left: 16px; font-size: var(--fs-1); color: var(--muted); line-height: 1.45; }
+.upd-why { margin: 0; }
+.bad-text { color: var(--stop-text); }
