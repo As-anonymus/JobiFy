@@ -93,7 +93,8 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\install-agent.ps1 `
 
 | Task | Command |
 |---|---|
-| Restart (after an update) | `powershell -ExecutionPolicy Bypass -File scripts\windows\restart.ps1` |
+| Update | Profile › App updates › **Update & restart** (from 1.10.0). By hand: `git pull; powershell -ExecutionPolicy Bypass -File scripts\windows\update.ps1` |
+| Restart | `powershell -ExecutionPolicy Bypass -File scripts\windows\restart.ps1` |
 | Remove the background task | `powershell -ExecutionPolicy Bypass -File scripts\windows\uninstall-agent.ps1` |
 | Read the logs | `Get-Content data\logs\server.err.log -Tail 50 -Wait` |
 
