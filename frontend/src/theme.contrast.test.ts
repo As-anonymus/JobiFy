@@ -60,10 +60,10 @@ test("status tokens meet AA in light and dark", () => {
 
 test("spacing, radius and shadow tokens use the design values", () => {
   expect([1, 2, 3, 4, 5, 6].map((i) => shared[`--space-${i}`])).toEqual(["4px", "8px", "16px", "24px", "32px", "48px"]);
-  expect(shared["--radius-card"]).toBe("12px");
-  expect(shared["--radius-ctl"]).toBe("8px");
+  expect(shared["--radius-card"]).toBe("16px"); // rounded-2xl cards
+  expect(shared["--radius-ctl"]).toBe("12px"); // rounded-xl controls
   expect(shared["--radius-chip"]).toBe("999px");
-  expect(shared["--shadow-card"]).toBe("var(--lift)"); // panels sit on the grid by fill and a faint lift, not an outline
+  expect(shared["--shadow-card"]).toBe("var(--lift)"); // cards carry a hairline border (--card-border) plus the theme's lift (none in dark)
 });
 
 test("the button focus ring layers on each variant's own shadow instead of replacing it", () => {
@@ -80,27 +80,29 @@ test("each theme sets color-scheme so iOS draws pickers and selects to match", (
   expect(darkSrc).toMatch(/(^|[\s;])color-scheme:\s*dark\s*;/);
 });
 
-test("dark uses the dispatch-board palette", () => {
-  expect(dark["--bg"]).toBe("#10151c"); // board
-  expect(dark["--surface"]).toBe("#18202a"); // panel
-  expect(dark["--surface2"]).toBe("#1f2833"); // panel-2
-  expect(dark["--line"]).toBe("#29323f"); // rule
-  expect(dark["--text"]).toBe("#e8ecf1"); // chalk
-  expect(dark["--muted"]).toBe("#8d98a7"); // dust
-  expect(dark["--signal"]).toBe("#f2b33d");
-  expect(dark["--go"]).toBe("#3dd68c");
-  expect(dark["--stop"]).toBe("#ff5d4d");
-  expect(dark["--wire"]).toBe("#6cb4ff");
-  expect(dark["--accent"]).toBe(dark["--wire"]);
+test("dark uses the obsidian palette", () => {
+  expect(dark["--bg"]).toBe("#0b0b0f"); // shell
+  expect(dark["--surface"]).toBe("#121216"); // card
+  expect(dark["--text"]).toBe("#f4f4f5"); // zinc-100
+  expect(dark["--muted"]).toBe("#a1a1aa"); // zinc-400
+  expect(dark["--faint"]).toBe("#71717a"); // zinc-500
+  expect(dark["--accent"]).toBe("#818cf8"); // indigo-400
+  expect(dark["--border"]).toBe("rgba(255,255,255,.07)");
+  expect(dark["--go"]).toBe("#34d399");
+  expect(dark["--stop"]).toBe("#fb7185");
+  expect(dark["--signal"]).toBe("#fbbf24");
+  expect(dark["--wire"]).toBe(dark["--accent"]);
 });
 
-test("light uses the dispatch-board palette, with signal darkened when it is text", () => {
-  expect(light["--bg"]).toBe("#eef1f4");
+test("light uses the editorial palette, with amber darkened when it is text", () => {
+  expect(light["--bg"]).toBe("#fafaf7");
   expect(light["--surface"]).toBe("#ffffff");
-  expect(light["--text"]).toBe("#121820");
-  expect(light["--muted"]).toBe("#566173");
-  expect(light["--signal"]).toBe("#f2b33d");
-  expect(light["--signal-text"]).toBe("#8a5a00");
+  expect(light["--text"]).toBe("#18181b");
+  expect(light["--muted"]).toBe("#52525b");
+  expect(light["--accent"]).toBe("#4f46e5"); // indigo-600
+  expect(light["--border"]).toBe("rgba(24,24,27,.07)");
+  expect(light["--signal"]).toBe("#f59e0b");
+  expect(light["--signal-text"]).toBe("#a3480a");
 });
 
 test("no gradient washes in the theme tokens", () => {
@@ -116,7 +118,7 @@ const TEXT_PAIRS: [string, string][] = [
   ["--ok-text", "--ok-soft"], ["--ok-text", "--surface"], ["--warn-text", "--warn-soft"], ["--warn-text", "--surface"],
   ["--bad-text", "--bad-soft"], ["--bad-text", "--surface"],
   ["--st-applied", "--surface2"], ["--st-interview", "--surface2"], ["--st-offer", "--surface2"], ["--st-rejected", "--surface2"], ["--st-needs", "--surface2"],
-  ["--on-accent", "--accent"], ["--on-accent", "--violet"],
+  ["--on-accent", "--accent"], ["--on-accent", "--violet"], ["--on-pri", "--pri"], ["--on-seg", "--seg-on"],
   ["--on-signal", "--signal"], ["--signal-text", "--signal-soft"], ["--signal-text", "--surface"], ["--signal-text", "--surface2"],
   ["--go-text", "--go-soft"], ["--go-text", "--surface"], ["--stop-text", "--stop-soft"], ["--stop-text", "--surface"],
   ["--wire-text", "--wire-soft"], ["--wire-text", "--surface"], ["--dust", "--panel-2"], ["--chalk", "--board"],

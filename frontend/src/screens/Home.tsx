@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { Bell, ChevronDown, BriefcaseBusiness, CalendarCheck, MessageSquareReply, Sparkles } from "lucide-react";
 import { Skeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
@@ -103,9 +103,9 @@ const questionsText = (n: number) => (n === 0 ? "Questions to answer" : n === 1 
 type Tone = "needs" | "failed" | "reply" | "idle";
 
 /** One row of Needs you or of the emails list: a status rail on the left, a tag, the job, why, and what to do. */
-function NeedCard({ tone = "needs", chip, title, sub, why, action }: { tone?: Tone; chip: string; title: string; sub: string; why: string; action: ReactNode }) {
+function NeedCard({ tone = "needs", login, chip, title, sub, why, action }: { tone?: Tone; login?: boolean; chip: string; title: string; sub: string; why: string; action: ReactNode }) {
   return (
-    <li className={`need rail-${tone}`}>
+    <li className={`need rail-${tone}${login ? " need-login" : ""}`}>
       <span className={`tag t-${tone}`}>{chip}</span>
       <div className="t">{title}</div>
       <div className="sub">{sub}</div>
@@ -153,42 +153,39 @@ function siteState(p: PortalHealth, paused: boolean): { text: string; tone: stri
   return { text: "Waiting", tone: "" };
 }
 
-const MAX_COLS = 40; // past this many slots a run wraps onto a second line
+/** The dot beside a site's name: emerald while it runs (pulsing when busy), amber while it waits, rose when it needs the
+ * owner or stopped, zinc when paused. */
+function siteDot(p: PortalHealth, paused: boolean): string {
+  if (p.health === "needs_login" || p.health === "needs_token" || p.health === "error") return "bad";
+  if (paused || p.paused || p.health === "paused") return "off";
+  if (p.applying || p.scanning) return "ok live";
+  if (p.queued > 0) return "ok";
+  return "warn";
+}
 
-/** The dispatch board: one line per job site, one mark per application today, coloured by how it went. The marks
- * drop in once when Home opens (not on every poll); with reduced motion they are simply there. */
+/** The dispatch board: one line per job site with its state, today's count against the daily cap and a thin bar for
+ * it; the finders (no applies) say how many new jobs they found. The bars grow in once when Home opens. */
 function DispatchBoard({ portals, cards, paused, labelledBy }: { portals: PortalHealth[]; cards: ApplicationCard[]; paused: boolean; labelledBy: string }) {
-  const [dropping, setDropping] = useState(true);
-  useEffect(() => {
-    const t = window.setTimeout(() => setDropping(false), 1200);
-    return () => window.clearTimeout(t);
-  }, []);
   const apply = portals.filter((p) => isApplyPortal(p.portal));
   const finders = portals.filter((p) => !isApplyPortal(p.portal));
-  const rows = apply.map((p) => ({ p, ticks: siteTicks(p, cards) }));
-  const cols = Math.min(MAX_COLS, Math.max(20, ...rows.map((r) => r.ticks.length)));
-  const totalTicks = rows.reduce((n, r) => n + r.ticks.length, 0) || 1;
-  let seen = 0;
   return (
-    <section className={`board span2${dropping ? " drop" : ""}`} aria-labelledby={labelledBy} style={{ "--cols": cols } as CSSProperties}>
+    <section className="board span2" aria-labelledby={labelledBy}>
       <ul className="bd-rows">
-        {rows.map(({ p, ticks }) => {
+        {apply.map((p) => {
+          const ticks = siteTicks(p, cards);
           const name = portalName(p.portal);
           const st = siteState(p, paused);
+          const dot = siteDot(p, paused);
           const stop = ticks.filter((t) => t === "stop").length;
           const sig = ticks.filter((t) => t === "sig").length;
-          const start = seen;
-          seen += ticks.length;
+          const pct = p.daily_apply_cap > 0 ? Math.min(100, Math.round((p.applied_today / p.daily_apply_cap) * 100)) : 0;
           return (
             <li key={p.portal} className="bd-row">
+              <span className={`bd-dot ${dot}`} aria-hidden="true" />
               <span className="bd-site">{name}</span>
               <span className={`bd-st ${st.tone}`}>{st.text}</span>
-              <span className="bd-n" aria-hidden="true"><b>{p.applied_today}</b>/{p.daily_apply_cap}</span>
-              <span className="bd-ticks" aria-hidden="true">
-                {ticks.map((t, i) => (
-                  <i key={i} className={`bd-t ${t}`} style={{ "--d": `${Math.round(((start + i) / totalTicks) * 300)}ms` } as CSSProperties} />
-                ))}
-              </span>
+              <span className="bd-n" aria-hidden="true">{p.applied_today}/{p.daily_apply_cap}</span>
+              <span className={`bd-bar ${dot.split(" ")[0]}`} aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
               <span className="sr-only">
                 {`${name}: ${p.applied_today} sent${stop ? `, ${stop} failed` : ""}${sig ? `, ${sig} waiting for you` : ""}, cap ${p.daily_apply_cap} a day.`}
               </span>
@@ -200,6 +197,7 @@ function DispatchBoard({ portals, cards, paused, labelledBy }: { portals: Portal
           const found = p.funnel?.new ?? p.last_new;
           return (
             <li key={p.portal} className="bd-row finder">
+              <span className={`bd-dot ${siteDot(p, paused)}`} aria-hidden="true" />
               <span className="bd-site">{portalName(p.portal)}</span>
               <span className={`bd-st ${st.tone}`}>{st.text}</span>
               <span className="bd-find">{`${found} new today`}</span>
@@ -207,14 +205,6 @@ function DispatchBoard({ portals, cards, paused, labelledBy }: { portals: Portal
           );
         })}
       </ul>
-      {rows.length > 0 && (
-        <ul className="bd-key" aria-label="What the marks mean">
-          <li><i className="bd-t go" aria-hidden="true" />sent</li>
-          <li><i className="bd-t stop" aria-hidden="true" />failed</li>
-          <li><i className="bd-t sig" aria-hidden="true" />needs you</li>
-          <li><i className="bd-t empty" aria-hidden="true" />left today</li>
-        </ul>
-      )}
     </section>
   );
 }
@@ -474,6 +464,7 @@ export default function Home() {
   const loggedOut = worker.portals.filter((p) => p.health === "needs_login");
   const needsToken = worker.portals.filter((p) => p.health === "needs_token");
   const needCount = needs_you.length + loggedOut.length + needsToken.length;
+  const failedCount = data.needs_counts?.failed ?? needs_you.filter((c) => c.status === "failed").length;
   const name = data.owner_name?.trim() || "";
   const status = worker.paused ? "Paused" : worker.portals.some((p) => p.scanning || p.portal in watch) ? "Scanning" : "Running";
   const m = data.metrics;
@@ -484,6 +475,10 @@ export default function Home() {
       <header className="home-head">
         <div className="top">
           <h2 className="t-title">{greeting()}{name ? `, ${name}` : ""}</h2>
+          <span className={`status-pill ${status.toLowerCase()}`}>
+            <span className={`dot ${worker.paused ? "warn" : "ok"}${status === "Scanning" ? " live" : ""}`} aria-hidden="true" />
+            {status}
+          </span>
           <div className="bell-wrap" ref={bellRef}>
             <button
               type="button"
@@ -531,13 +526,16 @@ export default function Home() {
             {worker.paused ? "Resume" : "Pause"}
           </button>
         </div>
-        <p className="bd-head" id={boardId}><span>{appliedToday} sent today.</span> <span>{needLine}</span></p>
-        <div className="conn">
-          <span className={`status-pill ${status.toLowerCase()}`}>
-            {status === "Scanning" ? <span className="spin-ring" aria-hidden="true" /> : <span className={`dot ${worker.paused ? "warn" : "ok"}`} aria-hidden="true" />}
-            {status}
-          </span>
-          <span>{data.last_synced_at ? `Last synced ${relativeTime(data.last_synced_at)} ago` : "Not synced yet"}</span>
+        <p className="bd-head" id={boardId}><span>{appliedToday} sent today.</span> <span className="muted">{needLine}</span></p>
+        <ul className="tele" aria-label="Today">
+          <li><b>{appliedToday}</b><span>Sent</span></li>
+          <li className="bad"><b>{failedCount}</b><span>Failed</span></li>
+          <li className="warn"><b>{needCount}</b><span>Needs</span></li>
+          <li className="acc"><b>{Math.max(0, dailyCap - appliedToday)}</b><span>Left</span></li>
+        </ul>
+        <div className="sec-row">
+          <span className="sec-label" aria-hidden="true">Dispatch board</span>
+          <span className="sec-aside">{data.last_synced_at ? `Last synced ${relativeTime(data.last_synced_at)} ago` : "Not synced yet"}</span>
         </div>
       </header>
 
@@ -555,6 +553,7 @@ export default function Home() {
             {loggedOut.map((p) => (
               <NeedCard
                 key={`login-${p.portal}`}
+                login
                 chip="Logged out"
                 title={portalName(p.portal)}
                 sub={p.portal === "linkedin" ? LINKEDIN_LOGIN_MESSAGE : "Needs you to sign in: tap Sign in"}

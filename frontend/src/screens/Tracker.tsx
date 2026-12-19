@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Link } from "react-router-dom";
+import { Mail } from "lucide-react";
 import { apiGet, apiSend } from "../api/client";
 import { MOVED, NEXT } from "../api/status";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
@@ -208,12 +209,13 @@ function TrackerCard({ card, group, onStatus }: { card: ApplicationCard; group: 
   );
 }
 
-function Group({ label, cards, group, onStatus }: { label: string; cards: ApplicationCard[]; group: GroupKey | null; onStatus: (c: ApplicationCard) => void }) {
+function Group({ label, dot, cards, group, onStatus }: { label: string; dot: string; cards: ApplicationCard[]; group: GroupKey | null; onStatus: (c: ApplicationCard) => void }) {
   const id = useId();
   const collapse = useCollapseExit<HTMLUListElement>();
   return (
     <section className="tr-group" aria-labelledby={id}>
       <h3 id={id}>
+        <span className={`st-dot d-${dot}`} aria-hidden="true" />
         {label} <span className="n">{cards.length}</span>
       </h3>
       {cards.length > 0 && (
@@ -306,7 +308,9 @@ export default function Tracker() {
     <div className={`screen tracker${board ? " board" : ""}`} ref={scroll.ref} onScroll={scroll.onScroll}>
       <div className="tr-head">
         <h2>Tracker</h2>
+        {data && <span className="tr-shown">{items.length} shown</span>}
         <Link to="/tracker/mail" className="pill tr-mail">
+          <Mail size={14} aria-hidden="true" />
           Mail{mailCount ? ` ${mailCount}` : ""}
         </Link>
         {wide && (
@@ -367,10 +371,10 @@ export default function Tracker() {
         <>
           {!only && STAGES.map((st) => {
             const cards = stageCards(inProgress, st.key);
-            return cards.length > 0 && <Group key={st.key} label={st.label} cards={cards} group={null} onStatus={setSheetFor} />;
+            return cards.length > 0 && <Group key={st.key} label={st.label} dot={st.key} cards={cards} group={null} onStatus={setSheetFor} />;
           })}
           {GROUPS.filter((g) => !only || g.key === only.key).map((g) => (
-            <Group key={g.key} label={g.label} cards={items.filter((c) => c.status === g.key)} group={g.key} onStatus={setSheetFor} />
+            <Group key={g.key} label={g.label} dot={g.key} cards={items.filter((c) => c.status === g.key)} group={g.key} onStatus={setSheetFor} />
           ))}
         </>
       )}
