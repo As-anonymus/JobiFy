@@ -230,6 +230,22 @@ describe("Home header", () => {
   });
 });
 
+describe("Home today tiles", () => {
+  test("show sent of matched, ready to send, replies and needs you (no daily-cap 'Left')", async () => {
+    const naukri = { ...NAUKRI_PORTAL, applied_today: 4, queued: 6 };
+    const wd = { ...NAUKRI_PORTAL, portal: "workday", applied_today: 1, queued: 2 };
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...HOME_FIXTURE, today: { ...HOME_FIXTURE.today, matched: 23, replies: 2 },
+      worker: { paused: false, portals: [naukri, wd] }, needs_you: [CARD_NEEDS_ANSWER] } });
+    renderHome();
+    const tiles = await screen.findByRole("list", { name: "Today" });
+    expect(within(tiles).getByText("of 23 matched")).toBeInTheDocument();
+    expect(within(tiles).getByText("8")).toBeInTheDocument(); // 6 + 2 queued
+    expect(within(tiles).getByText("Replies")).toBeInTheDocument();
+    expect(within(tiles).getByRole("button", { name: /Needs you/ })).toBeInTheDocument();
+    expect(within(tiles).queryByText("Left")).toBeNull();
+  });
+});
+
 describe("Home Needs you", () => {
   test("a needs-answer card links to the job's details to answer", async () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [CARD_NEEDS_ANSWER] } });

@@ -549,3 +549,12 @@ input[type=range]::-webkit-slider-thumb { background: var(--pri); }
   .sticky-bar { margin-bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .tabs .tab-ind { transition: none; } }
+
+/* v1.9.2 today tiles: a number, a label and one quiet line of context; Needs you is a button to its list. */
+.tele small { font-size: 10.5px; color: var(--faint); line-height: 1.2; text-align: center; }
+.tele .ok b { color: var(--go-text, var(--go)); }
+.tele-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; color: inherit; font: inherit; }
+.tele li:has(.tele-btn) { padding: 0; }
+.tele-btn { padding: 10px 4px; border-radius: inherit; }
+.tele-btn:disabled { cursor: default; }
+.tele-btn:not(:disabled):active { transform: scale(.97); }
