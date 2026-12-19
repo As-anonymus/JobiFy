@@ -7,6 +7,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-19
+
+### Added
+- Jobs whose "company site" is really Workday or Greenhouse now go to that robot's queue: Greenhouse short
+  links (`grnh.se`), company careers pages that embed a Greenhouse board (`?gh_jid=`, confirmed with Greenhouse's
+  public Job Board API before it counts) and Workday's other host (`wd1.myworkdaysite.com`) are recognised when a
+  scan finds the job and when LinkedIn or Naukri says "apply on the company site".
+
+### Fixed
+- A Greenhouse board added from a job with no company name is named after the board instead of left blank.
+
 ## [1.10.1] - 2026-12-19
 
 ### Fixed

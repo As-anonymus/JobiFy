@@ -18,7 +18,7 @@ from .duplicates import find_twin
 from .ingest import absorb_invite, count_filtered, is_invite, already_stored, remember_seen, select_new_matches, store_match
 from .funnel import notify_if_stuck
 from .matching import evaluate, reject_reason
-from . import push
+from . import handoff_links, push
 from .locks import PortalLocks
 from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile, ScanLog
 from .pacing import is_active, next_scan_delay, seconds_until_active
@@ -79,7 +79,7 @@ STOP_TIMEOUT_SECONDS = 15
 async def _details(adapter: PortalAdapter, posting: JobPosting) -> JobDetail:
     """Fetch the detail page; on anything but a login wall, use the posting's own text."""
     try:
-        return await adapter.fetch_details(posting)
+        detail = await adapter.fetch_details(posting)
     except PortalNeedsLogin:
         raise
     except Exception:
@@ -87,6 +87,9 @@ async def _details(adapter: PortalAdapter, posting: JobPosting) -> JobDetail:
                     posting.portal_job_id, exc_info=True)
         return JobDetail(description=posting.description, emails=extract_emails(posting.description),
                          complete=False)
+    # A Workday or Greenhouse job behind a short link or a company page: its robot's address, so it queues there.
+    url = await handoff_links.canonical(detail.external_url, posting.company)
+    return detail if url == detail.external_url else replace(detail, external_url=url)
 
 
 def _next_month_start(now: datetime) -> datetime:

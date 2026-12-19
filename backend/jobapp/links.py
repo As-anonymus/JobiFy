@@ -14,7 +14,7 @@ import httpx
 log = logging.getLogger(__name__)
 
 SHORTENERS = ("lnkd.in",)
-TRACKERS = ("doubleclick.net", "t.co", "bit.ly", "tinyurl.com", "rebrand.ly", "shorturl.at")
+TRACKERS = ("doubleclick.net", "grnh.se", "t.co", "bit.ly", "tinyurl.com", "rebrand.ly", "shorturl.at")
 TIMEOUT_SECONDS = 20.0
 MAX_HOPS = 8
 _LNKD_TARGET = re.compile(r'<a\b[^>]*data-tracking-control-name="external_url_click"[^>]*>', re.I)

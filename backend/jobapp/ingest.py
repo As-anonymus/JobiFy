@@ -141,7 +141,7 @@ def _upsert_greenhouse_company(session: Session, external_url: str, name: str, s
     exists = session.scalar(select(GreenhouseCompany.id).where(GreenhouseCompany.token == job.token,
                                                                GreenhouseCompany.api_host == job.api_host))
     if exists is None:
-        session.add(GreenhouseCompany(name=name, token=job.token, api_host=job.api_host, source=source))
+        session.add(GreenhouseCompany(name=name or job.token, token=job.token, api_host=job.api_host, source=source))
 
 
 def upsert_handoff_company(session: Session, url: str, name: str, source: str) -> None:
