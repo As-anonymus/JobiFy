@@ -14,7 +14,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import mailer, push
+from . import handoff_links, mailer, push
 from .answers import AnswerBank
 from .browser import BrowserManager
 from .locks import PortalLocks
@@ -449,6 +449,12 @@ class ApplyQueue:
         finally:
             self._applying.discard(portal)
             self._phase[portal] = ("work", self._monotonic())
+        if isinstance(result, ApplyResult) and result.external_url:
+            # "Apply on company site" that is really Workday / Greenhouse: hand it to that robot.
+            company = session.scalar(select(Job.company).join(Application).where(Application.id == app_id)) or ""
+            url = await handoff_links.canonical(result.external_url, company)
+            if url != result.external_url:
+                result = replace(result, external_url=url)
 
         if takeover is not None and (result is _CANCELLED or takeover.reason in ("cancel", "timeout")):
             # Cancel / idle timeout: back to the status it had, with nothing recorded as an outcome
