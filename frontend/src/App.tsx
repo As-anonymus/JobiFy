@@ -20,6 +20,7 @@ import WorkdayCompanies from "./screens/WorkdayCompanies";
 import GreenhouseCompanies from "./screens/GreenhouseCompanies";
 import CompanyPage from "./screens/CompanyPage";
 import { TabBar } from "./components/TabBar";
+import { TopBar } from "./components/TopBar";
 import { Sidebar } from "./components/Sidebar";
 import { useMedia } from "./components/nav";
 import { Skeleton } from "./components/Skeleton";
@@ -67,6 +68,7 @@ export function AppRoutes() {
     <ToastHost>
     <div className="shell">
       {wide && <Sidebar />}
+      {!wide && <TopBar />}
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/review" element={<Review />} />

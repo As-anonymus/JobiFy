@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-19
+
+### Changed
+- **New look: Obsidian dark and Editorial light.** Every screen follows one calm design system: near-black obsidian
+  surfaces with hairline borders in dark, warm paper with white cards in light, Inter throughout with monospace
+  for small labels and numbers, and indigo for actions.
+  - A top bar with the JobiFy mark, the version and a one-tap light/dark switch.
+  - Home: "N sent today" with what needs you beside it, four tiles (Sent, Failed, Needs, Left) and each job site
+    as a row with its status, count and a thin progress bar. Items that need you are clear cards.
+  - Tracker: stage dots on each group, cleaner cards, and match scores as small colored badges.
+  - Pills, segmented controls, sheets, toasts and the bottom navigation restyled to match. Nothing was removed.
+
 ## [1.8.0] - 2026-12-19
 
 ### Changed

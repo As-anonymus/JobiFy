@@ -4,23 +4,8 @@
 /* ---------- Home: header and headline ---------- */
 .home-head { display: block; margin: 0; }
 
-/* One large thin circle behind the headline, cropped by the screen's top and right edges and
-   closing above the board (so no stray arc shows in the gutter beside it).
-   The box sits inside the screen's padding (so nothing scrolls sideways); the circle is an SVG mask filled
-   with --ring-line. It drifts a few px once on load, then stays still. The board (positioned, later) covers it. */
-.home-head { position: relative; isolation: isolate; }
-.home-head::before {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
-  top: calc(-16px - env(safe-area-inset-top)); right: -16px; width: 300px; height: 200px;
-  background: var(--ring-line);
-  --ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'%3E%3Ccircle cx='210' cy='-20' r='200' fill='none' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E");
-  -webkit-mask: var(--ring) no-repeat right 0 top 0 / 300px 200px; mask: var(--ring) no-repeat right 0 top 0 / 300px 200px;
-  animation: ring-drift 1.2s cubic-bezier(.2,.7,.2,1) both;
-}
+.home-head { position: relative; }
 .home .board { position: relative; }
-@keyframes ring-drift { from { opacity: 0; -webkit-mask-position: right -10px top 8px; mask-position: right -10px top 8px; } }
-@media (min-width: 900px) { .home-head::before { right: -24px; } }
-@media (prefers-reduced-motion: reduce) { .home-head::before { animation: none; } }
 .home-head .top { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; }
 .home-head h2 { flex: 1; min-width: 0; margin: 0; font-family: var(--font); font-size: var(--fs-3); line-height: 1.3; font-weight: 500; letter-spacing: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-head .pill.sec { background: var(--fill); }

@@ -1,85 +1,89 @@
-/* Type: Bricolage Grotesque (display, condensed via the wdth axis) and Instrument Sans (text). Latin subset only, self-hosted and bundled. */
-@font-face { font-family: "Bricolage Grotesque Variable"; font-style: normal; font-display: swap; font-weight: 200 800; font-stretch: 75% 100%; src: url(../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wdth-normal.woff2) format("woff2-variations"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: "Instrument Sans Variable"; font-style: normal; font-display: swap; font-weight: 400 700; src: url(../node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2) format("woff2-variations"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* Type: Inter (variable, latin subset, self-hosted and bundled) for everything; the system mono for small labels and numbers. */
+@font-face { font-family: "Inter Variable"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2) format("woff2-variations"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
-/* Shared, theme-independent tokens. The "dispatch board": dense rows, a status rail on each, colour only ever means a status. */
+/* Shared, theme-independent tokens. "Obsidian Dark / Editorial Light": hairline-bordered cards on a flat shell,
+   a zinc text scale, one indigo accent; colour otherwise only names a status (emerald, amber, rose, sky). */
 :root {
-  /* Spacing, shape. Panels 12px (the board and sheets 14px), controls 8px, small status tags fully round.
-     Panels sit on the dot grid by fill and a faint lift (--lift, per theme), not by an outline. */
+  /* Spacing, shape. Cards 16px (rounded-2xl), controls 12px (rounded-xl), pills and status tags fully round. */
   --space-1:4px; --space-2:8px; --space-3:16px; --space-4:24px; --space-5:32px; --space-6:48px;
-  --radius-card: 12px; --radius-big: 14px; --radius-ctl: 8px; --radius-chip: 999px;
-  --shadow-card: var(--lift); --card-border: 0;
-  --rail-w: 3px;
-  /* Motion: enters ease out (fast start, soft landing), exits ease in. 160-240ms, transform and opacity only. */
-  --ease: cubic-bezier(.2,.8,.2,1); --ease-exit: cubic-bezier(.4,0,1,1); --dur: 180ms; --dur-in: 220ms; --dur-out: 180ms;
+  --radius-card: 16px; --radius-big: 20px; --radius-ctl: 12px; --radius-sm: 8px; --radius-chip: 999px;
+  --shadow-card: var(--lift); --card-border: 1px solid var(--border);
+  --rail-w: 0px; /* no status rails: status is a dot, a tag or a coloured line of text */
+  /* Motion: enters ease out, exits ease in; colour changes 300ms (theme switch), movement 160-240ms. */
+  --ease: cubic-bezier(.2,.8,.2,1); --ease-exit: cubic-bezier(.4,0,1,1); --dur: 180ms; --dur-in: 220ms; --dur-out: 180ms; --dur-color: 300ms;
   --sidebar-w: 248px; --sidebar-w-collapsed: 72px;
-  /* Type scale (px): 12 / 13 / 14 / 16 / 20 / 25 / 32. Light and precise: display at 600-650, body 14 regular. */
-  --fs-1: 12px; --fs-2: 13px; --fs-3: 14px; --fs-4: 16px; --fs-5: 20px; --fs-6: 25px; --fs-7: 32px; --fs-sec: 17px;
-  --font: "Instrument Sans Variable", "Instrument Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", "Arial Narrow", -apple-system, system-ui, sans-serif;
-  --display-wdth: 100%; /* names run at normal width; only the Home board's site names are condensed (home.css) */
-  --badge: #f2b33d; /* the "needs you" count; --on-signal text */
+  /* Type scale (px): 10 / 11 / 12 / 14 / 15 / 18 / 20 / 24 / 26. Small and precise, like the mockup. */
+  --fs-0: 10px; --fs-x: 11px; --fs-1: 12px; --fs-2: 12px; --fs-3: 14px; --fs-4: 15px; --fs-5: 20px; --fs-6: 24px; --fs-7: 26px; --fs-sec: 12px;
+  --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-display: var(--font);
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --display-wdth: 100%;
+  --pri: #5b5ef0; --pri-hover: #6f72f5; --on-pri: #ffffff; /* the filled indigo action (indigo-500, nudged for 4.5:1) */
+  --badge: #818cf8; /* the Review count on the tab bar; --on-signal text */
 }
 
-/* Light theme. */
+/* Light theme: "Editorial Light". Paper shell, white cards on zinc-900/7% hairlines. */
 [data-theme="light"] {
   color-scheme: light; /* iOS draws date pickers, selects and scrollbars to match the theme */
-  /* Plan names. */
-  --board:#eef1f4; --panel:#ffffff; --panel-2:#f5f7f9; --rule:#d9dfe6; --chalk:#121820; --dust:#566173;
-  --signal:#f2b33d; --signal-text:#8a5a00; --on-signal:#121820; --signal-soft:#fcf0d6;
-  --go:#11804e; --go-text:#0f7546; --go-soft:#e4f3ea;
-  --stop:#c4352a; --stop-text:#c4352a; --stop-soft:#fbe8e6;
-  --wire:#1d6bcf; --wire-text:#1d6bcf; --wire-soft:#ebf2fc;
-  --rail-needs:#e5a42f; --rail-sent:#11804e; --rail-failed:#c4352a; --rail-reply:#1d6bcf; --rail-idle:#a7b0bc;
-  --focus:#a86f00;
-  /* Existing names, set to the plan. */
-  --bg:#eef1f4; --phone:#ffffff; --sidebar:#ffffff; --surface:#ffffff; --surface2:#f5f7f9; --elevated:#ffffff; --line:#d9dfe6;
-  --text:#121820; --muted:#566173; --accent:#1d6bcf; --accent-soft:#ebf2fc;
-  --ok:#11804e; --ok-soft:#e4f3ea; --warn:#f2b33d; --warn-soft:#fcf0d6;
-  --bad:#c4352a; --bad-soft:#fbe8e6; --violet:#3e4a5c; --violet-soft:#e9edf1;
-  --grad:#1d6bcf; --hero:#ffffff; /* flat: no gradient washes anywhere */
-  --shadow: 0 1px 2px rgba(18,24,32,.06);
+  --board:#fafaf7; --panel:#ffffff; --panel-2:#f2f2ef; --rule:#e8e8e5; --chalk:#18181b; --dust:#52525b;
+  --signal:#f59e0b; --signal-text:#a3480a; --on-signal:#18181b; --signal-soft:#fffbeb;
+  --go:#10b981; --go-text:#047857; --go-soft:#ecfdf5;
+  --stop:#f43f5e; --stop-text:#be123c; --stop-soft:#fff1f2;
+  --wire:#4f46e5; --wire-text:#4f46e5; --wire-soft:#eef2ff;
+  --sky:#0ea5e9;
+  --rail-needs:#f59e0b; --rail-sent:#10b981; --rail-failed:#f43f5e; --rail-reply:#6366f1; --rail-idle:#a1a1aa;
+  --focus:#4f46e5;
+  --bg:#fafaf7; --outer:#f4f3ef; --phone:#fafaf7; --sidebar:#fafaf7; --surface:#ffffff; --surface2:#f2f2ef; --elevated:#ffffff; --line:#e8e8e5;
+  --border: rgba(24,24,27,.07); --border-strong: rgba(24,24,27,.16); --divider: rgba(24,24,27,.06);
+  --subtle: rgba(24,24,27,.03); --subtle-border: rgba(24,24,27,.06);
+  --text:#18181b; --muted:#52525b; --faint:#a1a1aa; --accent:#4f46e5; --accent-soft:#eef2ff; --accent-line:#c7d2fe;
+  --ok:#10b981; --ok-soft:#ecfdf5; --warn:#f59e0b; --warn-soft:#fffbeb;
+  --bad:#f43f5e; --bad-soft:#fff1f2; --violet:#3f3f46; --violet-soft:#f4f4f5;
+  --grad:#4f46e5; --hero:#ffffff;
+  --shadow: 0 1px 2px rgba(0,0,0,.03);
   --card-shadow: none;
   --btn-shadow: none;
-  --on-accent:#ffffff; --accent-press:#185bb0; --ring: rgba(242,179,61,.45);
-  --fill:#e8ecf0; --fill-press:#dde3e9; --seg-on:#ffffff;
-  /* Text on soft fills, darkened for 4.5:1 (the base colours stay for rails, dots, switches and fills). */
-  --ok-text:#0f7546; --warn-text:#8a5a00; --bad-text:#c4352a;
-  --hero-tile: rgba(18,24,32,.06);
-  --st-applied:#0f7546; --st-interview:#1d6bcf; --st-offer:#1d6bcf; --st-rejected:#566173; --st-needs:#8a5a00;
-  --skel-a:#e3e8ed; --skel-b:#eef1f4; --backdrop: rgba(18,24,32,.45);
-  --grid-dot: rgba(18,24,32,.085); --ring-line: rgba(18,24,32,.07); /* page background: dot grid and the Home ring */
-  --lift: 0 1px 2px rgba(16,24,40,.05), 0 6px 20px rgba(16,24,40,.06);
-  --rule-in: #e7ebf0; /* rules between rows inside a panel: softer than --line */
+  --on-accent:#ffffff; --accent-press:#4338ca; --ring: rgba(79,70,229,.35);
+  --fill:#eeeeeb; --fill-press:#e4e4e1; --seg-on:#18181b; --on-seg:#ffffff;
+  --ok-text:#047857; --warn-text:#a3480a; --bad-text:#be123c;
+  --hero-tile: rgba(24,24,27,.04);
+  --st-applied:#047857; --st-interview:#4f46e5; --st-offer:#a3480a; --st-rejected:#52525b; --st-needs:#a3480a;
+  --skel-a:#ececea; --skel-b:#f4f4f1; --backdrop: rgba(24,24,27,.40);
+  --lift: 0 1px 2px rgba(0,0,0,.03);
+  --rule-in: #efefec;
+  --toast-bg:#18181b; --toast-text:#ffffff; --toast-border: rgba(255,255,255,.1);
 }
 
-/* Dark theme (the default): deep blue-slate board, not neutral black. No shadows: panels sit on 1px rules. */
+/* Dark theme (the default): "Obsidian". Near-black shell, #121216 cards on white/7% hairlines, no shadows. */
 [data-theme="dark"] {
   color-scheme: dark;
-  --board:#10151c; --panel:#18202a; --panel-2:#1f2833; --rule:#29323f; --chalk:#e8ecf1; --dust:#8d98a7;
-  --signal:#f2b33d; --signal-text:#f2b33d; --on-signal:#10151c; --signal-soft:#3a2e16;
-  --go:#3dd68c; --go-text:#3dd68c; --go-soft:#14302a;
-  --stop:#ff5d4d; --stop-text:#ff5d4d; --stop-soft:#3a1d1c;
-  --wire:#6cb4ff; --wire-text:#6cb4ff; --wire-soft:#172b40;
-  --rail-needs:#f2b33d; --rail-sent:#3dd68c; --rail-failed:#ff5d4d; --rail-reply:#6cb4ff; --rail-idle:#4a5566;
-  --focus:#f2b33d;
-  --bg:#10151c; --phone:#10151c; --sidebar:#18202a; --surface:#18202a; --surface2:#1f2833; --elevated:#1f2833; --line:#29323f;
-  --text:#e8ecf1; --muted:#8d98a7; --accent:#6cb4ff; --accent-soft:#172b40;
-  --ok:#3dd68c; --ok-soft:#14302a; --warn:#f2b33d; --warn-soft:#3a2e16;
-  --bad:#ff5d4d; --bad-soft:#3a1d1c; --violet:#aeb8c5; --violet-soft:#232d39;
-  --grad:#6cb4ff; --hero:#18202a;
+  --board:#0b0b0f; --panel:#121216; --panel-2:#17171b; --rule:#1f1f24; --chalk:#f4f4f5; --dust:#a1a1aa;
+  --signal:#fbbf24; --signal-text:#fbbf24; --on-signal:#09090b; --signal-soft:#352c18;
+  --go:#34d399; --go-text:#34d399; --go-soft:#122b26;
+  --stop:#fb7185; --stop-text:#fb7185; --stop-soft:#341921;
+  --wire:#818cf8; --wire-text:#818cf8; --wire-soft:#1e1f37;
+  --sky:#38bdf8;
+  --rail-needs:#fbbf24; --rail-sent:#34d399; --rail-failed:#fb7185; --rail-reply:#818cf8; --rail-idle:#52525b;
+  --focus:#818cf8;
+  --bg:#0b0b0f; --outer:#09090b; --phone:#0b0b0f; --sidebar:#0b0b0f; --surface:#121216; --surface2:#17171b; --elevated:#17171b; --line:#1f1f24;
+  --border: rgba(255,255,255,.07); --border-strong: rgba(255,255,255,.14); --divider: rgba(255,255,255,.06);
+  --subtle: rgba(255,255,255,.04); --subtle-border: rgba(255,255,255,.06);
+  --text:#f4f4f5; --muted:#a1a1aa; --faint:#71717a; --accent:#818cf8; --accent-soft:#1e1f37; --accent-line: rgba(99,102,241,.25);
+  --ok:#34d399; --ok-soft:#122b26; --warn:#fbbf24; --warn-soft:#352c18;
+  --bad:#fb7185; --bad-soft:#341921; --violet:#d4d4d8; --violet-soft:#1c1c21;
+  --grad:#818cf8; --hero:#121216;
   --shadow: none;
   --card-shadow: none;
   --btn-shadow: none;
-  --on-accent:#10151c; --accent-press:#5aa2ee; --ring: rgba(242,179,61,.35);
-  --fill:#1f2833; --fill-press:#29323f; --seg-on:#2a3442;
-  --ok-text:#3dd68c; --warn-text:#f2b33d; --bad-text:#ff5d4d;
-  --hero-tile: rgba(232,236,241,.06);
-  --st-applied:#3dd68c; --st-interview:#6cb4ff; --st-offer:#6cb4ff; --st-rejected:#8d98a7; --st-needs:#f2b33d;
-  --skel-a:#1f2833; --skel-b:#29323f; --backdrop: rgba(6,9,13,.66);
-  --grid-dot: rgba(232,236,241,.075); --ring-line: rgba(232,236,241,.06);
-  --lift: inset 0 1px 0 rgba(255,255,255,.04), 0 8px 24px rgba(0,0,0,.25);
-  --rule-in: #232b36;
+  --on-accent:#09090b; --accent-press:#6f72f5; --ring: rgba(129,140,248,.35);
+  --fill:#1a1a1f; --fill-press:#24242a; --seg-on:#f4f4f5; --on-seg:#09090b;
+  --ok-text:#34d399; --warn-text:#fbbf24; --bad-text:#fb7185;
+  --hero-tile: rgba(255,255,255,.04);
+  --st-applied:#34d399; --st-interview:#818cf8; --st-offer:#fbbf24; --st-rejected:#a1a1aa; --st-needs:#fbbf24;
+  --skel-a:#17171b; --skel-b:#1f1f24; --backdrop: rgba(0,0,0,.6);
+  --lift: none;
+  --rule-in: #1c1c21;
+  --toast-bg:#18181b; --toast-text:#ffffff; --toast-border: rgba(255,255,255,.1);
 }
 
 /* Base and form-control resets (iOS Safari draws its own buttons and fields otherwise). */
@@ -97,14 +101,6 @@ a { color: var(--accent); }
 h2, h3, .display, .t-title, .t-section, .card-title, .bsheet-title { font-family: var(--font-display); font-stretch: 100%; font-optical-sizing: auto; }
 .display { font-weight: 600; letter-spacing: -.01em; }
 
-/* Page background: engineering paper, one 1px dot every 24px, on the board only (plus one thin ring behind the
-   Home headline, home.css). Panels keep their solid fill, so it never sits behind their text; the first column of
-   dots lines up with the 16px content edge. */
-body {
-  background-image: radial-gradient(circle at 12px 12px, var(--grid-dot) 0 .75px, transparent 1.25px);
-  background-size: 24px 24px;
-  background-position: 4px 4px;
-}
 .num, .time, time { font-variant-numeric: tabular-nums; }
 
 .shell { display: flex; flex-direction: column; height: 100%; }
