@@ -530,7 +530,7 @@ input[type=range]::-webkit-slider-thumb { background: var(--pri); }
 .src-st .dot { width: 7px; height: 7px; }
 
 /* v1.9.1: the phone's bottom dock floats as a rounded liquid-glass bar; the selected tab is a sliding glass lens. */
-.tabs { position: fixed; z-index: 40; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 6px; border: 1px solid rgba(255,255,255,.12); border-radius: 28px;
+.tabs { position: fixed; z-index: 17; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); padding: 6px; border: 1px solid rgba(255,255,255,.12); border-radius: 28px;
   background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.02)), color-mix(in srgb, var(--phone) 58%, transparent);
   -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 -1px 0 rgba(255,255,255,.04), 0 12px 32px rgba(0,0,0,.42); }
@@ -546,7 +546,9 @@ input[type=range]::-webkit-slider-thumb { background: var(--pri); }
   .screen { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
   .chat-fab { bottom: calc(86px + env(safe-area-inset-bottom) + var(--sticky-bar-h, 0px)); }
   .toast { bottom: calc(92px + env(safe-area-inset-bottom) + var(--sticky-bar-h, 0px)); }
-  .sticky-bar { margin-bottom: 0; }
+  .sticky-bar { margin-bottom: 0; bottom: -28px; }
+  .has-sticky-bar .chat-fab { bottom: calc(96px + env(safe-area-inset-bottom) + var(--sticky-bar-h, 0px)); }
+  .has-sticky-bar .toast { bottom: calc(100px + env(safe-area-inset-bottom) + var(--sticky-bar-h, 0px)); }
 }
 @media (prefers-reduced-motion: reduce) { .tabs .tab-ind { transition: none; } }
 

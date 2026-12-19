@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.9.4] - 2026-12-19
+
+### Fixed
+- Phone: the glass dock no longer sits on top of bottom sheets, so the Next and Save buttons in Answer questions can be tapped again.
+- Phone: a job's action bar now sits just above the dock, and the chat bubble moves up so it no longer covers the Skip button.
+
 ## [1.9.3] - 2026-12-19
 
 ### Fixed
