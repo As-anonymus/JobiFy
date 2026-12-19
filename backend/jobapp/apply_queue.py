@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -32,6 +33,14 @@ log = logging.getLogger(__name__)
 
 # One apply is a page load plus a short chatbot; past this, assume Chrome is hung.
 APPLY_TIMEOUT_SECONDS = 5 * 60
+# Watchdog (live 2026-12-19: a Workday run hung on a browser that never answered; every later run, a Take over
+# too, was skipped for an hour). A run waiting for the portal's browser longer than the longest scan, or working
+# past its apply budget plus recording, is cancelled and the portal's queue starts again.
+LOCK_WAIT_LIMIT_SECONDS = 30 * 60
+RUN_LIMIT_SECONDS = APPLY_TIMEOUT_SECONDS + 10 * 60
+WATCHDOG_EVERY_SECONDS = 60
+RESTART_AFTER_STUCK_SECONDS = 60
+STUCK_REASON = "The robot got stuck while applying: check on the site whether it was sent, then Mark applied or Retry"
 STOP_TIMEOUT_SECONDS = 15
 SCREENSHOT_KEEP_DAYS = 30
 
@@ -207,6 +216,13 @@ class ApplyQueue:
         # Per portal, the different jobs that failed in a row (the stop counts jobs, not attempts).
         self._failure_streak: dict[str, list[int]] = {}
         self._stopping = False
+        # Watchdog state, per portal with a run in flight: its phase ("lock", "work" or "takeover") and since when.
+        self._monotonic: Callable[[], float] = time.monotonic
+        self._run_limit = max(RUN_LIMIT_SECONDS, self._apply_timeout + 10 * 60)
+        self._phase: dict[str, tuple[str, float]] = {}
+        self._run_tasks: dict[str, asyncio.Task] = {}
+        self._run_app: dict[str, int] = {}
+        self._reset: set[str] = set()
 
     # -- lifecycle -------------------------------------------------------------------------
 
@@ -217,6 +233,8 @@ class ApplyQueue:
         except Exception:
             log.exception("pruning old screenshots failed")
         self._scheduler.start()
+        self._scheduler.add_job(self._watchdog, "interval", seconds=WATCHDOG_EVERY_SECONDS, id="apply-watchdog",
+                                replace_existing=True)
         for portal in self._adapters:
             self.kick(portal)
 
@@ -331,18 +349,30 @@ class ApplyQueue:
         self._running.add(portal)
         task = asyncio.current_task()
         self._tasks.add(task)
+        self._run_tasks[portal] = task
+        self._phase[portal] = ("lock", self._monotonic())
         try:
             async with self._locks.get(portal):
+                self._phase[portal] = ("work", self._monotonic())
                 with self._session_factory() as session:
                     next_at = await self._attempt(session, portal)
             if next_at is not None:
                 self._schedule(portal, next_at)
+        except asyncio.CancelledError:
+            if portal not in self._reset:
+                raise  # shutdown
+            task.uncancel()
+            await self._after_stuck(portal)
         except Exception:
             # The scanner kicks the queue after every scan, so a crashed run is picked up again.
             log.exception("apply run for %s crashed", portal)
         finally:
             self._running.discard(portal)
             self._tasks.discard(task)
+            self._run_tasks.pop(portal, None)
+            self._phase.pop(portal, None)
+            self._run_app.pop(portal, None)
+            self._reset.discard(portal)
             if portal in self._kick_after and not self._stopping:
                 self._kick_after.discard(portal)  # a take-over arrived mid-run: pick it up now
                 self._schedule(portal, now_utc())
@@ -403,10 +433,14 @@ class ApplyQueue:
         # From here on every exit except cancellation (shutdown; start() requeues) leaves the job
         # out of `applying`.
         self._applying.add(portal)
+        self._run_app[portal] = app_id
+        if takeover is not None:
+            self._phase[portal] = ("takeover", self._monotonic())  # the owner drives: never cut short
         try:
             result = await self._apply(session, portal, app_id, takeover)
         finally:
             self._applying.discard(portal)
+            self._phase[portal] = ("work", self._monotonic())
 
         if takeover is not None and (result is _CANCELLED or takeover.reason in ("cancel", "timeout")):
             # Cancel / idle timeout: back to the status it had, with nothing recorded as an outcome
@@ -657,6 +691,48 @@ class ApplyQueue:
             path.write_text(html, encoding="utf-8")
         except OSError:
             log.exception("saving the page HTML for application %s failed", app_id)
+
+    # -- watchdog ----------------------------------------------------------------------------
+
+    async def _watchdog(self) -> None:
+        self.check_stuck()
+
+    def check_stuck(self) -> list[str]:
+        """Cancel the runs that hung: waiting for the portal's browser past LOCK_WAIT_LIMIT_SECONDS, or working past
+        the run limit. A take-over the owner drives is never cut short. Returns the portals reset."""
+        now, reset = self._monotonic(), []
+        for portal, (phase, since) in list(self._phase.items()):
+            limit = LOCK_WAIT_LIMIT_SECONDS if phase == "lock" else self._run_limit if phase == "work" else None
+            task = self._run_tasks.get(portal)
+            if limit is None or task is None or task.done() or portal in self._reset or now - since <= limit:
+                continue
+            log.error("apply run for %s stuck (%s) for %d s: resetting it", portal, phase, now - since)
+            self._reset.add(portal)
+            task.cancel()
+            reset.append(portal)
+        return reset
+
+    async def _after_stuck(self, portal: str) -> None:
+        """A run the watchdog cancelled: a job it was applying to may have been sent, so it is marked failed for the
+        owner to check (never queued again by itself); the browser is closed and the queue starts again soon."""
+        app_id = self._run_app.get(portal)
+        try:
+            with self._session_factory() as session:
+                app = session.get(Application, app_id) if app_id is not None else None
+                if app is not None and app.status == "applying":
+                    now = now_utc()
+                    app.status, app.last_error, app.updated_at, app.retry_at = "failed", STUCK_REASON, now, None
+                    session.add(ApplicationEvent(application_id=app.id, kind="failed", source=portal,
+                                                 detail=STUCK_REASON, at=now))
+                    session.commit()
+        except Exception:
+            log.exception("marking the stuck application on %s failed", portal)
+        await self._drop_browser(portal)
+        push.notify("stuck", f"{portal.capitalize()} was stuck and has been reset",
+                    "Its queue starts again in a minute." + (" Check the job it was applying to." if app_id else ""),
+                    "/tracker" if app_id else "/")
+        if not self._stopping:
+            self._schedule(portal, now_utc() + timedelta(seconds=RESTART_AFTER_STUCK_SECONDS))
 
     async def _drop_browser(self, portal: str) -> None:
         if self._browser is None:

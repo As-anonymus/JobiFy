@@ -10,6 +10,7 @@ from takeover_fakes import FakePage, drain
 
 from jobapp import apply_queue
 from jobapp.apply_queue import ApplyQueue
+from jobapp.portals.base import apply_portal
 from jobapp.locks import PortalLocks
 from jobapp.models import AppSettings, Application, ApplicationEvent, PortalState
 from jobapp.portals.base import ApplyResult, PortalNeedsLogin
@@ -315,3 +316,24 @@ async def test_cancel_during_the_final_submit_waits_and_the_result_is_recorded(
         assert row.last_error == SUBMIT_UNCONFIRMED
     assert not q._locks.get("naukri").locked() and q.takeovers.live() is None
     assert ("takeover_ended", "cancel") not in _kinds(session, app.id)
+
+
+def test_take_over_stops_the_portals_running_scan(owner_client, session, make_application):
+    """Live 2026-12-19: a Take over waited for a 25-minute Workday scan holding the browser."""
+    app = make_application(status="needs_answer")
+    portal = apply_portal(app.job)
+
+    class Scanner:
+        halted: list = []
+
+        def is_scanning(self, p):
+            return p == portal
+
+        def halt(self, p=None):
+            self.halted.append(p)
+
+    scanner = Scanner()
+    owner_client.app.state.scheduler = scanner
+    r = owner_client.post(f"/api/applications/{app.id}/takeover")
+    assert r.status_code == 202, r.text
+    assert scanner.halted == [portal]
