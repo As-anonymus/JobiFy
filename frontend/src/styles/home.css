@@ -125,9 +125,6 @@
 .home .ov { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 16px; margin: 0 0 14px; padding: 12px 14px; background: var(--surface); border: 0; border-radius: var(--radius-card); box-shadow: var(--lift); }
 .home .ov .stat { padding: 0; }
 .home .ov .stat b { font-size: var(--fs-3); font-weight: 500; }
-.home .sources { display: flex; gap: 8px; width: auto; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 16px; margin: 0 -16px; padding: 0 16px 4px; scrollbar-width: none; will-change: auto; }
-.home .sources::-webkit-scrollbar { display: none; }
-.home .sources > * { flex: 0 0 min(290px, 82%); width: auto; scroll-snap-align: start; }
 .home .src { margin: 0; padding: 12px; }
 .home .src-head .t { font-family: var(--font-display); font-stretch: 100%; font-size: 15px; font-weight: 600; }
 .src-st b { font-weight: 500; }
@@ -135,7 +132,7 @@
 .home .src .queue { color: var(--text); }
 .home .src-acts .pill.acc { background: var(--fill); color: var(--text); }
 @media (min-width: 900px) {
-  .home .sources { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+  .home .sources { flex-wrap: wrap; width: auto; }
   .home .sources > * { flex: 1 1 260px; }
 }
 
