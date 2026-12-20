@@ -50,3 +50,13 @@ def test_keep_awake_asks_windows_not_to_sleep(monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(ctypes, "windll", type("W", (), {"kernel32": K})(), raising=False)
     assert cli.keep_awake() is True and calls == [0x80000001]
+
+
+def test_the_windows_local_ai_script_pulls_the_models_the_app_uses():
+    from pathlib import Path
+
+    from jobapp.bank_similar import EMBED_MODEL
+    from jobapp.local_llm import DEFAULT_MODEL
+    text = (Path(__file__).resolve().parents[1] / "scripts" / "windows" / "setup-local-ai.ps1").read_text()
+    assert DEFAULT_MODEL in text and EMBED_MODEL.removesuffix(":latest") in text
+    assert "Read-Host" in text  # installing Ollama is asked, never silent

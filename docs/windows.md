@@ -120,14 +120,14 @@ Open `https://<pc>.<tailnet>.ts.net` on the phone, sign in, and add it to the Ho
 
 ## 10. Local AI (optional)
 
-Install Ollama for Windows, then pull the two models the app uses:
+One script installs Ollama (it asks first) and downloads the two models the app uses (about 3.6 GB):
 
 ```powershell
-ollama pull hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M
-ollama pull hf.co/ggml-org/embeddinggemma-300M-GGUF
+powershell -ExecutionPolicy Bypass -File scripts\windows\setup-local-ai.ps1
 ```
 
-Then switch **Profile › Email & AI › AI writing** to **Local**.
+Or install Ollama yourself (`winget install Ollama.Ollama`), switch **Profile › Email & AI › AI writing** to
+**Local (this PC)** and tap **Download models**: the app has Ollama fetch them and shows the progress.
 
 ## Differences from the Mac
 

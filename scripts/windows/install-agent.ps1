@@ -43,3 +43,10 @@ Write-Host "Started the '$TaskName' task. Open http://127.0.0.1:8000 in a minute
 Write-Host "Restart it:   powershell -ExecutionPolicy Bypass -File scripts\windows\restart.ps1"
 Write-Host "Remove it:    powershell -ExecutionPolicy Bypass -File scripts\windows\uninstall-agent.ps1"
 Write-Host "Logs:         $Data\logs\server.err.log"
+
+# Optional local AI: offered once, only when Ollama isn't set up yet.
+if (-not (Get-Command ollama -ErrorAction SilentlyContinue) -and -not (Test-Path "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe")) {
+    $answer = Read-Host "Optional: set up the free local AI now (Ollama + about 3.6 GB of models)? [y/N]"
+    if ($answer -match '^[yY]') { & (Join-Path $PSScriptRoot "setup-local-ai.ps1") }
+    else { Write-Host "Later: powershell -ExecutionPolicy Bypass -File scripts\windows\setup-local-ai.ps1" }
+}
