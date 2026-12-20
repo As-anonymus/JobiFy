@@ -618,3 +618,16 @@ describe("recruiter messages", () => {
     expect(within(sec).getByRole("link", { name: "Open conversation" })).toBeInTheDocument();
   });
 });
+
+describe("save for later", () => {
+  test("a company-site job can be saved from its page", async () => {
+    const calls = await openDetails({ ...MATCHED, id: 31, job: EXTERNAL }, { "PUT /api/applications/31/saved": { ...MATCHED, id: 31, job: EXTERNAL, saved_at: ago(0) } });
+    await userEvent.click(button("Save for later"));
+    await waitFor(() => expect(calls).toContainEqual(["PUT", "/api/applications/31/saved", { saved: true }]));
+  });
+
+  test("an Apply-here job has no save button", async () => {
+    await openDetails({ ...MATCHED, id: 32 });
+    noButton("Save for later");
+  });
+});

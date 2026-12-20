@@ -587,3 +587,9 @@ input[type=range]::-webkit-slider-thumb { background: var(--pri); }
 .jd-msg-s { margin-top: 2px; font-weight: 500; }
 .jd-msg-t { margin: 6px 0 10px; white-space: pre-line; overflow-wrap: anywhere; }
 .jd-msg .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Save for later (Review › Saved) */
+.save-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.save-btn.on, .icon-btn.save-btn.on { color: var(--accent); }
+.jd .jd-save { margin: 8px 0 8px 8px; min-height: 34px; vertical-align: top; }
+.jd .jd-ask { margin-top: 8px; vertical-align: top; }

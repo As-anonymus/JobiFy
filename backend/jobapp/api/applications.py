@@ -8,7 +8,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session, object_session, selectinload
 
 from jobapp.api.schemas import (
-    AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, QueueLine, ReviewOut, SkipAllIn, StatusIn, TrackerOut,
+    AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, QueueLine, ReviewOut, SavedIn, SkipAllIn, StatusIn, TrackerOut,
 )
 from jobapp.apply_queue import queue_lines
 from jobapp.answers import Question, canon, date_kind, record_answer, valid_date_answer, value_for
@@ -28,6 +28,8 @@ router = APIRouter(prefix="/api", tags=["applications"], dependencies=[Depends(r
 
 REVIEW_STATUSES = ("matched", "needs_answer")
 UNTRACKED_STATUSES = ("matched", "needs_answer", "skipped")
+# A saved job stays on Review › Saved until it is applied (or the owner unsaves it).
+SAVED_STATUSES = ("matched", "needs_answer", "skipped", "failed", "queued")
 OUTCOME_STATUSES = ("interview", "rejected", "offer")
 REPLY_KINDS = ("replied", "replied_probable")
 
@@ -69,6 +71,7 @@ def card(app: Application) -> ApplicationCard:
         "profile_name": app.profile.name if app.profile else None,
         "chips": chips_for(app.status, [e.kind for e in app.events]),
         "updated_at": app.updated_at,
+        "saved_at": app.saved_at,
         "job": app.job,
         "pending_questions": app.pending_questions or [],
         "last_error": app.last_error or "",
@@ -179,11 +182,28 @@ def review(session: Session = Depends(get_session)):
         .order_by(Application.updated_at.desc(), Application.id.desc()).limit(50)
         .options(*with_relations())
     ).all()
+    saved = session.scalars(
+        select(Application).where(Application.saved_at.is_not(None), Application.status.in_(SAVED_STATUSES))
+        .order_by(Application.saved_at.desc(), Application.id.desc()).options(*with_relations())
+    ).all()
     return ReviewOut(
         ready=[card(a) for a in rows if a.status == "matched"],
         needs_answer=[card(a) for a in rows if a.status == "needs_answer"],
         skipped=[card(a) for a in skipped],
+        saved=[card(a) for a in saved],
     )
+
+
+@router.put("/applications/{app_id}/saved", response_model=ApplicationCard)
+def set_saved(app_id: int, body: SavedIn, session: Session = Depends(get_session)):
+    """Save a job to apply to later by hand (or take it off the list). Nothing else about it changes."""
+    app = _get(session, app_id)
+    if body.saved and app.saved_at is None:
+        app.saved_at = now_utc()
+    elif not body.saved:
+        app.saved_at = None
+    session.commit()
+    return card(app)
 
 
 @router.put("/applications/{app_id}/interview", response_model=ApplicationCard)

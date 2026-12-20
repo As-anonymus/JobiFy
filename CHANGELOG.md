@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-20
+
+### Added
+- Save for later: a bookmark on company-site jobs (on the Review card, in its menu and on the job's page) keeps the
+  job in a new **Saved** list in Review, newest first, with its company-site link, until you mark it applied or
+  unsave it. Saving changes nothing else about the job.
+
 ## [1.13.0] - 2026-12-20
 
 ### Fixed

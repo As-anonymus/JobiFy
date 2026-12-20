@@ -10,6 +10,7 @@ import { freshHome, queuedMessage } from "../api/queued";
 import { MOVED, NEXT } from "../api/status";
 import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, ChipKind, PortalMessage } from "../api/types";
 import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
+import { SaveButton } from "../components/SaveButton";
 import { MatchRing } from "../components/MatchRing";
 import { Chip } from "../components/Chip";
 import { InterviewEditor } from "../components/InterviewEditor";
@@ -80,6 +81,9 @@ function Messages({ items }: { items: PortalMessage[] }) {
     </Section>
   );
 }
+
+// Applied and after: nothing left to save it for.
+const TRACKED = ["applied", "interview", "offer", "rejected"];
 
 /** One sentence from the card's own score, profile and keywords. */
 function whySentence(c: ApplicationCard): string {
@@ -398,6 +402,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       {backLink}
       <Header card={data} status={!inReview} />
       <button type="button" className="t-meta jd-ask" onClick={() => openChat(data.id)}>Ask about this job</button>
+      {kind === "external" && !TRACKED.includes(data.status) && <SaveButton card={data} variant="text" className="btn sec jd-save" />}
 
       {inReview && kind === "invite" && (
         <section className="jd-sec" aria-label="Recruiter invite">

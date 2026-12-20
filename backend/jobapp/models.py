@@ -138,6 +138,8 @@ class Application(Base):
     retry_at: Mapped[datetime | None] = _tstamp(default=None)
     interview_at: Mapped[datetime | None] = _tstamp(default=None)  # UTC; the owner enters it in local time
     interview_note: Mapped[str | None] = mapped_column(default=None)
+    # Saved by the owner to apply to later, by hand, on the company's site (Review › Saved, v1.14.0).
+    saved_at: Mapped[datetime | None] = _tstamp(default=None)
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
     updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
 
