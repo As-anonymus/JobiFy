@@ -26,3 +26,12 @@ def test_unsaving_takes_it_off(owner_client, make_application):
     r = owner_client.put(f"/api/applications/{app.id}/saved", json={"saved": False})
     assert r.json()["saved_at"] is None and owner_client.get("/api/review").json()["saved"] == []
     assert owner_client.put("/api/applications/9999/saved", json={"saved": True}).status_code == 404
+
+
+def test_a_saved_job_that_was_skipped_can_still_be_marked_applied(owner_client, make_application):
+    app = make_application(status="skipped")
+    assert owner_client.post(f"/api/applications/{app.id}/mark-applied").status_code == 409  # not saved: as before
+    owner_client.put(f"/api/applications/{app.id}/saved", json={"saved": True})
+    r = owner_client.post(f"/api/applications/{app.id}/mark-applied")
+    assert r.status_code == 200 and r.json()["status"] == "applied"
+    assert owner_client.get("/api/review").json()["saved"] == []

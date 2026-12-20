@@ -343,7 +343,6 @@ export default function Review() {
     if (kind === "external") {
       return (
         <>
-          <SaveButton card={c} />
           <a className="icon-btn" aria-label={siteLabel(c.job.external_url ?? c.job.url)} href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">
             <span aria-hidden="true">↗</span>
           </a>
@@ -372,7 +371,7 @@ export default function Review() {
       <p className="muted">All caught up. {nextScanLabel(home.data?.worker.portals ?? []).replace(/^./, (c) => c.toUpperCase())}</p>
     ) : (
       <p className="muted">{seg === "needs_answer" ? "Nothing needs an answer." : seg === "saved"
-        ? "Nothing saved. Tap the bookmark on a company-site job to keep it here until you apply." : "No skipped jobs."}</p>
+        ? "Nothing saved. Tap the bookmark on any job to keep it here until you apply." : "No skipped jobs."}</p>
     );
 
   return (
@@ -449,7 +448,7 @@ export default function Review() {
             note={seg === "saved" ? `Saved ${relativeTime(c.saved_at ?? c.updated_at)} ago${c.status === "skipped" ? " · skipped" : ""}`
               : seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago`
               : c.status === "needs_answer" && c.pending_questions.length === 0 && c.last_error ? c.last_error : twinNote(c)}
-            action={seg === "ready" || seg === "saved" ? quickAction(c) ?? (seg === "saved" ? <SaveButton card={c} /> : null) : null}
+            action={seg === "skipped" ? null : <><SaveButton card={c} />{seg === "needs_answer" ? null : quickAction(c)}</>}
             onMore={c.status !== "skipped" || postingUrl(c) ? () => setMenuFor(c.id) : undefined}
           >
             {seg === "skipped" || seg === "saved" ? null : kind === "invite" ? (
@@ -546,10 +545,10 @@ export default function Review() {
                 {siteLabel(postingUrl(menuCard))}
               </a>
             )}
-            {(menuCard.status !== "skipped" || menuCard.saved_at) && applyKind(menuCard) === "external" && (
+            {((menuCard.status !== "skipped" && applyKind(menuCard) === "external") || menuCard.saved_at) && (
               <button type="button" className="btn sec" onClick={() => run(menuCard.id, "mark-applied")}>Mark applied</button>
             )}
-            {applyKind(menuCard) === "external" && <SaveButton card={menuCard} variant="text" />}
+            <SaveButton card={menuCard} variant="text" />
             {menuCard.status !== "skipped" && applyKind(menuCard) === "external" && (
               <TakeoverButton card={menuCard} label="Take over (remote browser)" />
             )}

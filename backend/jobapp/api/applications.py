@@ -261,7 +261,10 @@ def unskip(app_id: int, session: Session = Depends(get_session)):
 
 @router.post("/applications/{app_id}/mark-applied", response_model=ApplicationCard)
 def mark_applied(app_id: int, session: Session = Depends(get_session)):
-    return _change(session, _get(session, app_id), (*REVIEW_STATUSES, "failed"), "applied", "applied", "manual")
+    app = _get(session, app_id)
+    # A saved job may have been skipped before the owner applied to it by hand.
+    allowed = (*REVIEW_STATUSES, "failed", *(("skipped",) if app.saved_at else ()))
+    return _change(session, app, allowed, "applied", "applied", "manual")
 
 
 @router.post("/applications/{app_id}/status", response_model=ApplicationCard)
