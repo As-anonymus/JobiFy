@@ -40,3 +40,16 @@ test("App updates: a copy updated directly shows no buttons", async () => {
   expect(await screen.findByText("v1.9.5 · updated directly")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
 });
+
+test("App updates: an unlinked copy says so and Check now links it", async () => {
+  const calls = mockFetch({
+    "/api/update": { ...BASE, mode: "unlinked", branch: "claude/setup", available: false, behind: 0, can_update: false,
+      blocked: "This copy's branch (claude/setup) isn't linked to GitHub yet. Tap Check now to link it to origin/main." },
+    "POST /api/update/check": { ...BASE, available: false, behind: 0 },
+  });
+  renderAt("/", <AppUpdates />);
+  expect(await screen.findByText("v1.9.5 · not linked to GitHub yet")).toBeInTheDocument();
+  expect(screen.getByText(/Tap Check now to link it/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/update/check"]));
+});

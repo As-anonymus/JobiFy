@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from jobapp.api.applications import _get, _kick
 from jobapp.auth import require_owner
 from jobapp.db import get_session
+from jobapp.host import MACHINE
 from jobapp.models import Application, ApplicationEvent
 from jobapp.portal_signin import SIGN_IN, portal_for
 from jobapp.portals.base import apply_portal
@@ -119,7 +120,7 @@ async def mac_screen(app_id: int, request: Request) -> Response:
     instead of the live view: the window is un-hidden and brought to the front, and the session stays open
     while the live view is closed. Sign-ins only; a job's take over keeps its live view."""
     if portal_for(app_id) is None:
-        raise HTTPException(status_code=404, detail="Only a site sign-in can move to the Mac's screen")
+        raise HTTPException(status_code=404, detail=f"Only a site sign-in can move to the {MACHINE}'s screen")
     sess = request.app.state.takeovers.get(app_id)
     if sess is None or sess.ended:
         raise HTTPException(status_code=409, detail="This sign-in has ended; start it again")

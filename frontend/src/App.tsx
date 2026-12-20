@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { ApiError, apiGet } from "./api/client";
+import { useMachine } from "./api/machine";
 import { ToastHost } from "./components/ToastHost";
 import { ChatWidget } from "./components/ChatWidget";
 import Home from "./screens/Home";
@@ -56,10 +57,11 @@ function TakeoverRoute() {
 export function AppRoutes() {
   const wide = useMedia("(min-width: 900px)");
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me"), retry: false });
+  const machine = useMachine();
   if (me.isError) {
     return (
       <div className="splash">
-        <ErrorState title="Can't reach the Mac" message={me.error instanceof Error ? me.error.message : "Unknown error"} onRetry={() => me.refetch()} />
+        <ErrorState title={`Can't reach the ${machine}`} message={me.error instanceof Error ? me.error.message : "Unknown error"} onRetry={() => me.refetch()} />
       </div>
     );
   }

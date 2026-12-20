@@ -12,6 +12,7 @@ import { NotificationSettings } from "../components/NotificationSettings";
 import { ThemeControl } from "../components/ThemeControl";
 import { useToast } from "../components/ToastHost";
 import { AppUpdates } from "../components/AppUpdates";
+import { machineName, useMachine } from "../api/machine";
 
 /** `GET /api/resume`: the resume file the app applies with. */
 interface ResumeInfo {
@@ -92,7 +93,7 @@ function Resume() {
 }
 
 function portalStatus(p: PortalHealth): string {
-  if (p.health === "ok") return p.portal === "naukri" ? "Logged in on the Mac" : "Online";
+  if (p.health === "ok") return p.portal === "naukri" ? `Logged in on the ${machineName()}` : "Online";
   if (p.portal === "linkedin" && p.health === "needs_login") return LINKEDIN_LOGIN_MESSAGE;
   return p.last_error || "Needs attention";
 }
@@ -268,6 +269,7 @@ function AiSection({ ai }: { ai: AiConnection }) {
   const qc = useQueryClient();
   const { show } = useToast();
   const local = ai.local ?? { use: false, model: null };
+  const machine = useMachine();
   const onError = (e: unknown) => show({ text: e instanceof Error ? e.message : "Request failed" });
   const models = useQuery({
     queryKey: ["local-models"],
@@ -293,7 +295,7 @@ function AiSection({ ai }: { ai: AiConnection }) {
           <div className="t">AI writing</div>
           <div className="xs muted">
             {local.use
-              ? `Local (this Mac)${local.model ? ` · ${local.model.replace(/^hf\.co\/[^/]+\//, "")}` : " · no model chosen"}`
+              ? `Local (this ${machine})${local.model ? ` · ${local.model.replace(/^hf\.co\/[^/]+\//, "")}` : " · no model chosen"}`
               : "Online provider below"}
           </div>
         </div>
@@ -302,10 +304,21 @@ function AiSection({ ai }: { ai: AiConnection }) {
         <button type="button" className={local.use ? "" : "on"} aria-pressed={!local.use}
           disabled={save.isPending} onClick={() => local.use && save.mutate({ use: false })}>Online</button>
         <button type="button" className={local.use ? "on" : ""} aria-pressed={local.use}
-          disabled={save.isPending} onClick={() => !local.use && void turnOn()}>Local (this Mac)</button>
+          disabled={save.isPending} onClick={() => !local.use && void turnOn()}>Local (this {machine})</button>
       </SegBox>
       <p className="xs muted">Local is free and private, but slower: about 6–12 seconds per email instead of 2–4.</p>
-      {local.use && models.isError && <p className="xs">The local AI (Ollama) isn't running on this Mac.</p>}
+      {local.use && models.isError && (
+        <p className="xs">
+          The local AI (Ollama) isn't running on this {machine}. Install it from ollama.com and start it, then pull a
+          model: <code>ollama pull hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M</code>
+        </p>
+      )}
+      {local.use && models.data && models.data.models.length === 0 && (
+        <p className="xs">
+          Ollama is running but has no writing model yet. Pull one on this {machine}:{" "}
+          <code>ollama pull hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M</code>
+        </p>
+      )}
       {local.use && models.data && models.data.models.length > 0 && (
         <div className="btns">
           <select aria-label="Local model" value={local.model ?? ""} onChange={(e) => e.target.value && save.mutate({ use: true, model: e.target.value })}>

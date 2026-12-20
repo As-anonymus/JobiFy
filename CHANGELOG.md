@@ -7,6 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-20
+
+### Fixed
+- App updates on a fresh clone: a branch that follows nothing on GitHub (a new local branch, or one Claude started)
+  no longer reads as "updated directly". Check now links it to its GitHub branch (the same name, else `main` on a
+  Mac and `windows-support` on Windows) and updates work from then on. A copy on a single commit, or one where Git
+  can't be found, says so with the one command to run.
+- On Windows the updater finds Git and Node.js in their usual install folders when the startup task's PATH lacks them.
+- The app names the computer it runs on: "this PC" on Windows instead of "this Mac" (local AI, sign-in messages,
+  Take over, toasts).
+- Local AI says what to do when Ollama isn't running, and when it runs with no writing model downloaded yet (it
+  used to show nothing).
+
 ## [1.12.0] - 2026-12-20
 
 ### Added

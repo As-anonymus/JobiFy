@@ -8,7 +8,7 @@ export interface UpdateChange { version: string; date: string; body: string }
 export interface UpdateState { phase: string; message: string; from_version?: string; to_version?: string }
 export interface UpdateStatus {
   current_version: string | null;
-  mode: "git" | "direct" | "zip";
+  mode: "git" | "unlinked" | "nogit" | "direct" | "zip";
   branch: string | null;
   latest_version: string | null;
   behind: number;
@@ -51,6 +51,10 @@ async function healthVersion(): Promise<string | null> {
 }
 
 /** Profile › App: the version, what's new, Check now and Update & restart. */
+const MODE_TEXT: Record<Exclude<UpdateStatus["mode"], "git">, string> = {
+  unlinked: "not linked to GitHub yet", nogit: "Git not found", direct: "updated directly", zip: "installed from a ZIP",
+};
+
 export function AppUpdates() {
   const qc = useQueryClient();
   const s = useUpdateStatus();
@@ -102,7 +106,7 @@ export function AppUpdates() {
   if (!s) return null;
   const st = live ?? (s.state && s.state.phase !== "done" ? s.state : null);
   const meta = s.mode !== "git"
-    ? `v${s.current_version} · ${s.mode === "direct" ? "updated directly" : "installed from a ZIP"}`
+    ? `v${s.current_version} · ${MODE_TEXT[s.mode]}`
     : s.available
       ? `v${s.latest_version} is ready · you have v${s.current_version}`
       : `Up to date (v${s.current_version})${s.last_checked ? ` · checked ${relativeTime(s.last_checked)} ago` : ""}`;
@@ -138,7 +142,7 @@ export function AppUpdates() {
           {s.blocked && s.mode !== "git" && <p className="xs muted upd-why">{s.blocked}</p>}
           {s.dirty.length > 0 && <p className="xs muted">Edited: {s.dirty.join(", ")}</p>}
           {s.check_error && <p className="xs bad-text">{s.check_error}</p>}
-          {s.mode === "git" && !running && (
+          {(s.mode === "git" || s.mode === "unlinked") && !running && (
             <div className="btns">
               {s.available && (
                 <button type="button" className="btn pri" disabled={!s.can_update} onClick={() => setConfirm(true)}>

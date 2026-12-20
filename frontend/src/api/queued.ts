@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { apiGet } from "./client";
+import { machineName } from "./machine";
 import type { Home } from "./types";
 
 // Hold reasons from the apply queue (backend/jobapp/apply_queue.py) in the words of a toast.
@@ -12,7 +13,7 @@ const WAITS: Record<string, string> = {
 /** The toast after queueing a job: "applying on the Mac", or why the queue is holding. */
 export function queuedMessage(home: Home | undefined, portal: string): string {
   const wait = home?.worker.portals.find((p) => p.portal === portal)?.queue_wait;
-  if (!wait) return "Queued — applying on the Mac";
+  if (!wait) return `Queued — applying on the ${machineName()}`;
   return `Queued — ${WAITS[wait] ?? `on hold: ${wait}`}`;
 }
 
