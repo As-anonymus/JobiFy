@@ -300,6 +300,34 @@ class AnswerEntry(Base):
     updated_at: Mapped[datetime] = _tstamp(default=now_utc, onupdate=now_utc)
 
 
+class PortalMessage(Base):
+    """A recruiter's message in a job site's own inbox (Instahyre's Inbox, v1.12.0): shown on Home while new and
+    on its job's page. Read only: the app never replies. state: new -> done (the owner tapped Done)."""
+    __tablename__ = "portal_messages"
+    __table_args__ = (UniqueConstraint("portal", "message_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portal: Mapped[str]
+    message_id: Mapped[str]
+    conv_id: Mapped[str]
+    # The conversation's latest message as the inbox list showed it: unchanged means nothing new to read.
+    conv_key: Mapped[str] = mapped_column(default="")
+    application_id: Mapped[int | None] = mapped_column(ForeignKey("applications.id", ondelete="SET NULL"), default=None)
+    job_ref: Mapped[str] = mapped_column(default="")  # the site's own job id
+    company: Mapped[str] = mapped_column(default="")
+    job_title: Mapped[str] = mapped_column(default="")
+    sender: Mapped[str] = mapped_column(default="")
+    subject: Mapped[str] = mapped_column(default="")
+    text: Mapped[str] = mapped_column(default="")
+    links: Mapped[list[dict]] = mapped_column(JSON, default=list)  # [{"text", "url"}], http(s) only
+    url: Mapped[str] = mapped_column(default="")  # the conversation on the site
+    state: Mapped[str] = mapped_column(default="new")
+    sent_at: Mapped[datetime | None] = _tstamp(default=None)
+    created_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+    application: Mapped["Application | None"] = relationship()
+
+
 class MailSignal(Base):
     """One Gmail message the inbox sorter read. kind: interview | assessment | rejection | offer for a
     message about an application (state new → accepted / dismissed); anything else is kept as "ignored"

@@ -275,6 +275,23 @@ async def run_scan(
                 noted = note_recruiter_actions(session, actions, now)
                 if noted:
                     stats["recruiter_actions"] = noted
+        if hasattr(adapter, "read_inbox") and adapter.inbox_due(now):
+            from .portal_inbox import known_conv_keys, store_messages
+
+            if not inline:
+                await profile_delay()
+            try:
+                messages = await adapter.read_inbox(now, known_conv_keys(session, adapter.name))
+            except PortalNeedsLogin:
+                raise
+            except Exception as e:  # the scan's matches are already stored
+                log.warning("inbox read of %s failed", adapter.name, exc_info=True)
+                stats["inbox_error"] = str(e) or type(e).__name__
+                messages = None
+            if messages:
+                added = store_messages(session, adapter.name, messages, now)
+                if added:
+                    stats["messages"] = added
     except PortalNeedsLogin:
         session.rollback()
         if state.health != "needs_login":

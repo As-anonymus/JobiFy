@@ -83,3 +83,10 @@ export function toLocalInput(iso: string | null | undefined): string {
 }
 /** A datetime-local value (local time) as a UTC ISO string; null when empty. */
 export const fromLocalInput = (v: string): string | null => (v ? new Date(v).toISOString() : null);
+
+/** The button text for a link in a recruiter's message. */
+export function linkLabel(l: { text: string; url: string }): string {
+  if (/\/questionnaire\//i.test(l.url)) return "Open questionnaire";
+  const t = l.text.replace(/^click here to\s+/i, "").trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : "Open link";
+}

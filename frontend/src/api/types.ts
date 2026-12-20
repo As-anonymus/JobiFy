@@ -188,8 +188,25 @@ export interface ApplicationEvent {
   at: string;
 }
 
+/** A recruiter's message from a job site's own inbox (Instahyre's): `GET /api/messages`, and on job details. */
+export interface PortalMessage {
+  id: number;
+  portal: string;
+  application_id: number | null;
+  company: string;
+  job_title: string;
+  sender: string;
+  subject: string;
+  text: string;
+  links: { text: string; url: string }[];
+  url: string; // the conversation on the site
+  state: "new" | "done";
+  sent_at: string | null;
+}
+
 export interface ApplicationDetail extends ApplicationCard {
   events: ApplicationEvent[];
+  messages?: PortalMessage[]; // optional so an older backend still renders
   // The job's full description (detail only). Optional so an older backend still renders.
   description?: string;
 }

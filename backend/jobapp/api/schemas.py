@@ -275,8 +275,31 @@ class ApplicationCard(BaseModel):
     queue: QueueLine | None = None  # queued / applying jobs on the Tracker: applying, next in line, on hold or retrying
 
 
+class MessageLink(BaseModel):
+    text: str
+    url: str
+
+
+class PortalMessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    portal: str
+    application_id: int | None
+    company: str
+    job_title: str
+    sender: str
+    subject: str
+    text: str
+    links: list[MessageLink] = Field(default_factory=list)
+    url: str
+    state: str
+    sent_at: datetime | None
+
+
 class ApplicationDetail(ApplicationCard):
     events: list[EventOut]
+    messages: list[PortalMessageOut] = Field(default_factory=list)  # recruiter messages from the site's inbox
     description: str = ""  # the job's full description; detail only, to keep list cards small
 
 

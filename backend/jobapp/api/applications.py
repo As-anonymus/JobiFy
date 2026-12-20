@@ -94,7 +94,13 @@ def card(app: Application) -> ApplicationCard:
 
 def detail(app: Application) -> ApplicationDetail:
     events = sorted(app.events, key=lambda e: (e.at, e.id), reverse=True)
-    return ApplicationDetail(**card(app).model_dump(), events=events, description=app.job.description or "")
+    from jobapp.models import PortalMessage
+
+    session = object_session(app)
+    messages = session.scalars(select(PortalMessage).where(PortalMessage.application_id == app.id)
+                               .order_by(PortalMessage.sent_at.desc(), PortalMessage.id.desc())).all() if session else []
+    return ApplicationDetail(**card(app).model_dump(), events=events, messages=messages,
+                             description=app.job.description or "")
 
 
 def _get(session: Session, app_id: int) -> Application:

@@ -601,3 +601,20 @@ test("Ask about this job opens the chat about this job", async () => {
   await within(chat).findByText("a");
   expect(posts(calls, "/api/help/ask")[0][2]).toEqual({ question: "Why?", app_id: DETAIL_FAILED.id });
 });
+
+describe("recruiter messages", () => {
+  test("the job page lists the site's messages with their links", async () => {
+    await openDetails({
+      ...MATCHED, id: 21, status: "interview", chips: ["interview"],
+      messages: [{ id: 3, portal: "instahyre", application_id: 21, company: "Acme", job_title: "DS", sender: "Riya Recruiter",
+        subject: "Interested?", text: "Please complete a questionnaire.", state: "done", sent_at: ago(30),
+        links: [{ text: "Click here to open questionnaire", url: "https://www.instahyre.com/questionnaire/1/2" }],
+        url: "https://www.instahyre.com/candidate/inbox/1/2/" }],
+    });
+    const sec = screen.getByRole("region", { name: "Messages" });
+    expect(within(sec).getByText("Riya Recruiter")).toBeInTheDocument();
+    expect(within(sec).getByText("Please complete a questionnaire.")).toBeInTheDocument();
+    expect(within(sec).getByRole("link", { name: "Open questionnaire" })).toHaveAttribute("href", "https://www.instahyre.com/questionnaire/1/2");
+    expect(within(sec).getByRole("link", { name: "Open conversation" })).toBeInTheDocument();
+  });
+});

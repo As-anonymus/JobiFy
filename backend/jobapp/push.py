@@ -37,6 +37,7 @@ SUMMARIES = {  # text: (one, many)
     "applied": ("Applications sent", ("1 more application sent", "{n} applications sent"), "/tracker"),
     "sent_back": ("Sent back to Review", ("1 more job sent back", "{n} jobs sent back"), "/review"),
     "reply": ("New replies", ("1 new reply", "{n} new replies"), "/tracker/mail"),
+    "message": ("New messages", ("1 more recruiter message", "{n} new recruiter messages"), "/"),
 }
 
 

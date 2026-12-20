@@ -5,10 +5,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, applyKind, isChallengeFailure } from "../api/apply";
-import { chipLabel, relativeTime, siteLabel } from "../api/format";
+import { chipLabel, linkLabel, relativeTime, siteLabel } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
 import { MOVED, NEXT } from "../api/status";
-import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, ChipKind } from "../api/types";
+import type { ApplicationCard, ApplicationDetail as Detail, ApplicationEvent, ChipKind, PortalMessage } from "../api/types";
 import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
 import { MatchRing } from "../components/MatchRing";
 import { Chip } from "../components/Chip";
@@ -52,6 +52,32 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h3 id={id} className="t-section">{title}</h3>
       {children}
     </section>
+  );
+}
+
+/** The recruiter's messages about this job from the site's own inbox (newest first). Read only. */
+function Messages({ items }: { items: PortalMessage[] }) {
+  return (
+    <Section title="Messages">
+      <ul className="jd-msgs">
+        {items.map((m) => (
+          <li key={m.id} className="jd-msg">
+            <div className="jd-msg-h">
+              <b>{m.sender || "Recruiter"}</b>
+              {m.sent_at && <time dateTime={m.sent_at}>{relativeTime(m.sent_at)}</time>}
+            </div>
+            {m.subject && <div className="jd-msg-s">{m.subject}</div>}
+            <p className="jd-msg-t">{m.text}</p>
+            <div className="btns">
+              {m.links.slice(0, 3).map((l, i) => (
+                <a key={l.url} className={`btn ${i === 0 ? "pri" : "sec"}`} href={l.url} target="_blank" rel="noopener noreferrer">{linkLabel(l)}</a>
+              ))}
+              <a className="btn ter" href={m.url} target="_blank" rel="noopener noreferrer">Open conversation</a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
@@ -472,6 +498,8 @@ export default function JobDetails({ back, backLabel = "Back" }: {
           <button type="button" className="btn sec" onClick={() => setTailoring(true)}>Tailor resume</button>
         </section>
       )}
+
+      {(data.messages?.length ?? 0) > 0 && <Messages items={data.messages ?? []} />}
 
       {job.skills.length > 0 && (
         <Section title="Skills">

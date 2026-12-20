@@ -1313,6 +1313,41 @@ async def test_a_failing_applies_read_keeps_the_scan(session, profile_row):
     assert stats["new"] == 1 and stats["applies_error"] == "applies page returned HTTP 500"
 
 
+async def test_scan_stores_inbox_messages_and_skips_read_conversations(session, profile_row):
+    from jobapp.models import PortalMessage
+    from jobapp.portals.instahyre.inbox import Conversation, InboxMessage
+
+    conv = Conversation("c1", "J1", "O1", "Acme", "Data Scientist", "k1")
+
+    class Inbox(FakeAdapter):
+        known = None
+
+        def inbox_due(self, now):
+            return True
+
+        async def read_inbox(self, now, known_keys):
+            self.known = set(known_keys)
+            return [] if ("c1", "k1") in known_keys else [InboxMessage("m1", conv, "Riya", "Hi", "Fill this", (), NOW)]
+
+    adapter = Inbox(postings=[posting("N1")])
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert stats["messages"] == 1 and session.scalar(select(PortalMessage.text)) == "Fill this"
+    stats = await run_scan(session, adapter, NOW, no_sleep, no_sleep)
+    assert adapter.known == {("c1", "k1")} and "messages" not in stats
+
+
+async def test_a_failing_inbox_read_keeps_the_scan(session, profile_row):
+    class Broken(FakeAdapter):
+        def inbox_due(self, now):
+            return True
+
+        async def read_inbox(self, now, known_keys):
+            raise PortalError("Inbox returned HTTP 500")
+
+    stats = await run_scan(session, Broken(postings=[posting("N1")]), NOW, no_sleep, no_sleep)
+    assert stats["new"] == 1 and stats["inbox_error"] == "Inbox returned HTTP 500"
+
+
 def test_the_login_warning_names_its_own_site():
     from jobapp.portals.base import LINKEDIN_NEEDS_LOGIN_MESSAGE
     from jobapp.scanner import needs_login_message
