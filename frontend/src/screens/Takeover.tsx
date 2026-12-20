@@ -18,11 +18,12 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { Skeleton } from "../components/Skeleton";
 import { useToast } from "../components/ToastHost";
+import { useMachine } from "../api/machine";
 
 type Phase = "connecting" | "waiting" | "live" | "offhost" | "ended" | "dropped";
 
 const ENDED_TEXT: Record<string, string> = {
-  done: "Finished. The Mac checked the page.",
+  done: "Finished. The app checked the page.",
   site_done: "Marked as applied.",
   cancel: "Take over cancelled.",
   timeout: "Take over ended after 15 minutes without input.",
@@ -53,6 +54,7 @@ const ONE: View = { scale: 1, tx: 0, ty: 0 };
 
 /** The phone's live view of the app's browser tab, so the owner can finish a stuck application. */
 export default function Takeover() {
+  const machine = useMachine();
   const { appId = "" } = useParams();
   const signIn = Number(appId) < 0; // a site sign-in, not a job
   const back = signIn ? { label: "Back to Profile", to: "/profile" } : { label: "Back to the job", to: `/tracker/${appId}` };
@@ -266,7 +268,7 @@ export default function Takeover() {
     } catch (e) {
       finishingRef.current = null;
       setFinishing(null);
-      show({ text: e instanceof Error && e.message ? e.message : "Couldn't reach the Mac" });
+      show({ text: e instanceof Error && e.message ? e.message : `Couldn't reach the ${machine}` });
     }
   };
 
@@ -277,7 +279,7 @@ export default function Takeover() {
       setOnMac(true);
       if (onPhone()) leave.to(macScreenUrl());
     } catch (e) {
-      show({ text: e instanceof Error && e.message ? e.message : "Couldn't reach the Mac" });
+      show({ text: e instanceof Error && e.message ? e.message : `Couldn't reach the ${machine}` });
     }
   };
 
@@ -305,13 +307,13 @@ export default function Takeover() {
   const macHint = signIn && (live || phase === "waiting") && (
     onMac && !phone ? (
       <p className="t-meta to-mac" role="status">
-        The sign-in page is open in the app's Chrome window on this Mac. Sign in there; this page updates by itself.
+        The sign-in page is open in the app's Chrome window on this {machine}. Sign in there; this page updates by itself.
       </p>
     ) : (
       <p className="t-meta to-mac">
         Check won't work here (press and hold, sliders)?{" "}
         <button type="button" className="btn ter" onClick={() => void openMacScreen()}>
-          {phone ? "Open Mac screen" : "Use the real Chrome window"}
+          {phone ? `Open ${machine} screen` : "Use the real Chrome window"}
         </button>
         {phone && <><br />Needs Screen Sharing on the Mac and a VNC app on this phone (Help › Sign in from your phone).</>}
       </p>
@@ -336,8 +338,8 @@ export default function Takeover() {
     return (
       <div className="screen to">
         {onMac
-          ? <ErrorState title="Signing in on the Mac's screen" message="Finish signing in there; it closes by itself once you're in. Come back and tap Retry to see the result." onRetry={retry} />
-          : <ErrorState title="Connection lost" message="The live view dropped. The session may still be running on the Mac." onRetry={retry} />}
+          ? <ErrorState title={`Signing in on the ${machine}'s screen`} message="Finish signing in there; it closes by itself once you're in. Come back and tap Retry to see the result." onRetry={retry} />
+          : <ErrorState title="Connection lost" message={`The live view dropped. The session may still be running on the ${machine}.`} onRetry={retry} />}
         <Link to={back.to} className="back">‹ {back.label}</Link>
       </div>
     );
@@ -347,7 +349,7 @@ export default function Takeover() {
     return (
       <div className="screen to">
         <EmptyState icon={Hourglass} title={signIn ? "Opening the sign-in page…" : "Waiting for the current application to finish"}
-          hint={signIn ? "Sign in on the page that appears; it closes by itself when you're in." : "Take over starts as soon as the Mac is free."} />
+          hint={signIn ? "Sign in on the page that appears; it closes by itself when you're in." : `Take over starts as soon as the ${machine} is free.`} />
         {macHint}
         {buttons}
       </div>

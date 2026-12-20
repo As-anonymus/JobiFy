@@ -134,6 +134,50 @@ def test_a_copy_without_upstream_is_updated_directly(tmp_path):
     assert s["mode"] == "direct" and not s["can_update"] and "updated directly" in s["blocked"]
 
 
+def test_a_branch_made_locally_is_linked_to_github_on_check(clone, tmp_path):
+    seed, local = clone
+    git(local, "checkout", "-q", "-b", "claude/setup")  # e.g. a branch Claude started: it follows nothing
+    up = make(local, tmp_path)
+    s = up.status()
+    assert s["mode"] == "unlinked" and "Tap Check now" in s["blocked"] and "origin/main" in s["blocked"]
+    release(seed)
+    assert up.fetch()
+    s = up.status()
+    assert s["mode"] == "git" and s["available"] and s["latest_version"] == "1.2.0" and s["can_update"]
+
+
+def test_a_windows_copy_links_to_the_windows_branch(clone, tmp_path):
+    seed, local = clone
+    git(seed, "push", "-q", "origin", "main:windows-support")
+    git(local, "fetch", "-q")
+    git(local, "checkout", "-q", "-b", "mine")
+    up = make(local, tmp_path, platform="win32", run=lambda a: subprocess.run(
+        a, cwd=local, capture_output=True, text=True) if a[0] != "schtasks" else subprocess.CompletedProcess(a, 0, "", ""))
+    assert up.fetch()
+    assert subprocess.run(["git", "rev-parse", "--abbrev-ref", "@{u}"], cwd=local, capture_output=True,
+                          text=True).stdout.strip() == "origin/windows-support"
+
+
+def test_a_detached_copy_says_which_branch_to_check_out(clone, tmp_path):
+    _, local = clone
+    git(local, "checkout", "-q", "--detach")
+    s = make(local, tmp_path, platform="win32", run=lambda a: subprocess.run(a, cwd=local, capture_output=True, text=True)
+             if a[0] != "schtasks" else subprocess.CompletedProcess(a, 1, "", "")).status()
+    assert s["mode"] == "unlinked" and "git checkout windows-support" in s["blocked"]
+
+
+def test_without_git_the_app_says_to_install_it(clone, tmp_path):
+    _, local = clone
+
+    def run(args):
+        raise FileNotFoundError(args[0])
+
+    up = make(local, tmp_path, platform="win32", env={"LOCALAPPDATA": str(tmp_path)}, run=run)
+    s = up.status()
+    assert s["mode"] == "nogit" and "winget install Git.Git" in s["blocked"]
+    assert not up.fetch() and "Install Git" in up.check_error
+
+
 def test_a_zip_copy_cannot_update(tmp_path):
     repo = tmp_path / "zip"
     repo.mkdir()

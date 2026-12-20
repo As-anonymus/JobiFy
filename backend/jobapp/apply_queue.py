@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from . import handoff_links, mailer, push
 from .answers import AnswerBank
 from .browser import BrowserManager
+from .host import MACHINE
 from .locks import PortalLocks
 from .models import (OFF_UNTIL_SET, AnswerEntry, AppSettings, Application, ApplicationEvent, Job, PortalSettings,
                      PortalState, Profile)
@@ -72,7 +73,7 @@ def is_portal_failure(reason: str) -> bool:
 def _needs_login(portal: str) -> str:
     if portal == "linkedin":
         return needs_login_message(portal)
-    return f"Log in to {portal.capitalize()} on the Mac"
+    return f"Log in to {portal.capitalize()} on the {MACHINE}"
 
 
 def applied_today(session: Session, portal: str, now: datetime) -> int:

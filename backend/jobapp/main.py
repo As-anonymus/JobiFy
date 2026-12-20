@@ -16,6 +16,7 @@ from jobapp.takeover import TakeoverRegistry
 from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, mail as mail_api, connections as connections_api, help as help_api, messages as messages_api, takeover as takeover_api, update as update_api, home, profiles, resume as resume_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api, greenhouse as greenhouse_api, companies as companies_api
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
+from jobapp.host import MACHINE
 from jobapp.updater import Updater
 from jobapp.browser import BrowserManager
 from jobapp.portals.apify_sources import CareersSource, IndeedJobsSource, LinkedInJobsSource, LinkedInPostsSource
@@ -171,7 +172,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     @app.get("/api/health")
     def health() -> dict:
         # The version lets the update helper (and the open page) see that the new code is the one running.
-        return {"ok": True, "version": app.state.updater.status_version()}
+        return {"ok": True, "version": app.state.updater.status_version(), "machine": MACHINE}
 
     _mount_frontend(app, settings.frontend_dist)
     return app
@@ -182,7 +183,7 @@ async def _daily_update_check(updater: Updater) -> None:
     await asyncio.sleep(UPDATE_FIRST_CHECK_SECONDS)
     while True:
         try:
-            if updater.status()["mode"] == "git":
+            if updater.status()["mode"] in ("git", "unlinked"):  # a check also links an unlinked branch
                 await asyncio.to_thread(updater.fetch)
         except Exception:
             log.exception("update check failed")

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from jobapp.ai import LOCAL, PROVIDERS, AIClient, AIError, configured_client
 from jobapp.apify import ACTORS, DEFAULT_CAP_USD, _month
 from jobapp.auth import require_owner
+from jobapp.host import MACHINE
 from jobapp.config import delete_secret, has_secret, set_secret
 from jobapp.db import get_session
 from jobapp.models import SOURCE_PORTALS, ApifyUsage, AppSettings, PortalState, WorkdayCompany
@@ -174,11 +175,11 @@ class LocalIn(BaseModel):
 
 @router.get("/ai/local/models")
 async def local_models(request: Request) -> dict:
-    """The writing models on this Mac's Ollama (embedding models left out); 503 when Ollama isn't running."""
+    """The writing models in this computer's Ollama (embedding models left out); 503 when Ollama isn't running."""
     try:
         names = await AIClient(LOCAL, "", None, getattr(request.app.state, "ai_http", None)).list_models()
     except AIError:
-        raise HTTPException(status_code=503, detail="The local AI (Ollama) isn't running on this Mac") from None
+        raise HTTPException(status_code=503, detail=f"The local AI (Ollama) isn't running on this {MACHINE}") from None
     return {"models": [n for n in names if "embed" not in n.lower()]}
 
 

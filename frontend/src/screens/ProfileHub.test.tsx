@@ -283,3 +283,18 @@ test("the recruiter emails switch PUTs mail_enabled", async () => {
   await waitFor(() => expect(calls.find(([m, p]) => m === "PUT" && p === "/api/settings/app")?.[2]).toMatchObject({ mail_enabled: true, daily_mail_cap: 15 }));
   expect(screen.getByText("4 days")).toBeInTheDocument();
 });
+
+test("Local AI names the PC it runs on and says when Ollama has no model", async () => {
+  localStorage.removeItem("jobapp-machine");
+  mockFetch({
+    ...BASE,
+    "/api/health": { ok: true, version: "1.13.0", machine: "PC" },
+    "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [],
+      ai: { provider: null, model: null, connected: false, local: { use: true, model: null } } },
+    "/api/connections/ai/local/models": { models: [] },
+  });
+  renderAt("/profile");
+  expect(await screen.findByRole("button", { name: "Local (this PC)" })).toBeInTheDocument();
+  expect(await screen.findByText(/Ollama is running but has no writing model yet/)).toBeInTheDocument();
+  localStorage.removeItem("jobapp-machine");
+});

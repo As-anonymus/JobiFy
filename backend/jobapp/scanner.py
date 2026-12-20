@@ -17,6 +17,7 @@ from .apify import ACTORS, ApifyAuthError, ApifyCreditError, BudgetSkip
 from .duplicates import find_twin
 from .ingest import absorb_invite, count_filtered, is_invite, already_stored, remember_seen, select_new_matches, store_match
 from .funnel import notify_if_stuck
+from .host import MACHINE
 from .matching import evaluate, reject_reason
 from . import handoff_links, push
 from .locks import PortalLocks
@@ -29,7 +30,7 @@ from .timeutil import now_utc
 
 log = logging.getLogger(__name__)
 
-NEEDS_LOGIN_MESSAGE = "Naukri login expired — log in on the Mac"
+NEEDS_LOGIN_MESSAGE = f"Naukri login expired — log in on the {MACHINE}"
 
 
 LOGIN_SITE_NAMES = {"naukri": "Naukri", "instahyre": "Instahyre", "workday": "Workday", "greenhouse": "Greenhouse"}
@@ -40,7 +41,7 @@ def needs_login_message(portal: str) -> str:
     if portal == "linkedin":
         return LINKEDIN_NEEDS_LOGIN_MESSAGE
     name = LOGIN_SITE_NAMES.get(portal) or SOURCE_LABELS.get(portal) or portal.replace("_", " ").title()
-    return f"{name} login expired — log in on the Mac"
+    return f"{name} login expired — log in on the {MACHINE}"
 NEEDS_TOKEN_MESSAGE = "Apify token missing or invalid"
 CREDIT_MESSAGE = "Apify credit used up — sources paused until next month"
 # The Apify sources keep the scan hours of the Naukri portal (one set of owner-visible hours).

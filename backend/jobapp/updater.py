@@ -28,7 +28,12 @@ ACTIVE_PHASES = {"starting", "fetching", "backup", "pulling", "installing", "bui
                  "rolling_back"}
 STALE_AFTER_SECONDS = 20 * 60  # a helper silent this long has died: stop holding the queue for it
 GIT_TIMEOUT = 60
+# Git for Windows' usual homes: the startup task may run JobiFy without Git on its PATH.
+WINDOWS_GIT = (r"C:\Program Files\Git\cmd\git.exe", r"C:\Program Files (x86)\Git\cmd\git.exe")
 CHANGES_SHOWN = 8
+
+NO_GIT = ("JobiFy can't find Git, so it can't check for updates. Install Git (on Windows: winget install Git.Git), "
+          "then restart JobiFy.")
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess]
 
@@ -38,6 +43,11 @@ def _version_of(pyproject_text: str) -> str | None:
         return tomllib.loads(pyproject_text).get("project", {}).get("version")
     except tomllib.TOMLDecodeError:
         return None
+
+
+def default_branch(platform: str) -> str:
+    """The GitHub branch a copy on this system follows: the Windows build lives on its own branch."""
+    return "windows-support" if platform.startswith("win") else "main"
 
 
 def _vtuple(v: str | None) -> tuple[int, ...]:
@@ -72,11 +82,34 @@ class Updater:
         self.clock = clock
         self.last_checked: str | None = None
         self.check_error: str | None = None
+        self._exe: str | None = None  # the git that runs, once found
 
     # ---- git -------------------------------------------------------------------------------------------------
+    def _git_candidates(self) -> list[str]:
+        out = ["git"]
+        if self.platform.startswith("win"):
+            local = self.env.get("LOCALAPPDATA")
+            out += [*WINDOWS_GIT, *([str(Path(local) / "Programs" / "Git" / "cmd" / "git.exe")] if local else [])]
+        return out
+
+    def git_exe(self) -> str | None:
+        """The git command that runs here, or None (not installed, or not where JobiFy can find it)."""
+        if self._exe is None:
+            for exe in self._git_candidates():
+                try:
+                    if self._run([exe, "--version"]).returncode == 0:
+                        self._exe = exe
+                        break
+                except (OSError, subprocess.TimeoutExpired):
+                    continue
+        return self._exe
+
     def _git(self, *args: str, strip: bool = True) -> str | None:
+        exe = self.git_exe()
+        if exe is None:
+            return None
         try:
-            r = self._run(["git", *args])
+            r = self._run([exe, *args])
         except (OSError, subprocess.TimeoutExpired):
             return None
         if r.returncode != 0:
@@ -84,15 +117,43 @@ class Updater:
         return r.stdout.strip() if strip else r.stdout
 
     def fetch(self) -> bool:
-        """Fetch the upstream branch (the only network call). Remembers when and whether it worked."""
-        try:
-            r = self._run(["git", "fetch", "--quiet"])
-            ok = r.returncode == 0
-            self.check_error = None if ok else "Could not reach GitHub. Try again later."
-        except (OSError, subprocess.TimeoutExpired):
-            ok, self.check_error = False, "Could not reach GitHub. Try again later."
+        """Fetch from GitHub (the only network call), then link a copy whose branch follows nothing to its GitHub
+        branch. Remembers when and whether it worked."""
+        exe = self.git_exe()
+        if exe is None:
+            self.check_error = NO_GIT
+            ok = False
+        else:
+            try:
+                r = self._run([exe, "fetch", "--quiet", *([] if self._upstream() else ["origin"])])
+                ok = r.returncode == 0
+                self.check_error = None if ok else "Could not reach GitHub. Try again later."
+            except (OSError, subprocess.TimeoutExpired):
+                ok, self.check_error = False, "Could not reach GitHub. Try again later."
+            if ok:
+                self._link()
         self.last_checked = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
         return ok
+
+    def _upstream(self) -> str | None:
+        return self._git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+
+    def _link_target(self, branch: str) -> str | None:
+        """origin's branch of the same name, else the system's default branch, if origin has it."""
+        for name in dict.fromkeys((branch, default_branch(self.platform))):
+            if self._git("rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{name}"):
+                return f"origin/{name}"
+        return None
+
+    def _link(self) -> None:
+        """A branch made locally (a fresh `git checkout -b`, or one Claude started) follows nothing, so the app
+        could never see an update: set it to follow its GitHub branch, as `git clone` does for main."""
+        branch = self._git("rev-parse", "--abbrev-ref", "HEAD")
+        if self._upstream() or not branch or branch == "HEAD":
+            return
+        target = self._link_target(branch)
+        if target:
+            self._git("branch", f"--set-upstream-to={target}", branch)
 
     # ---- environment -----------------------------------------------------------------------------------------
     def supervised(self) -> bool:
@@ -110,6 +171,9 @@ class Updater:
     def node_ok(self) -> bool:
         if self.which("npm"):
             return True
+        if self.platform.startswith("win"):
+            homes = [Path(self.env.get(v, "")) / "nodejs" for v in ("ProgramFiles", "ProgramFiles(x86)") if self.env.get(v)]
+            return any((p / "npm.cmd").exists() for p in [*homes, Path(r"C:\Program Files\nodejs")])
         home = Path(self.env.get("HOME", "~")).expanduser()
         return any((p / "npm").exists() for p in (home / ".local/node/bin", Path("/opt/homebrew/bin"),
                                                    Path("/usr/local/bin")))
@@ -156,12 +220,29 @@ class Updater:
             out["mode"] = "zip"
             out["blocked"] = "This copy was downloaded as a ZIP, so it can't update itself. Install it with git clone."
             return out
+        if self.git_exe() is None:
+            out["mode"] = "nogit"
+            out["blocked"] = NO_GIT
+            return out
         branch = self._git("rev-parse", "--abbrev-ref", "HEAD")
-        upstream = self._git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+        upstream = self._upstream()
         out["branch"] = branch
         if not upstream:
-            out["mode"] = "direct"
-            out["blocked"] = "This copy isn't linked to a GitHub branch, so it is updated directly."
+            home = default_branch(self.platform)
+            if "origin" not in (self._git("remote") or "").split():
+                out["mode"] = "direct"
+                out["blocked"] = "This copy isn't linked to a GitHub branch, so it is updated directly."
+            elif not branch or branch == "HEAD":
+                out["mode"] = "unlinked"
+                out["blocked"] = (f"This copy is on a single commit, not a branch, so it can't follow GitHub. "
+                                  f"In the JobiFy folder run: git checkout {home}")
+            else:
+                target = self._link_target(branch)
+                out["mode"] = "unlinked"
+                out["blocked"] = (f"This copy's branch ({branch}) isn't linked to GitHub yet. Tap Check now to link it "
+                                  f"to {target}." if target else
+                                  f"This copy's branch ({branch}) isn't linked to GitHub. In the JobiFy folder run: "
+                                  f"git branch --set-upstream-to=origin/{home}")
             return out
         behind = self._git("rev-list", "--count", "HEAD..@{u}")
         out["behind"] = int(behind) if behind and behind.isdigit() else 0
