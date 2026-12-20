@@ -11,6 +11,7 @@ import logging
 import random
 import re
 from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Awaitable, Callable
 from urllib.parse import urlparse
 
@@ -22,6 +23,8 @@ from jobapp.browser import open_page
 from jobapp.matching import ProfileSpec, reject_reason
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalChallenge, PortalError, PortalNeedsLogin
 from jobapp.portals.closed import CLOSED_REASON, page_says_closed
+from jobapp.portals.instahyre.inbox import (
+    CONVERSATIONS_PATH, InboxMessage, messages_path, parse_conversations, parse_messages)
 from jobapp.portals.instahyre.parse import (
     APPLY_MARKER, BASE, MATCHING_PAGE, detail_path, feed_path, parse_feed, with_detail)
 from jobapp.portals.text import extract_emails
@@ -47,6 +50,9 @@ APPLY_DEADLINE_SECONDS = 120  # two clicks and a reload must fit
 SCREENSHOT_TIMEOUT_MS = 10_000
 CLOSE_TIMEOUT_SECONDS = 10
 MAX_FEED_PAGES = 15
+INBOX_EVERY = timedelta(minutes=30)  # Instahyre scans every 15-25 min: the Inbox is read every other scan or so
+MAX_CONVERSATIONS_READ = 5  # changed conversations read per pass; the rest wait for the next
+INBOX_GAP_S = (1.5, 3.5)
 FEED_GAP_S = (2.0, 5.0)
 DETAIL_GAP_S = (1.5, 4.0)
 CHALLENGE_TEXT = ("Verify you are human", "Additional Verification Required")
@@ -135,6 +141,38 @@ class InstahyreAdapter:
                     if status == 200:
                         posting = with_detail(posting, body)
                 out.append(posting)
+            return out
+        finally:
+            await self._close(page)
+
+    def inbox_due(self, now: datetime) -> bool:
+        due = getattr(self, "_inbox_next", None)
+        return due is None or now >= due
+
+    async def read_inbox(self, now: datetime, known_keys: set[tuple[str, str]]) -> list[InboxMessage]:
+        """The recruiters' messages in conversations that changed since the last read (known_keys holds
+        (conversation id, key) pairs already stored). GETs only, as the Inbox page makes them."""
+        self._inbox_next = now + INBOX_EVERY  # a failed read waits too
+        ctx = await self._browser.context(self.name)
+        page = await open_page(ctx)
+        try:
+            try:
+                await page.goto(f"{BASE}/candidate/inbox/", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            except PlaywrightError as exc:
+                raise PortalError(f"navigation failed: {exc}") from exc
+            await self._check_page(page)
+            status, body = await self._get_json(page, CONVERSATIONS_PATH)
+            if status in (401, 403):
+                raise PortalNeedsLogin(NEEDS_LOGIN)
+            if status != 200:
+                raise PortalError(f"Inbox returned HTTP {status}")
+            changed = [c for c in parse_conversations(body) if (c.id, c.key) not in known_keys]
+            out: list[InboxMessage] = []
+            for conv in changed[:MAX_CONVERSATIONS_READ]:
+                await self._pause(INBOX_GAP_S)
+                status, body = await self._get_json(page, messages_path(conv.id))
+                if status == 200:
+                    out.extend(parse_messages(body, conv))
             return out
         finally:
             await self._close(page)

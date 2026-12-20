@@ -18,6 +18,11 @@ pytestmark = pytest.mark.browser
 FEED = json.loads((FIXTURES / "instahyre" / "feed_page.json").read_text())
 DETAIL = json.loads((FIXTURES / "instahyre" / "job_detail.json").read_text())
 JOB_URL = f"{BASE}/job-442770-data-scientist-at-zoomcar-bangalore/"
+INBOX = {"objects": [{"id": 111, "job_id": 4242, "opportunity_id": 9000001, "job_title": "Acme Games - Data Scientist",
+                       "latest_message": "Riya: Hi", "latest_msg_at": "Dec 18"}], "meta": {"next": None}}
+CONV_MESSAGES = {"objects": [{"id": 501, "is_owner": False, "subject": "Hi", "from_user": {"full_name": "Riya Recruiter"},
+                              "content_html": '<div>Fill this</div><a href="https://www.instahyre.com/questionnaire/1/2">open</a>',
+                              "created_at_date_time": "2026-12-18T18:08:28+00:00"}]}
 PAGE = "<html><head><title>{title}</title></head><body>{body}</body></html>"
 APPLY_PAGE = PAGE.format(title="Data Scientist job at Zoomcar - Instahyre", body="""
 <h1>Data Scientist</h1>
@@ -52,6 +57,12 @@ async def site():
                 if url.endswith("offset=0"):
                     return await route.fulfill(json={**FEED, "meta": {**FEED["meta"], "next": feed_path(10)}})
                 return await route.fulfill(json={"objects": [], "meta": {"next": None}})
+            if "/api/v1/inbox_page/candidate_conversation" in url:
+                return await route.fulfill(status=state.api_status, json=INBOX)
+            if "/api/v1/resume_modal/emails/message?conv_id=111" in url:
+                return await route.fulfill(json=CONV_MESSAGES)
+            if url.startswith(f"{BASE}/candidate/inbox/"):
+                return await route.fulfill(content_type="text/html", body=PAGE.format(title="Inbox - Instahyre", body=""))
             if "/api/v1/employer_public_jobs/442770" in url:
                 return await route.fulfill(json=DETAIL)
             if "/api/v1/employer_public_jobs/" in url:
@@ -195,3 +206,23 @@ async def test_a_sent_apply_without_an_answer_stays_unconfirmed_and_is_not_click
     result = await adapter(site).apply(job(), bank=None)
     assert result.outcome == "failed" and result.reason == SUBMIT_UNCONFIRMED
     assert len(site.applied) == 1
+
+
+async def test_the_inbox_read_returns_new_recruiter_messages_only_once(site):
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 20, tzinfo=timezone.utc)
+    a = adapter(site)
+    [m] = await a.read_inbox(now, set())
+    assert (m.message_id, m.sender, m.text, m.conv.company) == ("501", "Riya Recruiter", "Fill this\nopen", "Acme Games")
+    assert m.links[0]["url"] == "https://www.instahyre.com/questionnaire/1/2"
+    assert not a.inbox_due(now)  # next read in half an hour
+    assert await a.read_inbox(now, {("111", m.conv.key)}) == []
+
+
+async def test_a_signed_out_inbox_is_a_login_wall(site):
+    from datetime import datetime, timezone
+
+    site.api_status = 401
+    with pytest.raises(PortalNeedsLogin):
+        await adapter(site).read_inbox(datetime(2026, 12, 20, tzinfo=timezone.utc), set())

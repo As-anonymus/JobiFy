@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-20
+
+### Added
+- Instahyre's Inbox in the app: after an Instahyre scan (at most every 30 minutes) the robot reads the Inbox the
+  way its page does (GETs only; it never replies) and keeps each recruiter message with its job. New messages show
+  on Home under "Messages from recruiters" with their links (a questionnaire opens with one tap), a link to the
+  conversation on Instahyre and Done; every message stays on the job's page under "Messages". A push says which
+  company and role wrote, never the message itself.
+
 ## [1.11.0] - 2026-12-19
 
 ### Added

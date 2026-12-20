@@ -6,9 +6,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
 import { appliesHere, isChallengeFailure } from "../api/apply";
 import { SIGN_IN_PORTALS, SignInButton } from "../components/SignInButton";
-import { LINKEDIN_LOGIN_MESSAGE, formatLocal, isApplyPortal, relativeTime } from "../api/format";
+import { LINKEDIN_LOGIN_MESSAGE, formatLocal, isApplyPortal, linkLabel, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
-import type { ApplicationCard, Home as HomeData, InboxSignal, PipelineStatus, PortalHealth } from "../api/types";
+import type { ApplicationCard, Home as HomeData, InboxSignal, PipelineStatus, PortalHealth, PortalMessage } from "../api/types";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { ErrorState } from "../components/ErrorState";
 import { AutomationOverview, nextScanShort } from "../components/AutomationOverview";
@@ -302,6 +302,56 @@ function InboxSignals() {
             }
           />
         ))}
+      </ul>
+    </Section>
+  );
+}
+
+const SITE_NAME: Record<string, string> = { instahyre: "Instahyre" };
+
+const clip = (t: string, n = 220) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+
+/** New recruiter messages from a site's own inbox (Instahyre's). Read only: the app never replies. */
+function RecruiterMessages() {
+  const qc = useQueryClient();
+  const collapse = useCollapseExit<HTMLUListElement>();
+  const messages = useQuery({ queryKey: ["messages"], queryFn: () => apiGet<PortalMessage[]>("/api/messages"), retry: false });
+  const done = useMutation({
+    mutationFn: (id: number) => apiSend("POST", `/api/messages/${id}/done`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["messages"] }),
+  });
+  const list = messages.data ?? [];
+  if (list.length === 0) return null;
+  return (
+    <Section title="Messages from recruiters" className="span2">
+      <ul className="row-list need-list" ref={collapse}>
+        {list.map((m) => {
+          const site = SITE_NAME[m.portal] ?? m.portal;
+          const form = m.links.some((l) => /\/questionnaire\//i.test(l.url));
+          return (
+            <NeedCard
+              key={m.id}
+              tone="reply"
+              chip={form ? "Questionnaire" : `${site} message`}
+              title={m.job_title || m.subject || "Message"}
+              sub={[m.company, site, m.sender && `from ${m.sender}`].filter(Boolean).join(" · ")}
+              why={`“${clip(m.text)}”`}
+              action={
+                <div className="btns">
+                  {m.links.slice(0, 2).map((l, i) => (
+                    <a key={l.url} className={`btn ${i === 0 ? "pri" : "sec"}`} href={l.url} target="_blank" rel="noopener noreferrer">
+                      {linkLabel(l)}
+                    </a>
+                  ))}
+                  <a className={`btn ${m.links.length ? "sec" : "pri"}`} href={m.url} target="_blank" rel="noopener noreferrer">
+                    Open on {site}
+                  </a>
+                  <button type="button" className="btn ter" disabled={done.isPending} onClick={() => done.mutate(m.id)}>Done</button>
+                </div>
+              }
+            />
+          );
+        })}
       </ul>
     </Section>
   );
@@ -621,6 +671,7 @@ export default function Home() {
         )}
       </Section>
 
+      <RecruiterMessages />
       <InboxSignals />
 
       {upcoming.length > 0 && (

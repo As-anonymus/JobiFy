@@ -796,3 +796,23 @@ describe("Home dispatch board", () => {
     expect(within(board).getByText(`Naukri: ${NAUKRI_PORTAL.applied_today} sent, cap ${NAUKRI_PORTAL.daily_apply_cap} a day.`)).toBeInTheDocument();
   });
 });
+
+describe("Messages from recruiters", () => {
+  const MSG = { id: 3, portal: "instahyre", application_id: 9, company: "Acme Games", job_title: "Data Scientist",
+    sender: "Riya Recruiter", subject: "Interested?", text: "Please complete a questionnaire.",
+    links: [{ text: "Click here to open questionnaire", url: "https://www.instahyre.com/questionnaire/1/2" }],
+    url: "https://www.instahyre.com/candidate/inbox/4242/9000001/", state: "new", sent_at: "2026-12-18T18:08:28Z" };
+
+  test("shows the message with its links, and Done hides it", async () => {
+    const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(), "/api/messages": [MSG],
+      "POST /api/messages/3/done": 204 });
+    renderAt("/");
+    const section = await screen.findByRole("region", { name: "Messages from recruiters" });
+    expect(within(section).getByText("Questionnaire")).toBeInTheDocument();
+    expect(within(section).getByText("“Please complete a questionnaire.”")).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: "Open questionnaire" })).toHaveAttribute("href", MSG.links[0].url);
+    expect(within(section).getByRole("link", { name: "Open on Instahyre" })).toHaveAttribute("href", MSG.url);
+    await userEvent.click(within(section).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/messages/3/done"]));
+  });
+});
