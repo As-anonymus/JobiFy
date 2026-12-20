@@ -593,3 +593,8 @@ input[type=range]::-webkit-slider-thumb { background: var(--pri); }
 .save-btn.on, .icon-btn.save-btn.on { color: var(--accent); }
 .jd .jd-save { margin: 8px 0 8px 8px; min-height: 34px; vertical-align: top; }
 .jd .jd-ask { margin-top: 8px; vertical-align: top; }
+
+/* Local AI setup: model download (Profile › Email & AI) */
+.local-pull { display: grid; gap: 8px; margin-top: 8px; }
+.local-pull progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.local-pull p { margin: 0; }

@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-20
+
+### Added
+- Local AI setup from the app: Profile › Email & AI › Local shows what's missing. With Ollama running, **Download
+  models** has Ollama fetch the two models JobiFy uses (about 3.6 GB) with a progress bar, and picks the writing
+  model when it arrives. Without Ollama it shows the one install step for this computer.
+- `scripts/setup-local-ai.sh` (and `scripts\windows\setup-local-ai.ps1` on Windows): installs Ollama if it is
+  missing, after asking, then downloads the models. The install-agent scripts offer it once at the end.
+
 ## [1.14.0] - 2026-12-20
 
 ### Added
