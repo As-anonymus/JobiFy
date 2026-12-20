@@ -14,6 +14,11 @@ param(
     [int]$HealthWait = 90
 )
 $ErrorActionPreference = "Continue"
+# The startup task may run without Git or Node.js on its PATH: add their usual install folders.
+foreach ($dir in @("$env:ProgramFiles\Git\cmd", "${env:ProgramFiles(x86)}\Git\cmd", "$env:LOCALAPPDATA\Programs\Git\cmd",
+                   "$env:ProgramFiles\nodejs")) {
+    if ($dir -and (Test-Path $dir) -and -not (($env:Path -split ';') -contains $dir)) { $env:Path = "$dir;$env:Path" }
+}
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $Repo
 $Data = Join-Path $Repo "data"

@@ -94,6 +94,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\install-agent.ps1 `
 | Task | Command |
 |---|---|
 | Update | Profile › App updates › **Update & restart** (from 1.10.0). By hand: `git pull; powershell -ExecutionPolicy Bypass -File scripts\windows\update.ps1` |
+| Update says "not linked to GitHub" | Tap **Check now** (from 1.13.0). Before 1.13.0, once by hand: `git branch --set-upstream-to=origin/windows-support`, then `git pull` and restart |
 | Restart | `powershell -ExecutionPolicy Bypass -File scripts\windows\restart.ps1` |
 | Remove the background task | `powershell -ExecutionPolicy Bypass -File scripts\windows\uninstall-agent.ps1` |
 | Read the logs | `Get-Content data\logs\server.err.log -Tail 50 -Wait` |
