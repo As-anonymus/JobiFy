@@ -183,6 +183,32 @@ async def local_models(request: Request) -> dict:
     return {"models": [n for n in names if "embed" not in n.lower()]}
 
 
+def _puller(request: Request):
+    from jobapp.local_models import ModelPuller
+
+    puller = getattr(request.app.state, "model_puller", None)
+    if puller is None:
+        puller = request.app.state.model_puller = ModelPuller(lambda: Session(request.app.state.engine))
+    return puller
+
+
+@router.get("/ai/local/setup")
+async def local_setup(request: Request) -> dict:
+    """Is Ollama running, which of JobiFy's two models it lacks, and how a download in progress is going."""
+    return await _puller(request).setup()
+
+
+@router.post("/ai/local/pull", status_code=202)
+async def local_pull(request: Request) -> dict:
+    """Have Ollama download the missing models (minutes; progress on GET /ai/local/setup)."""
+    puller = _puller(request)
+    s = await puller.setup()
+    if not s["ollama"]:
+        raise HTTPException(status_code=503, detail=f"The local AI (Ollama) isn't running on this {MACHINE}")
+    puller.start(s["missing"])
+    return await puller.setup()
+
+
 @router.put("/ai/local", status_code=204)
 def put_local(body: LocalIn, session: Session = Depends(get_session)) -> Response:
     """Switch between Local and the online provider. The online key and model stay saved either way."""

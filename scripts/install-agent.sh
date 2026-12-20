@@ -30,3 +30,8 @@ echo "If you are re-installing, unload it first:"
 echo "  launchctl unload $DEST"
 echo "Then start the service:"
 echo "  launchctl load $DEST"
+# Optional local AI: offered once, only when someone is at the terminal and Ollama isn't set up yet.
+if [ -t 0 ] && ! command -v ollama >/dev/null 2>&1 && [ ! -d /Applications/Ollama.app ]; then
+  read -r -p "Optional: set up the free local AI now (Ollama + about 3.6 GB of models)? [y/N] " a
+  if [ "$a" = "y" ] || [ "$a" = "Y" ]; then "$DIR/setup-local-ai.sh"; else echo "Later: scripts/setup-local-ai.sh"; fi
+fi

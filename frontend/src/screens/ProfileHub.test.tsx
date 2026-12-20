@@ -284,17 +284,34 @@ test("the recruiter emails switch PUTs mail_enabled", async () => {
   expect(screen.getByText("4 days")).toBeInTheDocument();
 });
 
-test("Local AI names the PC it runs on and says when Ollama has no model", async () => {
+const LOCAL_ON = { google: true, gmail: { connected: true }, workday_tenants: [],
+  ai: { provider: null, model: null, connected: false, local: { use: true, model: null } } };
+const SETUP = { ollama: true, missing: ["hf.co/a/writer:Q4", "hf.co/a/embed:latest"], size: "about 3.6 GB",
+  install_hint: "winget install Ollama.Ollama", pull: { running: false, label: null, completed: 0, total: 0, done: [], error: null } };
+
+test("Local AI names the PC and downloads the missing models with one tap", async () => {
   localStorage.removeItem("jobapp-machine");
-  mockFetch({
+  const calls = mockFetch({
     ...BASE,
-    "/api/health": { ok: true, version: "1.13.0", machine: "PC" },
-    "/api/connections": { google: true, gmail: { connected: true }, workday_tenants: [],
-      ai: { provider: null, model: null, connected: false, local: { use: true, model: null } } },
+    "/api/health": { ok: true, version: "1.15.0", machine: "PC" },
+    "/api/connections": LOCAL_ON,
     "/api/connections/ai/local/models": { models: [] },
+    "/api/connections/ai/local/setup": SETUP,
+    "POST /api/connections/ai/local/pull": [202, { ...SETUP, pull: { ...SETUP.pull, running: true, label: "writing model", completed: 42, total: 100 } }],
   });
   renderAt("/profile");
   expect(await screen.findByRole("button", { name: "Local (this PC)" })).toBeInTheDocument();
-  expect(await screen.findByText(/Ollama is running but has no writing model yet/)).toBeInTheDocument();
+  expect(await screen.findByText(/Local AI needs two models on this PC \(about 3\.6 GB\)/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Download models" }));
+  await waitFor(() => expect(calls).toContainEqual(["POST", "/api/connections/ai/local/pull"]));
+  expect(await screen.findByText("Downloading the writing model… 42%")).toBeInTheDocument();
   localStorage.removeItem("jobapp-machine");
+});
+
+test("Local AI without Ollama shows how to install it", async () => {
+  mockFetch({ ...BASE, "/api/connections": LOCAL_ON, "/api/connections/ai/local/models": [503, { detail: "x" }],
+    "/api/connections/ai/local/setup": { ...SETUP, ollama: false, install_hint: "Download Ollama from ollama.com/download and open it" } });
+  renderAt("/profile");
+  expect(await screen.findByText(/isn't running on this Mac/)).toBeInTheDocument();
+  expect(screen.getByText("Download Ollama from ollama.com/download and open it")).toBeInTheDocument();
 });

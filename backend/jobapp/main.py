@@ -17,6 +17,7 @@ from jobapp.api import activity as activity_api, analytics as analytics_api, pus
 from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.host import MACHINE
+from jobapp.local_models import ModelPuller
 from jobapp.updater import Updater
 from jobapp.browser import BrowserManager
 from jobapp.portals.apify_sources import CareersSource, IndeedJobsSource, LinkedInJobsSource, LinkedInPostsSource
@@ -136,6 +137,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.tailor_drafts = {}
     app.state.tailor_saved = {}  # draft id -> saved version number (makes Save idempotent)
     app.state.ai_http = None  # tests inject an httpx client with a mock transport
+    app.state.model_puller = ModelPuller(lambda: Session(engine))
 
     auth.configure_oauth(settings)
     app.add_middleware(

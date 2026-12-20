@@ -1,7 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { SegBox } from "../components/Segmented";
 import { Skeleton } from "../components/Skeleton";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
 import { SIGN_IN_PORTALS, SignInButton } from "../components/SignInButton";
@@ -264,6 +264,75 @@ function ApifyRow({ apify }: { apify: ApifyConnection }) {
   );
 }
 
+interface LocalSetup {
+  ollama: boolean;
+  missing: string[];
+  size: string;
+  install_hint: string;
+  pull: { running: boolean; label: string | null; completed: number; total: number; done: string[]; error: string | null };
+}
+
+/** Local AI setup: Ollama's install step when it isn't running, else a one-tap download of the missing models. */
+function LocalSetupRow({ machine }: { machine: string }) {
+  const qc = useQueryClient();
+  const { show } = useToast();
+  const setup = useQuery({
+    queryKey: ["local-setup"],
+    queryFn: () => apiGet<LocalSetup>("/api/connections/ai/local/setup"),
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.pull.running ? 2000 : false),
+  });
+  const pull = useMutation({
+    mutationFn: () => apiSend<LocalSetup>("POST", "/api/connections/ai/local/pull"),
+    onSuccess: (d) => qc.setQueryData(["local-setup"], d),
+    onError: (e) => show({ text: e instanceof Error ? e.message : "Request failed" }),
+  });
+  const s = setup.data;
+  const running = !!s?.pull.running;
+  const was = useRef(false);
+  useEffect(() => {
+    if (was.current && !running) {
+      // A download just ended: the model list and the chosen model may have changed.
+      void qc.invalidateQueries({ queryKey: ["local-models"] });
+      void qc.invalidateQueries({ queryKey: ["connections"] });
+    }
+    was.current = running;
+  }, [running, qc]);
+  if (!s) return null;
+  if (!s.ollama) {
+    return (
+      <p className="xs">
+        The local AI (Ollama) isn't running on this {machine}. Install it (<code>{s.install_hint}</code>) and open it,
+        then come back: the app downloads the models for you.
+      </p>
+    );
+  }
+  if (running) {
+    const pct = s.pull.total ? Math.floor((s.pull.completed / s.pull.total) * 100) : 0;
+    return (
+      <div className="local-pull" role="status" aria-live="polite">
+        <div className="xs">Downloading the {s.pull.label ?? "model"}… {s.pull.total ? `${pct}%` : "starting"}</div>
+        <progress max={100} value={pct} aria-label="Download progress" />
+      </div>
+    );
+  }
+  if (s.missing.length === 0) return null;
+  return (
+    <div className="local-pull">
+      {s.pull.error && <p className="xs bad-text">{s.pull.error}</p>}
+      <p className="xs">
+        Local AI needs {s.missing.length > 1 ? "two models" : "one more model"} on this {machine}
+        {s.missing.length > 1 ? ` (${s.size})` : ""}.
+      </p>
+      <div className="btns">
+        <button type="button" className="btn pri" disabled={pull.isPending} onClick={() => pull.mutate()}>
+          {s.pull.error ? "Try again" : "Download models"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Online (the saved provider) or Local (Ollama on this Mac). Switching keeps the online key and model. */
 function AiSection({ ai }: { ai: AiConnection }) {
   const qc = useQueryClient();
@@ -307,18 +376,7 @@ function AiSection({ ai }: { ai: AiConnection }) {
           disabled={save.isPending} onClick={() => !local.use && void turnOn()}>Local (this {machine})</button>
       </SegBox>
       <p className="xs muted">Local is free and private, but slower: about 6–12 seconds per email instead of 2–4.</p>
-      {local.use && models.isError && (
-        <p className="xs">
-          The local AI (Ollama) isn't running on this {machine}. Install it from ollama.com and start it, then pull a
-          model: <code>ollama pull hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M</code>
-        </p>
-      )}
-      {local.use && models.data && models.data.models.length === 0 && (
-        <p className="xs">
-          Ollama is running but has no writing model yet. Pull one on this {machine}:{" "}
-          <code>ollama pull hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M</code>
-        </p>
-      )}
+      {local.use && <LocalSetupRow machine={machine} />}
       {local.use && models.data && models.data.models.length > 0 && (
         <div className="btns">
           <select aria-label="Local model" value={local.model ?? ""} onChange={(e) => e.target.value && save.mutate({ use: true, model: e.target.value })}>
