@@ -273,6 +273,7 @@ class ApplicationCard(BaseModel):
     fit: int | None = None  # percent of the job's skills the resume names (Review only; jobapp.fit)
     missing_skills: list[str] = Field(default_factory=list)
     queue: QueueLine | None = None  # queued / applying jobs on the Tracker: applying, next in line, on hold or retrying
+    saved_at: datetime | None = None  # saved to apply to later on the company site (Review › Saved)
 
 
 class MessageLink(BaseModel):
@@ -317,6 +318,11 @@ class ReviewOut(BaseModel):
     ready: list[ApplicationCard]
     needs_answer: list[ApplicationCard]
     skipped: list[ApplicationCard] = Field(default_factory=list)
+    saved: list[ApplicationCard] = Field(default_factory=list)  # saved for later, not applied yet, newest first
+
+
+class SavedIn(BaseModel):
+    saved: bool
 
 
 class StatusIn(BaseModel):

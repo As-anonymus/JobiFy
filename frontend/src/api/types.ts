@@ -175,6 +175,7 @@ export interface ApplicationCard {
   linkedin_unchecked?: boolean;
   // Tracker: applying now, next in line, on hold (and why) or waiting to retry. Missing on older backends.
   queue?: QueueLine | null;
+  saved_at?: string | null; // saved to apply to later on the company site (Review › Saved)
   // Interview date (UTC ISO) and note; set while the status is interview. Optional for an older backend.
   interview_at?: string | null;
   interview_note?: string | null;
@@ -216,6 +217,7 @@ export interface Review {
   needs_answer: ApplicationCard[];
   // Server default; optional so an older backend still renders.
   skipped?: ApplicationCard[];
+  saved?: ApplicationCard[]; // saved for later, not applied yet
 }
 
 export interface Tracker {

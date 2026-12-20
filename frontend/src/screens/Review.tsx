@@ -12,6 +12,7 @@ import { InviteActions } from "../components/InviteActions";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
 import { TakeoverButton } from "../components/TakeoverButton";
+import { SaveButton } from "../components/SaveButton";
 import { useCollapseExit } from "../components/useCollapseExit";
 import { useToast } from "../components/ToastHost";
 import { useScrollMemory, useUrlParams, useUrlText } from "../hooks";
@@ -43,7 +44,7 @@ export function twinNote(c: ApplicationCard): string | undefined {
   return `Looks like the same job you ${did} on ${t.site} (“${t.title}”)`;
 }
 
-const SEGMENTS = ["ready", "needs_answer", "skipped"] as const;
+const SEGMENTS = ["ready", "needs_answer", "saved", "skipped"] as const;
 type Segment = (typeof SEGMENTS)[number];
 type Lists = Record<Segment, ApplicationCard[]>;
 interface Filters {
@@ -243,6 +244,8 @@ export default function Review() {
           ready: previous.ready.filter((c) => c.id !== id),
           needs_answer: previous.needs_answer.filter((c) => c.id !== id),
           skipped: action === "skip" && moved ? [{ ...moved, status: "skipped" }, ...skipped.filter((c) => c.id !== id)] : skipped,
+          // Applied (or queued to apply): off the saved list; a skipped one stays saved.
+          saved: action === "skip" ? previous.saved : (previous.saved ?? []).filter((c) => c.id !== id),
         });
       }
       return { previous };
@@ -291,7 +294,7 @@ export default function Review() {
   if (review.isError) return <div className="screen"><p className="muted">{review.error instanceof Error ? review.error.message : "Failed to load"}</p></div>;
   if (!review.data) return <div className="screen"><Skeleton block lines={4} /></div>;
 
-  const lists: Lists = { ready: review.data.ready, needs_answer: review.data.needs_answer, skipped: review.data.skipped ?? [] };
+  const lists: Lists = { ready: review.data.ready, needs_answer: review.data.needs_answer, skipped: review.data.skipped ?? [], saved: review.data.saved ?? [] };
   const all = [...lists.ready, ...lists.needs_answer, ...lists.skipped];
   // Choices come from every list, so a chosen value stays visible (and clearable) in any segment.
   const sources = Object.keys(PORTAL_LABELS).filter((p) => all.some((c) => c.job.portal === p));
@@ -318,6 +321,7 @@ export default function Review() {
     ready: sortCards(lists.ready.filter((c) => matches(c, query, filters)), sortBy),
     needs_answer: sortCards(lists.needs_answer.filter((c) => matches(c, query, filters)), sortBy),
     skipped: lists.skipped.filter((c) => matches(c, query, filters)),
+    saved: lists.saved.filter((c) => matches(c, query, filters)),
   };
   const list = shown[seg];
   const menuCard = menuFor === null ? undefined : all.find((c) => c.id === menuFor);
@@ -338,9 +342,12 @@ export default function Review() {
     }
     if (kind === "external") {
       return (
-        <a className="icon-btn" aria-label={siteLabel(c.job.external_url ?? c.job.url)} href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">
-          <span aria-hidden="true">↗</span>
-        </a>
+        <>
+          <SaveButton card={c} />
+          <a className="icon-btn" aria-label={siteLabel(c.job.external_url ?? c.job.url)} href={c.job.external_url ?? c.job.url} target="_blank" rel="noopener noreferrer">
+            <span aria-hidden="true">↗</span>
+          </a>
+        </>
       );
     }
     return null;
@@ -364,7 +371,8 @@ export default function Review() {
     ) : seg === "ready" ? (
       <p className="muted">All caught up. {nextScanLabel(home.data?.worker.portals ?? []).replace(/^./, (c) => c.toUpperCase())}</p>
     ) : (
-      <p className="muted">{seg === "needs_answer" ? "Nothing needs an answer." : "No skipped jobs."}</p>
+      <p className="muted">{seg === "needs_answer" ? "Nothing needs an answer." : seg === "saved"
+        ? "Nothing saved. Tap the bookmark on a company-site job to keep it here until you apply." : "No skipped jobs."}</p>
     );
 
   return (
@@ -425,6 +433,7 @@ export default function Review() {
         options={[
           { value: "ready", label: "New", count: shown.ready.length },
           { value: "needs_answer", label: "Needs answer", count: shown.needs_answer.length },
+          { value: "saved", label: "Saved", count: shown.saved.length },
           { value: "skipped", label: "Skipped", count: shown.skipped.length },
         ]}
       />
@@ -437,12 +446,13 @@ export default function Review() {
             key={c.id}
             card={c}
             rail={seg === "needs_answer" ? "needs" : seg === "skipped" ? "idle" : undefined}
-            note={seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago`
+            note={seg === "saved" ? `Saved ${relativeTime(c.saved_at ?? c.updated_at)} ago${c.status === "skipped" ? " · skipped" : ""}`
+              : seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago`
               : c.status === "needs_answer" && c.pending_questions.length === 0 && c.last_error ? c.last_error : twinNote(c)}
-            action={seg === "ready" ? quickAction(c) : null}
+            action={seg === "ready" || seg === "saved" ? quickAction(c) ?? (seg === "saved" ? <SaveButton card={c} /> : null) : null}
             onMore={c.status !== "skipped" || postingUrl(c) ? () => setMenuFor(c.id) : undefined}
           >
-            {seg === "skipped" ? null : kind === "invite" ? (
+            {seg === "skipped" || seg === "saved" ? null : kind === "invite" ? (
               <InviteActions card={c} onSkip={() => run(c.id, "skip")} onMark={() => run(c.id, "mark-applied")} />
             ) : seg === "needs_answer" ? (
               <NeedsAnswer
@@ -536,9 +546,10 @@ export default function Review() {
                 {siteLabel(postingUrl(menuCard))}
               </a>
             )}
-            {menuCard.status !== "skipped" && applyKind(menuCard) === "external" && (
+            {(menuCard.status !== "skipped" || menuCard.saved_at) && applyKind(menuCard) === "external" && (
               <button type="button" className="btn sec" onClick={() => run(menuCard.id, "mark-applied")}>Mark applied</button>
             )}
+            {applyKind(menuCard) === "external" && <SaveButton card={menuCard} variant="text" />}
             {menuCard.status !== "skipped" && applyKind(menuCard) === "external" && (
               <TakeoverButton card={menuCard} label="Take over (remote browser)" />
             )}

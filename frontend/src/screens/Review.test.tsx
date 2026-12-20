@@ -995,3 +995,37 @@ test("a twin of a job already applied to on another site says so", async () => {
   expect(twinNote(c)).toBe("Looks like the same job you applied to on LinkedIn (“AI / ML Engineer”)");
   expect(twinNote({ ...CARD_92, duplicate_of: null })).toBeUndefined();
 });
+
+describe("Saved for later", () => {
+  const ext = { ...CARD_60, job: { ...CARD_60.job, external_kind: "other", external_url: "https://careers.x.com/a" } };
+
+  test("the bookmark on a company-site card saves it, and Saved lists it with its site link", async () => {
+    let review: Record<string, ApplicationCard[]> = rv([ext]);
+    const calls = mockFetch({
+      ...base,
+      get "/api/review"() { return review; },
+      get "PUT /api/applications/2/saved"() {
+        const saved = { ...ext, saved_at: ago(0) };
+        review = { ...rv([saved]), saved: [saved] };
+        return saved;
+      },
+    });
+    renderAt("/review");
+    const c = await card(ext.job.title);
+    await userEvent.click(within(c).getByRole("button", { name: "Save for later" }));
+    await waitFor(() => expect(calls).toContainEqual(["PUT", "/api/applications/2/saved", { saved: true }]));
+    expect(await screen.findByText("Saved for later: Review › Saved")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: /^Saved/ }));
+    const s = await card(ext.job.title);
+    expect(within(s).getByText(/^Saved .* ago$/)).toBeInTheDocument();
+    expect(within(s).getByRole("button", { name: "Remove from Saved" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(s).getByRole("link", { name: "Company site" })).toHaveAttribute("href", "https://careers.x.com/a");
+  });
+
+  test("an empty Saved list says how to save", async () => {
+    mockFetch({ ...base, "/api/review": rv([ext]) });
+    renderAt("/review");
+    await userEvent.click(await screen.findByRole("button", { name: /^Saved/ }));
+    expect(screen.getByText(/Tap the bookmark on a company-site job/)).toBeInTheDocument();
+  });
+});
