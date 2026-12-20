@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-20
+
+### Changed
+- Save for later is on every job in Review (New, Needs answer and the job's page), not only the ones detected as
+  company-site jobs: a LinkedIn job can turn out to apply on the company's site. A saved job can be marked applied
+  from Saved even if it was skipped.
+
 ## [1.15.0] - 2026-12-20
 
 ### Added

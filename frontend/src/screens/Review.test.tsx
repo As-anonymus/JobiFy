@@ -1026,6 +1026,14 @@ describe("Saved for later", () => {
     mockFetch({ ...base, "/api/review": rv([ext]) });
     renderAt("/review");
     await userEvent.click(await screen.findByRole("button", { name: /^Saved/ }));
-    expect(screen.getByText(/Tap the bookmark on a company-site job/)).toBeInTheDocument();
+    expect(screen.getByText(/Tap the bookmark on any job/)).toBeInTheDocument();
   });
+});
+
+test("an Apply-here card has the bookmark beside Apply", async () => {
+  mockFetch({ ...base, "/api/review": rv([CARD_92]) });
+  renderAt("/review");
+  const c = await card(CARD_92.job.title);
+  expect(within(c).getByRole("button", { name: "Save for later" })).toBeInTheDocument();
+  expect(within(c).getByRole("button", { name: "Apply" })).toBeInTheDocument();
 });

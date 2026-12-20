@@ -626,8 +626,10 @@ describe("save for later", () => {
     await waitFor(() => expect(calls).toContainEqual(["PUT", "/api/applications/31/saved", { saved: true }]));
   });
 
-  test("an Apply-here job has no save button", async () => {
+  test("any job in Review can be saved (company-site detection can miss), an applied one can't", async () => {
     await openDetails({ ...MATCHED, id: 32 });
+    expect(button("Save for later")).toBeInTheDocument();
+    await openDetails({ ...MATCHED, id: 33, status: "applied", chips: ["applied"] });
     noButton("Save for later");
   });
 });

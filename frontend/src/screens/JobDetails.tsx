@@ -402,7 +402,7 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       {backLink}
       <Header card={data} status={!inReview} />
       <button type="button" className="t-meta jd-ask" onClick={() => openChat(data.id)}>Ask about this job</button>
-      {kind === "external" && !TRACKED.includes(data.status) && <SaveButton card={data} variant="text" className="btn sec jd-save" />}
+      {!TRACKED.includes(data.status) && <SaveButton card={data} variant="text" className="btn sec jd-save" />}
 
       {inReview && kind === "invite" && (
         <section className="jd-sec" aria-label="Recruiter invite">
