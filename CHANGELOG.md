@@ -7,6 +7,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-21
+
+### Added
+- A recruiter's email passed on by Naukri ("Your application for <role> at <company>", from
+  name@messages.naukri.com) shows under **Messages from recruiters** on Home and on the job's page, with
+  its form link ("Form to fill") and an **Open email** button. It is matched to the Naukri application by
+  company and role ("Sr. ML Engineer" finds "Senior Machine Learning Engineer"), without the local model.
+  Such mail from the last 3 days that was set aside before is picked up once. Read only: nothing is sent.
+
+### Fixed
+- The inbox sorter read HTML-only emails (all of Naukri's) as raw HTML, so the local model saw table markup
+  instead of the email's words. It now reads the words.
+
+
 ## [1.15.1] - 2026-12-20
 
 ### Changed

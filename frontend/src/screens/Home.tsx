@@ -307,11 +307,15 @@ function InboxSignals() {
   );
 }
 
-const SITE_NAME: Record<string, string> = { instahyre: "Instahyre" };
+const SITE_NAME: Record<string, string> = { instahyre: "Instahyre", naukri: "Naukri" };
+
+/** Naukri's recruiter messages arrive by email: the button opens the email, not the site. */
+const openLabel = (m: PortalMessage, site: string) =>
+  m.url.startsWith("https://mail.google.com/") ? "Open email" : `Open on ${site}`;
 
 const clip = (t: string, n = 220) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
 
-/** New recruiter messages from a site's own inbox (Instahyre's). Read only: the app never replies. */
+/** New recruiter messages: Instahyre's inbox, and Naukri's recruiter emails. Read only: the app never replies. */
 function RecruiterMessages() {
   const qc = useQueryClient();
   const collapse = useCollapseExit<HTMLUListElement>();
@@ -327,12 +331,12 @@ function RecruiterMessages() {
       <ul className="row-list need-list" ref={collapse}>
         {list.map((m) => {
           const site = SITE_NAME[m.portal] ?? m.portal;
-          const form = m.links.some((l) => /\/questionnaire\//i.test(l.url));
+          const form = m.links.some((l) => /\/questionnaire\//i.test(l.url) || l.text === "Open form");
           return (
             <NeedCard
               key={m.id}
               tone="reply"
-              chip={form ? "Questionnaire" : `${site} message`}
+              chip={form ? (m.portal === "instahyre" ? "Questionnaire" : "Form to fill") : `${site} message`}
               title={m.job_title || m.subject || "Message"}
               sub={[m.company, site, m.sender && `from ${m.sender}`].filter(Boolean).join(" · ")}
               why={`“${clip(m.text)}”`}
@@ -344,7 +348,7 @@ function RecruiterMessages() {
                     </a>
                   ))}
                   <a className={`btn ${m.links.length ? "sec" : "pri"}`} href={m.url} target="_blank" rel="noopener noreferrer">
-                    Open on {site}
+                    {openLabel(m, site)}
                   </a>
                   <button type="button" className="btn ter" disabled={done.isPending} onClick={() => done.mutate(m.id)}>Done</button>
                 </div>

@@ -73,7 +73,7 @@ function Messages({ items }: { items: PortalMessage[] }) {
               {m.links.slice(0, 3).map((l, i) => (
                 <a key={l.url} className={`btn ${i === 0 ? "pri" : "sec"}`} href={l.url} target="_blank" rel="noopener noreferrer">{linkLabel(l)}</a>
               ))}
-              <a className="btn ter" href={m.url} target="_blank" rel="noopener noreferrer">Open conversation</a>
+              <a className="btn ter" href={m.url} target="_blank" rel="noopener noreferrer">{m.url.startsWith("https://mail.google.com/") ? "Open email" : "Open conversation"}</a>
             </div>
           </li>
         ))}
