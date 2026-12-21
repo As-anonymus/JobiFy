@@ -7,6 +7,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-21
+
+### Added
+- **Resume** tab: an estimate of how applicant tracking systems read your resume, out of 100, worked out by fixed
+  rules (no AI): readable text, contact details, standard headings, dates on roles, results with numbers, length
+  and a parser-safe layout, each with a fix. **Against a job** (one of your jobs or a pasted description) adds
+  keyword coverage (60% keywords, 40% format) and lists the job's skills missing from your resume.
+- **What we read from your resume**: name, contact lines, sections and items, skills, size and the raw text.
+- **Get AI suggestions**: up to 8 specific improvements; **Ask AI to do this** sends one to the chat.
+- **Edit with AI**: ask for changes in a chat; each change shows the new score, what changed, and a warning for
+  anything that is in neither your resume nor what you told it. Undo and Reset. **Export** downloads the PDF;
+  **Update** (after a confirm) saves it as a new version and makes it the default the robots upload. The uploaded
+  original (v1) is never changed.
+
 ## [1.16.1] - 2026-12-21
 
 ### Fixed

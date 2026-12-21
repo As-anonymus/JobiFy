@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
-import { ChartColumn, House, Inbox, ListChecks, User, type LucideIcon } from "lucide-react";
+import { ChartColumn, FileCheck, House, Inbox, ListChecks, User, type LucideIcon } from "lucide-react";
 import { apiGet } from "../api/client";
 import type { Home } from "../api/types";
 
@@ -9,6 +9,7 @@ export const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: "/review", label: "Review", icon: Inbox },
   { to: "/tracker", label: "Tracker", icon: ListChecks },
   { to: "/analytics", label: "Analytics", icon: ChartColumn },
+  { to: "/resume", label: "Resume", icon: FileCheck },
   { to: "/profile", label: "Profile", icon: User },
 ];
 

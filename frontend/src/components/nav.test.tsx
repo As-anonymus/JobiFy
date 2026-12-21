@@ -28,15 +28,15 @@ test("below 900px the tab bar renders and the sidebar does not", async () => {
   expect(screen.queryByRole("complementary", { name: "Sidebar" })).toBeNull();
 });
 
-test("the tab bar has 5 items with accessible names", async () => {
+test("the tab bar has 6 items with accessible names", async () => {
   viewport(false);
   mockFetch(ROUTES);
   renderAt("/");
   const nav = await screen.findByRole("navigation", { name: "Main" });
-  for (const name of ["Home", "Review", "Tracker", "Analytics", "Profile"]) {
+  for (const name of ["Home", "Review", "Tracker", "Analytics", "Resume", "Profile"]) {
     expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
   }
-  expect(within(nav).getAllByRole("link")).toHaveLength(5);
+  expect(within(nav).getAllByRole("link")).toHaveLength(6);
 });
 
 test("at 900px and wider the sidebar renders with the owner block, and no tab bar", async () => {
@@ -44,7 +44,7 @@ test("at 900px and wider the sidebar renders with the owner block, and no tab ba
   mockFetch(ROUTES);
   renderAt("/");
   const side = await screen.findByRole("complementary", { name: "Sidebar" });
-  expect(within(side).getAllByRole("link")).toHaveLength(5);
+  expect(within(side).getAllByRole("link")).toHaveLength(6);
   expect(await within(side).findByText("Asha")).toBeInTheDocument();
   expect(within(side).getByRole("status")).toHaveTextContent("Running");
   await waitFor(() => expect(side.querySelector(".badge")).toHaveTextContent("3"));

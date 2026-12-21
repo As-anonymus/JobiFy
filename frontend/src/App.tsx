@@ -15,6 +15,7 @@ import ProfileHub from "./screens/ProfileHub";
 import Pacing from "./screens/Pacing";
 import AnswerBank from "./screens/AnswerBank";
 import ResumeVersions from "./screens/ResumeVersions";
+import ResumeCheck from "./screens/ResumeCheck";
 import MailTracker from "./screens/MailTracker";
 import Takeover from "./screens/Takeover";
 import WorkdayCompanies from "./screens/WorkdayCompanies";
@@ -80,6 +81,7 @@ export function AppRoutes() {
         <Route path="/job/:appId" element={<JobDetailsRoute back="/review" />} />
         <Route path="/takeover/:appId" element={<TakeoverRoute />} />
         <Route path="/analytics" element={<Analytics />} />
+        <Route path="/resume" element={<ResumeCheck />} />
         <Route path="/company/:key" element={<CompanyPage />} />
         <Route path="/help" element={<Help />} />
         <Route path="/profile" element={<ProfileHub />} />
