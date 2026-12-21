@@ -246,3 +246,42 @@ def test_a_greeting_as_evidence_falls_back_to_a_subject_naming_the_role():
     assert got == ("Medlify", "Senior ML Engineer", subject)
     # a subject that doesn't name the role is no evidence
     assert asyncio.run(inbox.classify_outreach(OUTREACH_FROM, "Hello", body, None, _llm(weak))) is False
+
+
+THALES_SCREEN = ("Hi&nbsp;Sam Lee,Thanks for your interest in joining us as a&nbsp;Technical Lead(AI Engineer). In order "
+                 "to get to know you better, we have a few questions.You’re invited to participate in our screening "
+                 "process!\r\n   Submit by Dec 28, 2026\r\n" + "filler words here " * 200 +
+                 "\r\n<td align=\"center\" style='margin:0px; background-color:\r\n  #353b46; border-radius: 10px\r\n  '>"
+                 "<a style='display:inline-block;\r\n color:inherit' href=\"https://example.com/s\">Start</a></td>")
+
+
+def test_html_after_a_plain_start_is_read_as_words():
+    # Thales via a recruiting tool, live 2026-12-21: plain words first, HTML table tags after 3000 characters.
+    from jobapp.portals.text import html_text
+    text = html_text(THALES_SCREEN)
+    assert "<td" not in text and "style=" not in text and "&nbsp;" not in text
+    assert "Hi Sam Lee" in text and "Start" in text
+
+
+def test_a_screening_invite_called_an_interview_is_a_test_to_do():
+    # live 2026-12-21: the model said interview, quoting the invite; no interview cue, but it is a questionnaire.
+    said = {"kind": "interview", "evidence": "We have a few questions.You’re invited to participate in our screening process!"}
+    got = asyncio.run(classify("Thales Group <recruiting@jobalerts.thalesgroup.com>",
+                               "Thales - Invites you to participate in our screening process", THALES_SCREEN, None, _llm(said)))
+    assert got[0] == "assessment"
+
+
+def test_two_roles_at_one_company_the_email_goes_to_the_role_it_names(make_application, session):
+    from datetime import timedelta
+    from jobapp.timeutil import now_utc
+    ai = make_application(status="applied", title="Technical Lead(AI Engineer)", company="Thales",
+                          updated_at=now_utc() - timedelta(minutes=3))
+    ds = make_application(status="applied", title="Senior Technical Lead(Data Scientist)", company="Thales")
+    apps = [ai, ds]
+    got = match_application(apps, "Thales Group <thales@myworkday.com>",
+                            "Thanks for your application - Technical Lead(AI Engineer) (R0351642)", "Dear Sam,")
+    assert got.id == ai.id
+    got = match_application(apps, "Thales Group <thales@myworkday.com>",
+                            "Thanks for your application - Senior Technical Lead(Data Scientist) (R0351678)", "")
+    assert got.id == ds.id
+    assert match_application(apps, "Thales Group <x@thalesgroup.com>", "Your profile", "Hello").id == ds.id  # newest

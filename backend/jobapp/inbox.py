@@ -67,13 +67,18 @@ def match_application(apps: list[Application], sender: str, subject: str, body: 
     start of the body (the longest name wins; the most recent application at that company)."""
     name, _ = parseaddr(sender)
     text = f" {_norm(f'{name} {sender} {subject} {body[:1500]}')} "
-    best: tuple[int, Application] | None = None
+    found: list[tuple[int, Application]] = []
     for app in apps:
-        for key in company_keys(app.job.company):
-            if f" {key} " in text and (best is None or len(key) > best[0] or
-                                       (len(key) == best[0] and app.updated_at > best[1].updated_at)):
-                best = (len(key), app)
-    return best[1] if best else None
+        keys = [len(k) for k in company_keys(app.job.company) if f" {k} " in text]
+        if keys:
+            found.append((max(keys), app))
+    if not found:
+        return None
+    longest = max(n for n, _ in found)
+    candidates = [app for n, app in found if n == longest]
+    # Two roles at one company: the role the email names (the longest title found), else the most recent.
+    named = [app for app in candidates if (t := _norm(app.job.title)) and f" {t} " in text]
+    return max(named or candidates, key=lambda a: (len(_norm(a.job.title)) if named else 0, a.updated_at))
 
 
 def _plain(s: str) -> str:
@@ -96,6 +101,8 @@ async def classify(sender: str, subject: str, body: str, model: str | None,
     if kind == "interview" and re.search(r"\bapply now\b|\bjob invite\b", said):  # an invite to apply (live 2026-12-16)
         return "other", ""
     if not CUES[kind].search(said):  # the small model drifts ("you would be a great fit!" as an interview)
+        if kind == "interview" and CUES["assessment"].search(said):  # a screening questionnaire (Thales, 2026-12-21)
+            return "assessment", evidence[:300]
         return "other", ""
     return kind, evidence[:300]
 
@@ -103,7 +110,7 @@ async def classify(sender: str, subject: str, body: str, model: str | None,
 # Each verdict needs its own kind of words in the quoted sentence: the model finds, the words confirm.
 CUES = {
     "interview": re.compile(r"\binterview|\bcall\b|\bdiscussion\b|\bschedul|\bslot\b|\bround\b|\bzoom\b|\bteams\b|\bmeet"),
-    "assessment": re.compile(r"\btest\b|assessment|assignment|questionnaire|screening questions|challenge|hackerrank|codility|hackerearth|exercise|\bquiz"),
+    "assessment": re.compile(r"\btest\b|assessment|assignment|questionnaire|screening questions|screening process|few questions|challenge|hackerrank|codility|hackerearth|exercise|\bquiz"),
     "rejection": re.compile(r"\bnot\b|unfortunately|other candidates|\bregret|unsuccessful|disappoint|decided|"
                             r"move forward|moving forward|no longer|another role|another position"),
     "offer": re.compile(r"\boffer\b|\boffered\b"),

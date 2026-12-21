@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-21
+
+### Fixed
+- A screening questionnaire the local model called an interview ("we have a few questions, you're invited to our
+  screening process") is now kept as a **test to do** instead of being set aside.
+- Emails that start with plain words and carry HTML further down (a recruiting tool's invite) are read as words:
+  tags anywhere in the email are removed and entities such as `&nbsp;` are decoded.
+- With two applications at the same company, an email goes to the role it names ("Thanks for your application -
+  Technical Lead(AI Engineer)"), not just the most recent one.
+
 ## [1.16.0] - 2026-12-21
 
 ### Added
