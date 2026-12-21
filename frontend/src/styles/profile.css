@@ -145,3 +145,40 @@
 @media (min-width: 900px) {
   .screen.profile { max-width: 720px; }
 }
+
+/* Resume check (/resume) */
+.rc .rc-top { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; margin: var(--space-3) 0; }
+.rc .rc-top .field { min-width: 180px; flex: 1 1 200px; }
+.rc .rc-score { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-3); }
+.rc .rc-ring { position: relative; width: 96px; height: 96px; flex: none; }
+.rc .rc-ring svg { display: block; }
+.rc .rc-track { fill: none; stroke: var(--subtle); stroke-width: 7; }
+.rc .rc-fill { fill: none; stroke-width: 7; stroke-linecap: round; stroke: var(--text); }
+.rc .rc-fill.good { stroke: var(--go); }
+.rc .rc-fill.low { stroke: var(--signal); }
+.rc .rc-n { position: absolute; inset: 0; display: grid; place-items: center; font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.rc .rc-checks, .rc .rc-lines, .rc .rc-sugs, .rc .rc-jobs, .rc .rc-warn, .rc .rc-changed, .rc .rc-sec ul { list-style: none; margin: 0; padding: 0; }
+.rc .rc-check { display: flex; gap: var(--space-2); align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--subtle-border); }
+.rc .rc-check.pass svg { color: var(--go); }
+.rc .rc-check.warn svg { color: var(--signal); }
+.rc .rc-check.fail svg { color: var(--stop); }
+.rc .rc-missing { margin-bottom: var(--space-3); }
+.rc .chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 6px 0; }
+.rc .rc-read { margin-bottom: var(--space-4); }
+.rc .rc-read summary { cursor: pointer; font-weight: 600; }
+.rc .rc-sec { margin: 8px 0; }
+.rc .rc-raw pre { white-space: pre-wrap; max-height: 320px; overflow: auto; font-size: var(--fs-x); }
+.rc .rc-jobs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.rc .rc-sugs { display: grid; gap: var(--space-2); }
+.rc .rc-sugs .pill { margin-top: 6px; }
+.rc .rc-lines { display: grid; gap: 6px; margin-bottom: var(--space-2); }
+.rc .rc-line { padding: 8px 10px; border-radius: 10px; max-width: 90%; }
+.rc .rc-line.me { justify-self: end; background: var(--subtle); }
+.rc .rc-line.ai { justify-self: start; border: 1px solid var(--subtle-border); }
+.rc .rc-line.note { justify-self: center; color: var(--muted); font-size: var(--fs-x); }
+.rc .rc-draft { margin-top: var(--space-3); display: grid; gap: var(--space-2); }
+.rc .rc-warn li { color: var(--signal-text); }
+.rc .rc-changed li { padding: 6px 0; border-top: 1px solid var(--subtle-border); }
+.rc .rc-picked { margin: 0 0 var(--space-3); }
+.rc fieldset.rc-top, .rc fieldset.rc-plain { border: 0; padding: 0; min-width: 0; }
+.rc fieldset.rc-plain { margin: 0; }

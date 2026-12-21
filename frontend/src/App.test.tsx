@@ -8,13 +8,13 @@ import { ApiError, apiGet } from "./api/client";
 import { APP_DEFAULT, HOME_FIXTURE, NEW_PROFILE, PS_DEFAULT } from "./test/fixtures";
 import { mockFetch, renderAt } from "./test/setup";
 
-test("TabBar renders exactly Home, Review, Tracker, Analytics, Profile", async () => {
+test("TabBar renders exactly Home, Review, Tracker, Analytics, Resume, Profile", async () => {
   mockFetch({ "/api/me": { email: "owner@example.com" }, "/api/home": HOME_FIXTURE });
   renderAt("/");
   const nav = await screen.findByRole("navigation", { name: "Main" });
   const links = within(nav).getAllByRole("link");
-  expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/review", "/tracker", "/analytics", "/profile"]);
-  expect(links.map((a) => a.querySelector(".lbl")?.textContent)).toEqual(["Home", "Review", "Tracker", "Analytics", "Profile"]);
+  expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/review", "/tracker", "/analytics", "/resume", "/profile"]);
+  expect(links.map((a) => a.querySelector(".lbl")?.textContent)).toEqual(["Home", "Review", "Tracker", "Analytics", "Resume", "Profile"]);
   expect(within(nav).queryByText("More")).toBeNull();
   expect(within(nav).queryByText("Profiles")).toBeNull();
   await waitFor(() => expect(nav.querySelector(".badge")).toHaveTextContent("3")); // review badge

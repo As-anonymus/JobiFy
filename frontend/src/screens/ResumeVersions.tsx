@@ -88,6 +88,7 @@ export default function ResumeVersions() {
     <div className="screen profile">
       <Link to="/profile" className="back">‹ Back to Profile</Link>
       <h2>Resume</h2>
+      <p className="xs"><Link to="/resume">Check and improve your resume ›</Link></p>
       {versions.isError && <ErrorState message={errorText(versions.error)} onRetry={() => versions.refetch()} />}
       {versions.isPending && <Skeleton block lines={2} />}
       {versions.data?.length === 0 && <EmptyState icon={FileText} title="No versions yet" hint="Tailor a resume from any job." />}

@@ -71,19 +71,30 @@ def build_messages(prompt: str, resume_text: str, job) -> tuple[str, str]:
     return system, user
 
 
-def parse_doc(reply: str) -> ResumeDoc:
+def load_json(reply: str):
+    """The JSON object in an AI reply (fenced or wrapped in prose); TailorError(INVALID_REPLY) when there is none."""
     text = (reply or "").strip()
     fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.S | re.I)
     if fenced:
         text = fenced.group(1).strip()
     try:
+        return json.loads(text)
+    except ValueError:
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            raise TailorError(INVALID_REPLY) from None
         try:
-            data = json.loads(text)
+            return json.loads(text[start:end + 1])
         except ValueError:
-            start, end = text.find("{"), text.rfind("}")
-            if start < 0 or end <= start:
-                raise
-            data = json.loads(text[start:end + 1])
+            raise TailorError(INVALID_REPLY) from None
+
+
+def parse_doc(reply: str) -> ResumeDoc:
+    return doc_from(load_json(reply))
+
+
+def doc_from(data) -> ResumeDoc:
+    try:
         return ResumeDoc.model_validate(data)
     except (ValueError, ValidationError, TypeError):
         raise TailorError(INVALID_REPLY) from None
