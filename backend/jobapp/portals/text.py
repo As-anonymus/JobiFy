@@ -105,3 +105,16 @@ def parse_work_mode(location_label: str) -> str | None:
     if "remote" in s or "work from home" in s:
         return "remote"
     return None
+
+
+_HIDDEN = re.compile(r"(?is)<(head|style|script|title)\b[^>]*>.*?</\1\s*>")
+_BLOCK_END = re.compile(r"(?i)<br\s*/?>|</(?:div|p|li|tr|td|table|h\d)\s*>")
+
+
+def html_text(body: str) -> str:
+    """An email's readable words: HTML (Naukri's mails have no plain part) as one line per block, with the
+    head, styles and scripts left out. Plain text comes back as it is."""
+    if not re.search(r"(?i)<(html|body|div|table|p|br)\b", (body or "")[:3000]):
+        return body or ""
+    lines = (strip_html(part) for part in _BLOCK_END.split(_HIDDEN.sub(" ", body)))
+    return "\n".join(line for line in lines if line)

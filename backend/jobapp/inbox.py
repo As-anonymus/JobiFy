@@ -17,11 +17,12 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from . import push
+from . import naukri_mail, push
 from .gmail import GmailNotConnected
 from .ingest import _norm
 from .local_llm import chat_json
-from .models import AppSettings, Application, Job, MailSignal
+from .models import AppSettings, Application, Job, MailSignal, PortalMessage
+from .portals.text import html_text
 from .timeutil import now_utc
 
 log = logging.getLogger(__name__)
@@ -243,6 +244,15 @@ class InboxSorter:
                 seen = set(session.scalars(select(MailSignal.gmail_id).where(MailSignal.gmail_id.in_(ids))))
                 for mid in [i for i in ids if i not in seen]:
                     sender, subject, body = await client.get_text(mid)
+                    body = html_text(body)  # the model and the matching read words, not HTML
+                    if await self._recruiter_message(session, client, mid, sender, subject, body):
+                        session.add(MailSignal(gmail_id=mid, kind="message", state="ignored", sender=sender[:200],
+                                               subject=subject[:300], evidence="", outreach_checked=True,
+                                               received_at=await client.internal_date(mid)))
+                        session.commit()
+                        stats["read"] += 1
+                        stats["messages"] = stats.get("messages", 0) + 1
+                        continue
                     app = match_application(apps, sender, subject, body)
                     kind, evidence = "other", ""
                     if app is not None:
@@ -272,7 +282,29 @@ class InboxSorter:
                         else:
                             push.notify("mail_signal", f"{app.job.company}: email {LABELS[kind]}", evidence[:120], "/")
                 await self._recheck(session, client, ids, model)
+                await self._earlier_messages(session, client, ids)
         return stats
+
+    async def _recruiter_message(self, session: Session, client, mid: str, sender: str, subject: str,
+                                 body: str) -> bool:
+        """A recruiter's message passed on by Naukri: kept as a message (Home and the job's page)."""
+        mail = naukri_mail.read(sender, subject, body)
+        if mail is None:
+            return False
+        naukri_mail.store(session, mid, mail, await client.internal_date(mid), now_utc())
+        return True
+
+    async def _earlier_messages(self, session: Session, client, ids: list[str]) -> None:
+        """Naukri recruiter mail read before v1.16.0 and set aside as "other" (still in the last 3 days)."""
+        stored = select(PortalMessage.message_id).where(PortalMessage.portal == naukri_mail.PORTAL)
+        rows = session.scalars(select(MailSignal).where(
+            MailSignal.gmail_id.in_(ids), MailSignal.kind == "other", MailSignal.sender.like("%@messages.naukri.com%"),
+            MailSignal.gmail_id.not_in(stored))).all()
+        for signal in rows:
+            sender, subject, body = await client.get_text(signal.gmail_id)
+            if await self._recruiter_message(session, client, signal.gmail_id, sender, subject, html_text(body)):
+                signal.kind = "message"
+            session.commit()
 
     async def _outreach(self, sender: str, subject: str, body: str, model: str | None):
         """(company, role, evidence), False, or None when the local model isn't running."""
@@ -287,7 +319,7 @@ class InboxSorter:
             or_(MailSignal.outreach_checked.is_(None), MailSignal.outreach_checked.is_(False)))).all()
         for signal in rows:
             sender, subject, body = await client.get_text(signal.gmail_id)
-            found = await self._outreach(sender, subject, body, model)
+            found = await self._outreach(sender, subject, html_text(body), model)
             if found is None:
                 return
             signal.outreach_checked = True

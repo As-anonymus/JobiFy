@@ -815,4 +815,16 @@ describe("Messages from recruiters", () => {
     await userEvent.click(within(section).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/messages/3/done"]));
   });
+
+  test("a Naukri recruiter email shows its form and opens the email", async () => {
+    const mail = { ...MSG, id: 4, portal: "naukri", links: [{ text: "Open form", url: "https://forms.cloud.microsoft/r/AbC" }],
+      url: "https://mail.google.com/mail/u/0/#all/m1", text: "Please complete the form linked below." };
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": home(), "/api/messages": [mail] });
+    renderAt("/");
+    const section = await screen.findByRole("region", { name: "Messages from recruiters" });
+    expect(within(section).getByText("Form to fill")).toBeInTheDocument();
+    expect(within(section).getByText(/Acme Games · Naukri/)).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: "Open form" })).toHaveAttribute("href", mail.links[0].url);
+    expect(within(section).getByRole("link", { name: "Open email" })).toHaveAttribute("href", mail.url);
+  });
 });
