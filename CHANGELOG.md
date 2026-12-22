@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-22
+
+### Added
+- **Daily backup** of the database and your resumes, on Mac and Windows: Profile › App › **Backups** shows the last
+  one and warns when one fails. The newest 14 are kept. **Back up now** makes one at once.
+- **Restore** goes back to an earlier day. Today's data is saved first, applications already sent since then are
+  kept so nothing is sent twice, and JobiFy stays paused until you tap Resume.
+- Optional **second folder** for a copy of each backup (a USB drive, iCloud Drive or OneDrive). Off until you
+  choose one. Passwords and keys are never in a backup.
+
 ## [1.18.0] - 2026-12-22
 
 ### Added

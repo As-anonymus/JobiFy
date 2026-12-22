@@ -252,6 +252,8 @@ class AppSettings(Base):
     ai_use_local: Mapped[bool] = mapped_column(default=False)  # Local (Ollama on this Mac) instead of the online provider
     ai_local_model: Mapped[str | None] = mapped_column(default=None)
     tailor_prompt: Mapped[str | None] = mapped_column(default=None)  # None = DEFAULT_TAILOR_PROMPT
+    # A second folder (iCloud Drive, OneDrive, a USB drive) each daily backup is copied to; None = this computer only.
+    backup_folder: Mapped[str | None] = mapped_column(default=None)
     # Highest resume version number ever issued: numbers are never reused after a delete.
     last_version_number: Mapped[int] = mapped_column(default=0)
     # Recruiter mail: the master switch (off until the owner has checked the templates), the days to wait

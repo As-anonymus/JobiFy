@@ -13,6 +13,7 @@ import { NotificationSettings } from "../components/NotificationSettings";
 import { ThemeControl } from "../components/ThemeControl";
 import { useToast } from "../components/ToastHost";
 import { AppUpdates } from "../components/AppUpdates";
+import { Backups } from "../components/Backups";
 import { machineName, useMachine } from "../api/machine";
 
 /** `GET /api/resume`: the resume file the app applies with. */
@@ -668,6 +669,7 @@ function AppCard() {
         <ThemeControl />
       </div>
       <NotificationSettings />
+      <Backups />
       <AppUpdates />
       <SettingsLink to="/help" title="Help & questions" meta="How things work, and ask a question" />
     </HubCard>

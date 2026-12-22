@@ -31,7 +31,8 @@ from jobapp.portals.naukri.adapter import NaukriAdapter
 from jobapp.portals.linkedin.linkcheck import LinkChecker
 from jobapp.gmail import build_gmail_client
 from jobapp.inbox import InboxSorter
-from jobapp.api import inbox as inbox_api
+from jobapp.api import backups as backups_api, inbox as inbox_api
+from jobapp.backup import Backups
 from jobapp.mailer import MailWorker
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
@@ -77,7 +78,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        update_check = None
+        update_check = backups_loop = None
         try:
             if settings.scheduler_enabled:
                 locks = PortalLocks()
@@ -99,11 +100,13 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                 app.state.inbox.start()
                 app.state.link_checker.start()
                 app.state.scheduler.start()
+                backups_loop = asyncio.create_task(app.state.backups.loop())
                 update_check = asyncio.create_task(_daily_update_check(app.state.updater))
             yield
         finally:
-            if update_check is not None:
-                update_check.cancel()
+            for task in (update_check, backups_loop):
+                if task is not None:
+                    task.cancel()
             # Cancel in-flight scans and applies before Chrome goes away; each step on its own,
             # so one failure does not skip the rest.
             for worker in (app.state.scheduler, app.state.link_checker, app.state.mail_worker,
@@ -125,6 +128,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.apify_http = apify_http
     app.state.scheduler = None
     app.state.updater = Updater(settings.data_dir)
+    app.state.backups = Backups(settings.data_dir, engine)
     app.state.apply_queue = None
     app.state.takeovers = TakeoverRegistry()
     app.state.site_takeover = SiteTakeover(lambda: Session(engine), browser, app.state.takeovers)
@@ -172,6 +176,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(connections_api.router)
     app.include_router(takeover_api.router)
     app.include_router(update_api.router)
+    app.include_router(backups_api.router)
     app.include_router(push_api.router)
     app.include_router(help_api.router)
     app.include_router(messages_api.router)

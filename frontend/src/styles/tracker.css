@@ -145,9 +145,9 @@
 
 /* Compose with AI (the recruiter email sheet). */
 .compose { display: flex; flex-direction: column; gap: 12px; }
-.compose .fld { display: flex; flex-direction: column; gap: 6px; }
-.compose .fld > span { font-size: var(--fs-2); font-weight: 500; color: var(--muted); }
-.compose .fld input, .compose .fld select, .compose .fld textarea { display: block; width: 100%; min-height: 44px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-ctl); font-size: 16px; line-height: 1.4; color: var(--text); }
+.compose .fld, .upd .fld { display: flex; flex-direction: column; gap: 6px; }
+.compose .fld > span, .upd .fld > span { font-size: var(--fs-2); font-weight: 500; color: var(--muted); }
+.upd .fld input, .compose .fld input, .compose .fld select, .compose .fld textarea { display: block; width: 100%; min-height: 44px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-ctl); font-size: 16px; line-height: 1.4; color: var(--text); }
 .compose .fld textarea { resize: vertical; }
 .compose .fld :is(input, select, textarea):focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 .compose .fgroup { display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 12px 14px; position: relative; background: var(--surface2); border-radius: var(--radius-card); }
