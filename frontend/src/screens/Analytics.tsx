@@ -5,6 +5,7 @@ import { apiGet } from "../api/client";
 import { BarChart } from "../components/charts/BarChart";
 import { LineChart } from "../components/charts/LineChart";
 import { EmptyState } from "../components/EmptyState";
+import { FilteredOut } from "../components/FilteredOut";
 import { ErrorState } from "../components/ErrorState";
 import { Segmented } from "../components/Segmented";
 import { Skeleton } from "../components/Skeleton";
@@ -145,6 +146,7 @@ export default function Analytics() {
           <Breakdown title="By company type" head="Company type" rows={d.company_tags} />
         </>
       )}
+      {d && <FilteredOut />}
     </div>
   );
 }

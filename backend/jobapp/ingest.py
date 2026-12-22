@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from . import misses
 from .matching import MatchResult, ProfileSpec, evaluate, evaluate_hard_rules, reject_reason
 from .models import SOURCE_PORTALS, Application, ApplicationEvent, Job, SeenPosting, WorkdayCompany
 from .portals.base import HANDOFF_KINDS, JobDetail, JobPosting, can_queue, external_kind
@@ -278,12 +279,16 @@ def select_new_matches(
                 best = (m, prof.id)
         if best is None:
             count_filtered(stats, reason or "invite_rules")
+            if not is_invite(p) and p.found_via != "invite":
+                misses.record(session, p, profiles, now, title_only=text_later(p))
             continue
 
         seen_ids.add(ident)
         seen_keys.add(key)
         out.append(Candidate(posting=p, profile_id=best[1], match=best[0], rescore=text_later(p)))
         stats["new"] += 1
+    misses.tidy(session, now)
+    session.commit()
     return out, stats
 
 
@@ -357,5 +362,6 @@ def store_match(session: Session, c: Candidate, detail: JobDetail, now: datetime
     if queued:
         app.events.append(ApplicationEvent(kind="queued", source="auto", at=now))
     session.add(app)
+    misses.forget(session, p.portal, p.portal_job_id)
     session.commit()
     return app

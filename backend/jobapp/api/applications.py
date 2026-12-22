@@ -14,7 +14,7 @@ from jobapp.apply_queue import queue_lines
 from jobapp.answers import Question, canon, date_kind, record_answer, valid_date_answer, value_for
 from jobapp.auth import require_owner
 from jobapp.api.mail import mail_out
-from jobapp import fit
+from jobapp import effort, fit
 from jobapp.chips import chips_for
 from jobapp.companies import company_summary
 from jobapp.db import get_session
@@ -88,6 +88,7 @@ def card(app: Application) -> ApplicationCard:
         "mail": mail_out(app.mail) if app.mail is not None else None,
         "linkedin_unchecked": (app.job.portal == "linkedin" and is_linkedin_url(app.job.external_url)
                                and app.job.link_checked_at is None),
+        "effort": effort.of(app),
         "can_takeover": takeover_eligible(app) or site_takeover_eligible(app),
         "company": company_summary(object_session(app), app.job.company),
         "fit": fit_pct,

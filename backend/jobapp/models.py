@@ -467,6 +467,57 @@ def ensure_defaults(session: Session) -> None:
     session.commit()
 
 
+class MissedJob(Base):
+    """A posting that matches the owner's skills but that a profile setting filtered out (Analytics → Filtered
+    out). One row per posting, however often it is scanned."""
+    __tablename__ = "missed_jobs"
+    __table_args__ = (UniqueConstraint("portal", "portal_job_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    portal: Mapped[str]
+    portal_job_id: Mapped[str]
+    dedupe_key: Mapped[str] = mapped_column(index=True)
+    title: Mapped[str] = mapped_column(default="")
+    company: Mapped[str] = mapped_column(default="")
+    url: Mapped[str] = mapped_column(default="")
+    location_text: Mapped[str] = mapped_column(default="")
+    salary_text: Mapped[str] = mapped_column(default="")
+    work_mode: Mapped[str | None] = mapped_column(default=None)
+    job_type: Mapped[str | None] = mapped_column(default=None)
+    company_type: Mapped[str | None] = mapped_column(default=None)
+    exp_min: Mapped[int | None] = mapped_column(default=None)
+    exp_max: Mapped[int | None] = mapped_column(default=None)
+    posted_at: Mapped[datetime | None] = _tstamp(default=None)
+    skills: Mapped[list[str]] = mapped_column(JSON, default=list)
+    scores: Mapped[dict] = mapped_column(JSON, default=dict)  # profile id -> keyword score
+    first_seen_at: Mapped[datetime] = _tstamp(default=now_utc)
+    last_seen_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+
+class WantedAnswer(Base):
+    """A question a company's form asked that the Answer bank could not answer (wanted.py)."""
+    __tablename__ = "wanted_answers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(unique=True)  # the normalised question
+    label: Mapped[str]
+    kind: Mapped[str] = mapped_column(default="text")
+    options: Mapped[list[str]] = mapped_column(JSON, default=list)
+    companies: Mapped[list[str]] = mapped_column(JSON, default=list)
+    dismissed: Mapped[bool] = mapped_column(default=False)
+    last_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+
+class SiteCheck(Base):
+    """The last look at a waiting job's page on the company's site (site_check.py)."""
+    __tablename__ = "site_checks"
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    checked_at: Mapped[datetime] = _tstamp(default=now_utc)
+    missing: Mapped[int] = mapped_column(default=0)  # 404s in a row
+    closed_at: Mapped[datetime | None] = _tstamp(default=None)  # put back by the owner after this: left alone
+
+
 class SeenPosting(Base):
     """A posting dropped as a cross-portal duplicate, so later scans skip it without a detail fetch."""
     __tablename__ = "seen_postings"

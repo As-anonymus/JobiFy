@@ -963,6 +963,13 @@ describe("Review sort", () => {
 });
 
 
+test("Easiest: app first, then quick forms, accounts and by hand, best match within each", async () => {
+  const { sortCards } = await import("./Review");
+  const c = (id: number, effort: string, score: number) => ({ ...CARD_60, id, effort, score }) as ApplicationCard;
+  const list = [c(1, "hand", 99), c(2, "form", 70), c(3, "account", 90), c(4, "app", 60), c(5, "form", 80)];
+  expect(sortCards(list, "easy").map((x) => x.id)).toEqual([4, 5, 2, 3, 1]);
+});
+
 describe("sort by fit", () => {
   test("Best fit puts the highest fit first and jobs without a fit last", async () => {
     const { sortCards } = await import("./Review");
