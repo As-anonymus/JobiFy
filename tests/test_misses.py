@@ -129,3 +129,17 @@ def test_api(owner_client, session):
     r = owner_client.post("/api/analytics/filtered/apply", json={"id": sid})
     assert r.status_code == 200 and r.json()["total"] == 0
     assert owner_client.post("/api/analytics/filtered/apply", json={"id": sid}).status_code == 409
+
+
+def test_work_from_home_beside_a_city_is_remote_and_comes_first_in_a_tie(session):
+    p = _profile(session)
+    _scan(session, p, *(posting(str(i), company=str(i), location_text=loc) for i, loc in enumerate(
+        ["Chennai,Work From Home", "Gurgaon", "Hyderabad", "Noida", "Remote, US"])))
+    ids = [s["id"] for s in misses.report(session, NOW)["suggestions"]]
+    assert ids[0] == f"{p.id}:locations:Remote"
+    assert next(s for s in misses.report(session, NOW)["suggestions"] if s["id"] == ids[0])["gain"] == 1
+    p.locations = ["Pune", "Remote"]
+    session.commit()
+    got, _ = _scan(session, p, posting("0", company="0", location_text="Chennai,Work From Home", work_mode=None),
+                   posting("4", company="4", location_text="Remote, US", work_mode=None))
+    assert [c.posting.portal_job_id for c in got] == ["0"]
