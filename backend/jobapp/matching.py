@@ -82,12 +82,14 @@ def _city_names(loc: str) -> frozenset[str]:
     return frozenset({loc})
 
 
-# A location that only says the job is remote ("Work From Home", "Remote - India"); "Remote, US" is not one.
+# A location that says the job is remote: "Work From Home" (also beside a city, as Instahyre lists it) or only
+# "Remote" / "Remote - India". "Remote, US" is not one.
+_WFH = re.compile(r"\b(?:work from home|wfh)\b", re.I)
 _REMOTE_TEXT = re.compile(r"(?:remote|work from home|wfh|anywhere in india)(?:[\s,()/-]*(?:india|remote|wfh))*[\s)]*", re.I)
 
 
 def is_remote_text(text: str) -> bool:
-    return _REMOTE_TEXT.fullmatch(text.strip()) is not None
+    return _WFH.search(text) is not None or _REMOTE_TEXT.fullmatch(text.strip()) is not None
 
 
 _MANY_LOCATIONS = re.compile(r"\d+ locations?")

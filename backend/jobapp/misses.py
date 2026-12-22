@@ -25,7 +25,7 @@ WINDOW_DAYS = 14
 NEAR_SCORE = 30  # this far under the minimum still counts as "matches your skills"
 MAX_JOBS = 60
 MAX_SUGGESTIONS = 8
-PER_FIELD = 3
+PER_FIELD = 4
 DAY_STEPS = (7, 14, 30)
 EXP_REACH = 2  # years a suggestion may widen the experience range by
 FIELDS = ("posted_within_days", "locations", "exp_min", "exp_max", "min_score", "keywords", "job_types",
@@ -125,8 +125,9 @@ def _open(session: Session, now: datetime) -> list[tuple[MissedJob, Profile, tup
 
 def _cities(r: MissedJob) -> set[str]:
     if is_remote_text(r.location_text) or (r.work_mode or "").lower() == "remote":
-        return {"Remote"}
-    found = set()
+        found = {"Remote"}
+    else:
+        found = set()
     for name in CITIES:
         if any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", r.location_text, re.I) for n in _city_names(name)):
             found.add(name)
@@ -207,7 +208,7 @@ def _suggestions(rows) -> list[dict]:
         elif field == "min_ctc_lpa":
             gains[(pid, field, value)] = sum(
                 1 for r, p, f, _ in rows if p.id == pid and f == ("salary",) and parse_ctc_lpa(r.salary_text)[1] >= value)
-    ranked = sorted(gains.items(), key=lambda kv: (-kv[1], str(kv[0][2])))
+    ranked = sorted(gains.items(), key=lambda kv: (-kv[1], kv[0][2] != "Remote", str(kv[0][2])))
     per: Counter = Counter()
     out = []
     for (pid, field, value), n in ranked:

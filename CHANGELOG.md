@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.24.1] - 2026-12-22
+
+### Fixed
+- A job listed as "Chennai, Work From Home" counts as remote when Remote is in your locations, and Analytics suggests
+  Remote for it. When two changes would bring in the same number of jobs, Remote is listed first.
+
 ## [1.24.0] - 2026-12-22
 
 ### Added
