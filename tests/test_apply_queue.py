@@ -822,6 +822,23 @@ async def test_sent_back_to_review_notifies(session, make_application, tmp_path,
     assert calls[0][1] == "Sent back to Review" and "company site" in calls[0][2] and calls[0][3] == "/review"
 
 
+async def test_a_refused_workday_password_notifies_once(session, make_application, make_queue, monkeypatch):
+    from jobapp import push
+    from jobapp.workday_accounts import SAVE_HINT
+    calls = []
+    monkeypatch.setattr(push, "notify", lambda *a, **k: calls.append(a[0]))
+    make_application(status="queued")
+    await make_queue(FakeApplyAdapter([ApplyResult("failed", reason="Workday sign-in failed for Acme: Wrong password")]))._run("naukri")
+    assert calls == ["needs_answer"]
+    app = make_application(status="queued")
+    state = session.get(PortalState, "naukri")
+    state.next_apply_at = None
+    session.commit()
+    await make_queue(FakeApplyAdapter([ApplyResult("failed", reason=f"Workday sign-in failed for Acme: {SAVE_HINT}")]))._run("naukri")
+    session.expire_all()
+    assert _status(session, app) == "needs_answer" and calls == ["needs_answer"]
+
+
 async def test_scan_error_does_not_hold_applies(session, make_application, make_queue, at):
     """A failed scan (the network dropped) says nothing about applying: the queue goes on.
     Only the apply circuit breaker's stop holds it."""

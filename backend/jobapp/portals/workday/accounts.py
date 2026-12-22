@@ -33,6 +33,11 @@ def get_or_create_password(tenant: str) -> tuple[str, bool]:
     return password, True
 
 
+def set_password(tenant: str, password: str) -> None:
+    """The owner's own password for this company (they reset it, or had an account already)."""
+    set_secret(_key(tenant), password)
+
+
 def delete_password(tenant: str) -> None:
     """Forget a tenant's password (an account creation that Workday refused); missing is a no-op."""
     delete_secret(_key(tenant))

@@ -38,7 +38,7 @@ from jobapp.mailer import MailWorker
 from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
 
-from jobapp import push
+from jobapp import push, workday_accounts
 from jobapp.resume_versions import seed_v1
 
 log = logging.getLogger(__name__)
@@ -55,6 +55,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     with Session(engine) as seed_session:
         seed_v1(seed_session, settings)
+        workday_accounts.seed(seed_session)
 
     browser = BrowserManager(settings.data_dir)
     adapters = {"naukri": NaukriAdapter(browser),

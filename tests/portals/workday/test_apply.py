@@ -714,7 +714,7 @@ async def test_account_already_exists_keeps_nothing_and_hides_email(make):
     site = FakeSite(create_error="An account with owner@example.com already exists.")
     r = await make(site).apply(job(), full_bank())
     assert r.outcome == "failed"
-    assert r.reason == f"An account for the owner's email already exists on {COMPANY} \u2014 save its password via the app"
+    assert r.reason == f"An account for the owner's email already exists on {COMPANY} \u2014 save a new password under Profile › Workday companies"
     assert "owner@example.com" not in r.reason and "example.com" not in r.reason
     assert not accounts.has_password(TENANT)
 
@@ -1208,3 +1208,44 @@ async def test_closed_workday_job_is_skipped_not_failed(make):
 
     r = await make(Gone()).apply(job(), full_bank())
     assert r.outcome == "failed" and r.closed and r.reason == CLOSED_REASON
+
+
+# --- A refused password is tried once, not once per job ---
+
+def _with_db(ad, engine):
+    from sqlalchemy.orm import Session
+    ad._session_factory = lambda: Session(engine)
+    return ad
+
+
+def _state(engine):
+    from sqlalchemy.orm import Session
+    from jobapp import workday_accounts
+    with Session(engine) as s:
+        return workday_accounts.state(s, TENANT)
+
+
+async def test_a_refused_password_is_not_tried_again_for_the_next_job(make, engine):
+    store_password()
+    first = FakeSite(auth="sign_in", sign_in_ok=False)
+    r = await _with_db(make(first), engine).apply(job(), full_bank())
+    assert "Wrong email address" in r.reason and _state(engine) == "refused"
+    second = FakeSite(auth="sign_in", sign_in_ok=False)
+    r = await _with_db(make(second), engine).apply(job(), full_bank())
+    assert r.outcome == "failed" and r.reason.startswith(f"Workday sign-in failed for {COMPANY}")
+    assert "Workday companies" in r.reason
+    assert second.typed_passwords == [] and not getattr(second, "opened", False)
+
+
+async def test_a_good_sign_in_is_noted(make, engine):
+    store_password()
+    r = await _with_db(make(FakeSite(auth="sign_in")), engine).apply(job(), full_bank())
+    assert r.outcome == "applied" and _state(engine) == "ok"
+
+
+async def test_an_unfinished_sign_up_is_unconfirmed_but_may_still_be_tried(make, engine):
+    r = await _with_db(make(FakeSite(after_create="verify"), link=None), engine).apply(job(), full_bank())
+    assert r.outcome == "failed" and _state(engine) == "unconfirmed"
+    site = FakeSite(auth="sign_in")
+    r = await _with_db(make(site), engine).apply(job(), full_bank())
+    assert r.outcome == "applied" and _state(engine) == "ok"
