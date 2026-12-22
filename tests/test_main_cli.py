@@ -24,7 +24,9 @@ def test_serve_passes_host_and_port(monkeypatch):
     called = []
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: called.append((a, k)))
     assert m.main(["serve", "--port", "9001"]) == 0
-    assert called == [((app,), {"host": "127.0.0.1", "port": 9001, "workers": 1})]
+    (args, kw), = called
+    assert args == (app,) and kw.pop("log_config")["root"]["handlers"] == ["app"]
+    assert kw == {"host": "127.0.0.1", "port": 9001, "workers": 1}
 
 
 def test_serve_defaults(monkeypatch):
@@ -35,6 +37,23 @@ def test_serve_defaults(monkeypatch):
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: called.append((a, k)))
     assert m.main(["serve"]) == 0
     assert called[0][1]["port"] == 8000
+
+
+def test_the_background_service_logs_to_a_dated_file(monkeypatch, tmp_path):
+    import sys
+
+    import jobapp.__main__ as m
+
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    monkeypatch.setattr(sys, "stderr", sys.stderr)
+    monkeypatch.setenv("JOBAPP_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("XPC_SERVICE_NAME", "com.jobapp.server")
+    monkeypatch.setattr(m, "create_app", lambda: "app")
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: print("running"))
+    assert m.main(["serve"]) == 0
+    sys.stdout.close()
+    (written,) = (tmp_path / "logs").glob("server-*.log")
+    assert written.read_text() == "running\n"
 
 
 def test_plist_template():

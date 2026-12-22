@@ -4,7 +4,7 @@ JobiFy runs on Windows 10 or 11 the same way it runs on a Mac: a small server on
 browser. These steps replace the Mac-only parts of the main setup guide. Run every command in **PowerShell**, from
 the JobiFy folder unless a step says otherwise.
 
-> Windows support is new. If something fails, keep `data\logs\server.err.log` and report what you saw.
+> Windows support is new. If something fails, keep the newest `data\logs\server-<date>.log` and report what you saw.
 
 ## 1. Install the tools
 
@@ -97,7 +97,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\install-agent.ps1 `
 | Update says "not linked to GitHub" | Tap **Check now** (from 1.13.0). Before 1.13.0, once by hand: `git branch --set-upstream-to=origin/windows-support`, then `git pull` and restart |
 | Restart | `powershell -ExecutionPolicy Bypass -File scripts\windows\restart.ps1` |
 | Remove the background task | `powershell -ExecutionPolicy Bypass -File scripts\windows\uninstall-agent.ps1` |
-| Read the logs | `Get-Content data\logs\server.err.log -Tail 50 -Wait` |
+| Read the logs | `Get-Content "data\logs\server-$(Get-Date -Format yyyy-MM-dd).log" -Tail 50 -Wait` (one file a day, kept 14 days) |
 
 The settings are kept in `data\server.env` (no secrets in it). Run `install-agent.ps1` again to change them.
 

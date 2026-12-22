@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-22
+
+### Changed
+- **Logs no longer pile up**: the app writes one file a day, `data/logs/server-<date>.log`, with the date and time on
+  every line. Files older than 14 days are deleted, and there is a size limit. On a Mac the local AI's logs
+  follow the same rule (on Windows, Ollama looks after its own).
+
 ## [1.19.0] - 2026-12-22
 
 ### Added

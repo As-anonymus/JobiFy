@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
-from jobapp import auth, db
+from jobapp import auth, db, logs
 from jobapp.portal_signin import PortalSignIn
 from jobapp.site_takeover import SiteTakeover
 from jobapp.takeover import TakeoverRegistry
@@ -78,7 +78,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        update_check = backups_loop = None
+        update_check = backups_loop = logs_loop = None
         try:
             if settings.scheduler_enabled:
                 locks = PortalLocks()
@@ -100,11 +100,12 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                 app.state.inbox.start()
                 app.state.link_checker.start()
                 app.state.scheduler.start()
+                logs_loop = asyncio.create_task(logs.loop(settings.data_dir / "logs"))
                 backups_loop = asyncio.create_task(app.state.backups.loop())
                 update_check = asyncio.create_task(_daily_update_check(app.state.updater))
             yield
         finally:
-            for task in (update_check, backups_loop):
+            for task in (update_check, backups_loop, logs_loop):
                 if task is not None:
                     task.cancel()
             # Cancel in-flight scans and applies before Chrome goes away; each step on its own,

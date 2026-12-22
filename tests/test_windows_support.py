@@ -20,16 +20,17 @@ def test_env_file_sets_only_app_settings_and_never_overrides(tmp_path, monkeypat
     assert os.environ["PATH"] == path  # only JOBAPP_* settings
 
 
-def test_log_dir_sends_output_to_utf8_files(tmp_path, monkeypatch):
+def test_log_dir_sends_output_to_a_dated_utf8_file(tmp_path, monkeypatch):
+    import uvicorn
+
     monkeypatch.setattr(sys, "stdout", sys.stdout)
     monkeypatch.setattr(sys, "stderr", sys.stderr)
-    cli.log_to(tmp_path / "logs")
-    print("Résumé → ok")
-    print("err", file=sys.stderr)
+    monkeypatch.setattr(cli, "create_app", lambda: "app")
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: (print("Résumé → ok"), print("err", file=sys.stderr)))
+    assert cli.main(["serve", "--log-dir", str(tmp_path / "logs")]) == 0
     sys.stdout.close()
-    sys.stderr.close()
-    assert (tmp_path / "logs" / "server.out.log").read_text(encoding="utf-8") == "Résumé → ok\n"
-    assert (tmp_path / "logs" / "server.err.log").read_text(encoding="utf-8") == "err\n"
+    (written,) = (tmp_path / "logs").iterdir()
+    assert written.name.startswith("server-") and written.read_text(encoding="utf-8") == "Résumé → ok\nerr\n"
 
 
 def test_keep_awake_is_a_no_op_off_windows(monkeypatch):

@@ -141,7 +141,7 @@ Then run the printed load command to start the service. It then starts at every 
 Check the logs:
 
 ```
-tail -f data/logs/server.out.log data/logs/server.err.log
+tail -f data/logs/server-$(date +%F).log   # one file a day, kept 14 days
 ```
 
 To stop it:

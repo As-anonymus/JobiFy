@@ -5,8 +5,11 @@ from pathlib import Path
 
 import uvicorn
 
+from jobapp import logs
+from jobapp.config import data_dir
 from jobapp.main import create_app
 from jobapp.tls import use_system_trust
+from jobapp.updater import SERVICE_LABEL
 
 ALLOWED_HOST = "127.0.0.1"
 # Windows: keep the PC from sleeping while the server runs (the Mac uses `caffeinate -i` in its launch agent).
@@ -33,13 +36,6 @@ def load_env_file(path: Path) -> None:
             os.environ.setdefault(key, value.strip('"'))
 
 
-def log_to(folder: Path) -> None:
-    """Send output to server.out.log / server.err.log (a windowless Windows process has no console)."""
-    folder.mkdir(parents=True, exist_ok=True)
-    sys.stdout = open(folder / "server.out.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
-    sys.stderr = open(folder / "server.err.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
-
-
 def main(argv: list[str] | None = None) -> int:
     use_system_trust()
     parser = argparse.ArgumentParser(prog="jobapp")
@@ -48,10 +44,12 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--host", default=ALLOWED_HOST)
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--env-file", type=Path, help="read JOBAPP_* settings from this KEY=VALUE file")
-    serve.add_argument("--log-dir", type=Path, help="write output to server.out.log / server.err.log here")
+    serve.add_argument("--log-dir", type=Path, help="write output to a dated server log here (one file a day)")
     args = parser.parse_args(argv)
     if args.log_dir:
-        log_to(args.log_dir)
+        logs.log_to(args.log_dir)
+    elif os.environ.get("XPC_SERVICE_NAME") == SERVICE_LABEL:  # the Mac service; in a terminal, print there
+        logs.log_to(data_dir() / "logs")
     if args.env_file:
         load_env_file(args.env_file)
 
@@ -59,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Only {ALLOWED_HOST} is allowed", file=sys.stderr)
         return 2
     keep_awake()
-    uvicorn.run(create_app(), host=args.host, port=args.port, workers=1)
+    uvicorn.run(create_app(), host=args.host, port=args.port, workers=1, log_config=logs.config())
     return 0
 
 
