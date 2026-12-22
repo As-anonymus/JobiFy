@@ -20,7 +20,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+PACKAGED = bool(getattr(sys, "frozen", False))  # the Mac app or the Windows install, not a copy of the code
+REPO = Path(getattr(sys, "_MEIPASS", "")) if PACKAGED else Path(__file__).resolve().parents[2]
 SERVICE_LABEL = "com.jobapp.server"
 WINDOWS_TASK = "JobiFy"
 WINDOWS_UPDATE_TASK = "JobiFy-Update"
