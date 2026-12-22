@@ -14,7 +14,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import handoff_links, mailer, push
+from . import handoff_links, mailer, net, push
 from .answers import AnswerBank
 from .browser import BrowserManager
 from .host import MACHINE
@@ -114,6 +114,8 @@ def _hold(session: Session, portal: str, now: datetime) -> str | None:
     # search page failed) says nothing about applying, and the next good scan clears it anyway.
     if state is not None and state.health == "error" and (state.last_error or "").startswith(STOPPED_PREFIX):
         return state.last_error
+    if state is not None and state.health == net.OFFLINE:  # the scheduler kicks the queue once it is back
+        return net.NO_INTERNET
     ps = _portal_settings(session, portal)
     if not is_active(ps, now):
         return OUTSIDE_HOURS
@@ -213,6 +215,7 @@ class ApplyQueue:
             job_defaults={"misfire_grace_time": None, "coalesce": True}
         )
         self._running: set[str] = set()
+        self.on_offline: Callable[[], None] | None = None  # the scheduler watches for the connection's return
         self._kick_after: set[str] = set()  # take-overs that arrived while a run was in flight
         self._skip_gap: set[str] = set()  # the owner is waiting (answered / took over): next run skips the gap
         self._applying: set[str] = set()
@@ -457,6 +460,8 @@ class ApplyQueue:
             if url != result.external_url:
                 result = replace(result, external_url=url)
 
+        dropped = (isinstance(result, ApplyResult) and result.outcome == "failed" and not result.closed
+                   and not result.external_url and await net.caused_by_drop(result.reason))
         if takeover is not None and (result is _CANCELLED or takeover.reason in ("cancel", "timeout")):
             # Cancel / idle timeout: back to the status it had, with nothing recorded as an outcome
             # (no failure event, no breaker streak, no screenshot) and the pacing gap untouched.
@@ -465,11 +470,18 @@ class ApplyQueue:
             return state.next_apply_at or now_utc() if self.queued_count(session, portal) else None
         try:
             self._record(session, portal, app, result, takeover=takeover)
-            streak = self._note_outcome(state, result, app_id)
+            if dropped:  # not the site's failure: it never counts towards stopping it
+                streak = self._failure_streak.get(portal, [])
+                if state.health == "ok":
+                    state.health, state.last_error = net.OFFLINE, net.NO_INTERNET
+            else:
+                streak = self._note_outcome(state, result, app_id)
             state.next_apply_at = self._next_gap(ps)
             session.commit()
             # Only once committed: if the commit fails, _record_failure counts this job instead.
             self._failure_streak[portal] = streak
+            if dropped and self.on_offline is not None:
+                self.on_offline()
             handed = external_kind(result.external_url) if result is not None else None
             if handed in HANDOFF_KINDS:
                 self.kick(handed)  # a job handed off to Workday / Greenhouse is waiting there

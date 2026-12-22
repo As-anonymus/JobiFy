@@ -15,11 +15,11 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 import httpx
 from sqlalchemy import select
 
-from jobapp import gmail
+from jobapp import gmail, net
 from jobapp.config import Settings, get_settings
 from jobapp.matching import ProfileSpec
 from jobapp.models import GreenhouseCompany
-from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError
+from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError, PortalOffline
 from jobapp.portals.greenhouse import form
 from jobapp.portals.greenhouse.plan import plan_answers
 from jobapp.portals.greenhouse.urls import GreenhouseJob, api_base, embed_url, job_page_url, parse_job_url
@@ -50,7 +50,9 @@ JOB_CLOSED = "Job closed on Greenhouse"
 
 
 class BoardFailure(Exception):
-    pass
+    def __init__(self, reason: str, *, network: bool = False) -> None:
+        super().__init__(reason)
+        self.network = network  # no answer at all: the board, or this computer's connection
 
 
 def _when(*values: str | None) -> datetime | None:
@@ -123,7 +125,7 @@ class GreenhouseAdapter:
         try:
             r = await self._client().get(f"{api_base(board.token, board.api_host)}/jobs", params={"content": "true"})
         except httpx.HTTPError as exc:
-            raise BoardFailure(f"network error ({type(exc).__name__})") from exc
+            raise BoardFailure(f"network error ({type(exc).__name__})", network=True) from exc
         if r.status_code == 404:
             raise BoardFailure(NOT_A_BOARD)
         if r.status_code != 200:
@@ -152,6 +154,8 @@ class GreenhouseAdapter:
                     if self._listed:  # an empty list proves nothing about the board's jobs
                         self._fresh[board.token.lower()] = (self._now(), set(self._listed))
                 except BoardFailure as exc:
+                    if exc.network and await net.caused_by_drop(exc):  # no board is put on hold for a lost connection
+                        raise PortalOffline(net.NO_INTERNET) from exc
                     failures += 1
                     board.last_error = str(exc)[:500]
                     if str(exc) == NOT_A_BOARD:

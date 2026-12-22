@@ -4,7 +4,8 @@ import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
-import { SIGN_IN_PORTALS, SignInButton } from "../components/SignInButton";
+import { SignInButton } from "../components/SignInButton";
+import { TryAgainButton } from "../components/TryAgainButton";
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, chipLabel, isApplyPortal } from "../api/format";
 import { AI_PROVIDERS, type AiConnection, type AiProvider } from "../api/resume";
 import type { ApifyConnection, AppSettings, Connections, Home, PortalHealth, PortalSettings, Profile } from "../api/types";
@@ -103,6 +104,7 @@ function portalRail(p: PortalHealth): { rail: string; tag?: [string, string] } {
   if (p.health === "ok") return { rail: "rail-sent" };
   if (p.health === "needs_login") return { rail: "rail-needs", tag: ["t-needs", "Needs sign-in"] };
   if (p.health === "paused" || p.paused) return { rail: "rail-idle", tag: ["t-idle", "Paused"] };
+  if (p.health === "offline") return { rail: "rail-idle", tag: ["t-idle", "No internet"] };
   return { rail: "rail-failed", tag: ["t-failed", "Not working"] };
 }
 
@@ -138,7 +140,8 @@ function JobSites({ home, conns }: { home: Home | undefined; conns: Connections 
               </div>
               <span className="chev" aria-hidden="true">›</span>
             </Link>
-            {SIGN_IN_PORTALS.includes(p.portal) && !healthy && (
+            {(p.health === "error" || p.health === "offline") && <div className="btns"><TryAgainButton portal={p.portal} /></div>}
+            {p.health === "needs_login" && (
               <div className="btns">
                 <SignInButton portal={p.portal} />
                 <button type="button" className="btn sec" disabled={loginOk.isPending} onClick={() => loginOk.mutate(p.portal)}>

@@ -76,7 +76,7 @@ test("resume card shows a dash when the network fails", async () => {
 // Ported from More.test.tsx: Connections and portal status moved here.
 
 test("shows email, disabled rows, and re-login button only when unhealthy", async () => {
-  const sick = { ...HOME_FIXTURE, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, health: "login_required" }] } };
+  const sick = { ...HOME_FIXTURE, worker: { paused: false, portals: [{ ...NAUKRI_PORTAL, health: "needs_login" }] } };
   const calls = mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": sick, "POST /api/portals/naukri/login-ok": 204 });
   renderAt("/profile");
   expect(await screen.findByText(/Signed in as a@b\.c/)).toBeInTheDocument();
@@ -84,6 +84,19 @@ test("shows email, disabled rows, and re-login button only when unhealthy", asyn
   await userEvent.click(await screen.findByText("I've logged in again"));
   await waitFor(() => expect(calls).toContainEqual(["POST", "/api/portals/naukri/login-ok"]));
   await waitFor(() => expect(calls.filter((c) => c[1] === "/api/home").length).toBeGreaterThan(1));
+});
+
+test("a site error offers Try again, not a login, Workday too", async () => {
+  const portals = [{ ...NAUKRI_PORTAL, health: "offline", last_error: "No internet, waiting" },
+    { ...NAUKRI_PORTAL, portal: "workday", health: "error", last_error: "All Workday companies failed" }];
+  mockFetch({ ...BASE, "/api/home": { ...HOME_FIXTURE, worker: { paused: false, portals } },
+    "POST /api/portals/workday/retry": [202, { started: true, reason: "started" }] });
+  renderAt("/profile");
+  await userEvent.click(await screen.findByRole("button", { name: "Try Workday again" }));
+  expect(screen.getByRole("button", { name: "Try Naukri again" })).toBeInTheDocument();
+  expect(screen.getByText("No internet")).toBeInTheDocument();
+  expect(screen.queryByText("I've logged in again")).toBeNull();
+  expect(await screen.findByText("Trying again now")).toBeInTheDocument();
 });
 
 test("no re-login button when healthy", async () => {

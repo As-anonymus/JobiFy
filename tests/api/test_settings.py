@@ -161,3 +161,42 @@ def test_a_source_cards_resume_leaves_a_scan_error_and_a_login_wall(owner_client
         owner_client.post("/api/portals/naukri/resume")
         session.refresh(st)
         assert (st.health, st.last_error) == (health, error)
+
+
+def test_try_again_clears_the_error_and_the_drops_holds_only(owner_client, session):
+    from datetime import datetime, timedelta, timezone
+
+    from jobapp.models import WorkdayCompany
+
+    later = datetime.now(timezone.utc) + timedelta(hours=3)
+    rows = [WorkdayCompany(name=n, careers_url=f"https://{n}.wd3.myworkdayjobs.com/x", host=f"{n}.wd3.myworkdayjobs.com",
+                           tenant=n, site="x", fail_streak=2, next_scan_at=later, last_error=e)
+            for n, e in (("a", "navigation failed: net::ERR_X"), ("b", "HTTP 429 (rate limited or blocked)"))]
+    session.add_all(rows)
+    st = session.get(PortalState, "workday")
+    st.health, st.last_error = "error", "All Workday companies failed"
+    session.commit()
+
+    class Sched:
+        def scan_now(self, portal):
+            return "started"
+
+    owner_client.app.state.scheduler, owner_client.app.state.apply_queue = Sched(), _Queue()
+    r = owner_client.post("/api/portals/workday/retry")
+    owner_client.app.state.scheduler = None
+    assert r.status_code == 202 and r.json() == {"started": True, "reason": "started"}
+    session.expire_all()
+    assert session.get(PortalState, "workday").health == "ok"
+    assert rows[0].next_scan_at is None and rows[0].fail_streak == 0
+    assert rows[1].fail_streak == 2 and rows[1].next_scan_at is not None  # the site asked us to slow down
+    assert owner_client.app.state.apply_queue.kicks == ["workday"]
+
+
+def test_try_again_never_clears_a_login_wall(owner_client, session):
+    st = session.get(PortalState, "naukri")
+    st.health, st.last_error = "needs_login", "x"
+    session.commit()
+    assert owner_client.post("/api/portals/naukri/retry").status_code == 202
+    session.refresh(st)
+    assert st.health == "needs_login"
+    assert owner_client.post("/api/portals/nope/retry").status_code == 404

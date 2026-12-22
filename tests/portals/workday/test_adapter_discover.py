@@ -377,3 +377,16 @@ async def test_sweep_leaves_a_job_the_owner_moved_while_it_was_loading(engine, s
     assert await make(engine, OwnerActs({}), []).sweep_closed(session, NOW) == 0
     session.expire_all()
     assert a.status == "applied"
+
+
+async def test_a_lost_connection_puts_no_company_on_hold(engine, is_online):
+    from jobapp.portals.base import PortalOffline
+
+    with Session(engine) as s:
+        a = add(s, "A", "a.wd3.myworkdayjobs.com")
+    is_online.value = False
+    with pytest.raises(PortalOffline):
+        await make(engine, FakePages({}), []).discover(PROFILE)
+    with Session(engine) as s:
+        ca = s.get(WorkdayCompany, a)
+        assert (ca.fail_streak, ca.next_scan_at, ca.last_error) == (0, None, "")

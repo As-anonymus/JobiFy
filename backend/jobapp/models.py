@@ -212,7 +212,7 @@ class PortalState(Base):
     __tablename__ = "portal_state"
 
     portal: Mapped[str] = mapped_column(primary_key=True)
-    health: Mapped[str] = mapped_column(default="ok")  # ok | needs_login | error
+    health: Mapped[str] = mapped_column(default="ok")  # ok | needs_login | needs_token | error | offline
     last_error: Mapped[str] = mapped_column(default="")
     last_scan_at: Mapped[datetime | None] = _tstamp(default=None)
     next_scan_at: Mapped[datetime | None] = _tstamp(default=None)

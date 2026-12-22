@@ -87,6 +87,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                                                    updating=app.state.updater.busy)
                 app.state.scheduler = ScanScheduler(lambda: Session(engine), {**adapters, **sources}, browser=browser,
                                                     locks=locks, after_scan=app.state.apply_queue.kick)
+                app.state.apply_queue.on_offline = lambda: app.state.scheduler.watch_connection()
                 app.state.link_checker = LinkChecker(lambda: Session(engine), browser, locks,
                                                      on_handoff=lambda kind: app.state.apply_queue.kick(kind))
                 app.state.mail_worker = MailWorker(lambda: Session(engine),

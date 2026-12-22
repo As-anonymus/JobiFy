@@ -16,14 +16,14 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import or_, select
 
-from jobapp import gmail
+from jobapp import gmail, net
 from jobapp.browser import BrowserManager, open_page
 from jobapp.config import Settings, get_settings
 from jobapp.matching import ProfileSpec
 from jobapp.resume_versions import resume_for
 from jobapp.models import WorkdayCompany
 from jobapp.takeover import TakeoverSession, drive, submit_guard
-from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError
+from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError, PortalOffline
 from jobapp.portals.closed import CLOSED_REASON
 from jobapp.portals.naukri.chatbot import Delay, human_delay
 from jobapp.portals.workday import accounts
@@ -219,6 +219,8 @@ class WorkdayAdapter:
                 try:
                     postings = await self._load(company, query)
                 except (CompanyFailure, PortalError) as exc:
+                    if await net.caused_by_drop(exc):  # no company is put on hold for a lost connection
+                        raise PortalOffline(net.NO_INTERNET) from exc
                     failures += 1
                     self._record_failure(company, exc)
                 else:
