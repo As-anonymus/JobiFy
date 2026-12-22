@@ -293,3 +293,7 @@ It never fills recruiter forms or company-site forms for you. Everything stays o
 Ask is the round chat bubble in the bottom-right corner of every screen (except Take over). Drag it anywhere by hand; it snaps to the nearer side and stays where you put it. Tap it, type a question or tap a suggested one, and press Enter or the arrow for a short answer based on this guide, with links to the sections it used. The conversation stays while the app is open; close it with × or Escape. The book icon in the chat, or Profile → Help & questions, opens the Help guide, where you can search all sections and tap one to open it.
 
 Ask never takes actions for you. On a job's page, or opened from "Ask about this job", it can also look at that job's status and history, but never your answers, resume or emails. The job shows as a chip above the box; tap × to ask without it. Without an AI connection, Ask suggests matching help sections instead.
+
+## Backups
+
+Profile › App › Backups. JobiFy saves its database and your resumes once a day and keeps the newest 14. "Back up now" makes one at once. "Restore" goes back to an earlier day: today's data is saved first, applications already sent are kept so nothing is sent twice, and the app stays paused until you tap Resume. You can also copy each backup to a second folder, such as a USB drive. Passwords are not in a backup.
