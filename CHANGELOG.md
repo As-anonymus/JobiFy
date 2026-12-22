@@ -7,6 +7,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-22
+
+### Added
+- **Fill on company site**: the company's page opens in a full-size Chrome window with a small JobiFy bar. Press
+  **Fill this page** and the empty boxes are filled from your saved answers and your resume is attached. Green boxes are
+  sure, yellow ones need a look, red ones need you. JobiFy never presses Next or Submit, never types passwords, never
+  ticks consent boxes and never makes an answer up. **Save my answers** keeps what you typed for next time.
+- **Analytics: matched your skills, but filtered out.** Which jobs your settings hid in the last 14 days, each counted
+  once, why, and what one change would bring in, with a button to make it.
+- **Missing answers** in the Answer bank: questions that stopped applications or that company forms asked, in one list.
+- **Closed jobs leave Review by themselves**: JobiFy looks at waiting jobs' public pages on company sites, and moves the
+  closed ones to Skipped.
+- **Easiest** in Review's sort, and a label on each job: App can apply, Quick form, Needs an account, By hand.
+
+### Fixed
+- A job whose location says only "Work From Home" counts as remote when Remote is in your locations.
+
 ## [1.21.0] - 2026-12-22
 
 ### Added

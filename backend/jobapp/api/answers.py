@@ -1,14 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from jobapp.api.schemas import AnswerIn, AnswerOut
 from jobapp.auth import require_owner
 from jobapp.db import get_session
-from jobapp.answers import Question
+from jobapp import wanted
+from jobapp.answers import Question, _is_number as is_number
 from jobapp.bank_similar import merge, similar_pairs, suggest
 from jobapp.models import AnswerEntry, AnswerPairDismissal
+from jobapp.timeutil import now_utc
 
 router = APIRouter(prefix="/api/answers", tags=["answers"], dependencies=[Depends(require_owner)])
 
@@ -88,6 +90,36 @@ async def suggest_answer(body: SuggestIn, request: Request, session: Session = D
     entry, resolved, how = hit
     value = list(resolved.value) if isinstance(resolved.value, tuple) else resolved.value
     return {"entry_id": entry.id, "label": entry.label, "value": value, "how": how}
+
+
+class MissingIn(BaseModel):
+    label: str = Field(min_length=1, max_length=wanted.MAX_LABEL)
+    kind: str = "text"
+    options: list[str] = []
+    answer: str = Field(default="", max_length=2000)
+
+
+@router.get("/missing")
+def missing(session: Session = Depends(get_session)) -> list[dict]:
+    """Questions company forms ask that have no saved answer yet."""
+    return wanted.missing(session, now_utc())
+
+
+@router.post("/missing")
+def answer_missing(body: MissingIn, session: Session = Depends(get_session)) -> list[dict]:
+    q, answer = Question(body.label, body.kind, tuple(body.options)), body.answer.strip()
+    if not answer:
+        raise HTTPException(status_code=422, detail="Type an answer first")
+    if body.kind == "number" and not is_number(answer):
+        raise HTTPException(status_code=422, detail="This one needs a number")
+    wanted.save(session, q, answer)
+    return wanted.missing(session, now_utc())
+
+
+@router.post("/missing/dismiss")
+def dismiss_missing(body: MissingIn, session: Session = Depends(get_session)) -> list[dict]:
+    wanted.dismiss(session, body.label, now_utc())
+    return wanted.missing(session, now_utc())
 
 
 @router.post("", response_model=AnswerOut, status_code=201)

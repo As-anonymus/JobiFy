@@ -1,9 +1,11 @@
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
+from jobapp import misses
 from jobapp.api.applications import REPLY_KINDS
 from jobapp.auth import require_owner
 from jobapp.companies import company_summary
@@ -134,3 +136,20 @@ def analytics(weeks: int = Query(4), session: Session = Depends(get_session)):
         "keywords": top(keywords),
         "company_tags": top(tags),
     }
+
+
+class ApplySuggestion(BaseModel):
+    id: str
+
+
+@router.get("/analytics/filtered")
+def filtered(session: Session = Depends(get_session)):
+    """Jobs that match the owner's skills but that a profile setting hid, and what to change."""
+    return misses.report(session, now_utc())
+
+
+@router.post("/analytics/filtered/apply")
+def apply_suggestion(body: ApplySuggestion, session: Session = Depends(get_session)):
+    if misses.apply(session, body.id, now_utc()) is None:
+        raise HTTPException(status_code=409, detail="This suggestion is out of date. Refresh and try again.")
+    return misses.report(session, now_utc())

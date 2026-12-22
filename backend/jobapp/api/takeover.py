@@ -18,7 +18,8 @@ from jobapp.models import Application, ApplicationEvent
 from jobapp.portal_signin import SIGN_IN, portal_for
 from jobapp.portals.base import apply_portal
 from jobapp.resume_versions import resume_for
-from jobapp.takeover import (SITE_PORTAL, TakeoverRegistry, TakeoverSession, site_hosts, site_takeover_eligible,
+from jobapp.site_fill import SiteFiller
+from jobapp.takeover import (SITE_PORTAL, TakeoverRegistry, TakeoverSession, host_allowed, site_hosts, site_takeover_eligible,
                              takeover_eligible)
 from jobapp.timeutil import now_utc
 
@@ -88,6 +89,9 @@ def _start_site(request: Request, session: Session, app: Application, registry: 
                            resume_path=resume_for(session, app.job_id, request.app.state.settings),
                            url=app.job.external_url,
                            on_abandon=lambda: _cancel_waiting(engine, registry, app_id, "cancel"))
+    sess.filler = SiteFiller(lambda: Session(engine), company=app.job.company,
+                             email=request.app.state.settings.owner_email, resume=sess.resume_path,
+                             frame_ok=lambda url: host_allowed(SITE_PORTAL, url, sess.allowed_hosts), touch=sess.touch)
     registry.add(sess)
     now = now_utc()
     app.status, app.priority, app.updated_at = "takeover", True, now
@@ -136,6 +140,18 @@ async def mac_screen(app_id: int, request: Request) -> Response:
     if browser is not None and hasattr(browser, "show"):
         await browser.show(sess.portal)  # the robot's Chrome hides itself: un-hide it, in front
     return Response(status_code=204)
+
+
+@router.post("/takeover/{app_id}/fill", dependencies=[Depends(require_owner)])
+async def fill(app_id: int, request: Request) -> dict:
+    """Fill the company's form on the page now open from the saved answers. Never presses Next or Submit."""
+    sess = request.app.state.takeovers.get(app_id)
+    if sess is None or not sess.is_live:
+        raise HTTPException(status_code=409, detail="This take over has ended; start it again")
+    try:
+        return await sess.fill()
+    except RuntimeError:
+        raise HTTPException(status_code=409, detail="The page isn't open yet. Try again in a moment.") from None
 
 
 @router.post("/takeover/{app_id}/own-browser", status_code=204, dependencies=[Depends(require_owner)])

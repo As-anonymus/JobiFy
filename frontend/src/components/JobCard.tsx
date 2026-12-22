@@ -32,6 +32,10 @@ function cardWarning(card: ApplicationCard): string | null {
   return null;
 }
 
+export const EFFORT_LABEL: Record<string, string> = {
+  app: "App can apply", form: "Quick form", account: "Needs an account", hand: "By hand",
+};
+
 /** Where the posting lives: the company site, else the portal's page; null for an invite whose only
  * address is the shared Naukri inbox (not a job page). */
 export function postingUrl(card: ApplicationCard): string | null {
@@ -60,10 +64,11 @@ export function ReviewCard({ card, note, action, onMore, rail, children }: {
   const { job } = card;
   const to = `/job/${card.id}`;
   const tags = [
+    card.status === "matched" && card.effort && EFFORT_LABEL[card.effort],
     card.portal_label || chipLabel(job.portal),
     card.invite ? "Invite" : card.found_label,
     job.work_mode && chipLabel(job.work_mode),
-  ].filter(Boolean).slice(0, 3) as string[];
+  ].filter(Boolean).slice(0, 4) as string[];
   const meta = [job.company, job.location_text, postedAgo(job.posted_at)].filter(Boolean).join(" · ");
   const rest = [job.location_text, postedAgo(job.posted_at)].filter(Boolean).join(" · ");
   // With a rating, it sits right after the company name; otherwise the line is plain text.
