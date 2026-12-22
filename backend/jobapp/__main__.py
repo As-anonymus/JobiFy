@@ -1,10 +1,14 @@
 import argparse
+import os
 import sys
 
 import uvicorn
 
+from jobapp import logs
+from jobapp.config import data_dir
 from jobapp.main import create_app
 from jobapp.tls import use_system_trust
+from jobapp.updater import SERVICE_LABEL
 
 ALLOWED_HOST = "127.0.0.1"
 
@@ -21,7 +25,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.host != ALLOWED_HOST:
         print(f"Only {ALLOWED_HOST} is allowed", file=sys.stderr)
         return 2
-    uvicorn.run(create_app(), host=args.host, port=args.port, workers=1)
+    if os.environ.get("XPC_SERVICE_NAME") == SERVICE_LABEL:  # the background service; in a terminal, print there
+        logs.log_to(data_dir() / "logs")
+    uvicorn.run(create_app(), host=args.host, port=args.port, workers=1, log_config=logs.config())
     return 0
 
 
