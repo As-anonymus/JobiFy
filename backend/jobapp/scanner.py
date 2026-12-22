@@ -19,7 +19,7 @@ from .ingest import absorb_invite, count_filtered, is_invite, already_stored, re
 from .funnel import notify_if_stuck
 from .host import MACHINE
 from .matching import evaluate, reject_reason
-from . import handoff_links, push
+from . import handoff_links, net, push
 from .locks import PortalLocks
 from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile, ScanLog
 from .pacing import is_active, next_scan_delay, seconds_until_active
@@ -62,6 +62,19 @@ def apply_stopped(state: PortalState) -> bool:
 def _set_error(state: PortalState, message: str) -> None:
     if not apply_stopped(state):
         state.health, state.last_error = "error", message
+
+
+async def _set_failed(state: PortalState, exc: Exception | None, message: str) -> dict:
+    """A failed scan's state and result: waiting for the internet when this computer lost its connection,
+    else the site's error."""
+    if not await net.caused_by_drop(exc):
+        _set_error(state, message)
+        return {"error": message}
+    if not apply_stopped(state):
+        state.health, state.last_error = net.OFFLINE, net.NO_INTERNET
+    return {"error": net.NO_INTERNET, "offline": True}
+
+
 FIRST_SCAN_DELAY_SECONDS = 10
 # Detail pages are the bulk of a scan's traffic; cap them to keep the account's
 # footprint human-sized. Uncapped matches are not stored, so the next scan finds them.
@@ -75,6 +88,11 @@ SOURCE_RETRY = timedelta(hours=3)
 SCAN_TIMEOUT_SECONDS = 25 * 60
 DROP_TIMEOUT_SECONDS = 60
 STOP_TIMEOUT_SECONDS = 15
+# While the internet is down, look for it this often; once it is back, rescan after a short random wait.
+CONNECTION_CHECK_SECONDS = 20
+BACK_ONLINE_DELAY_SECONDS = (5, 30)
+# A site that "lost the connection" again this soon after a rescan waits for its normal scan time.
+BACK_ONLINE_GAP = timedelta(minutes=10)
 
 
 async def _details(adapter: PortalAdapter, posting: JobPosting) -> JobDetail:
@@ -320,16 +338,16 @@ async def run_scan(
         return {"error": CREDIT_MESSAGE}
     except PortalError as e:
         session.rollback()
-        _set_error(state, str(e))
+        result = await _set_failed(state, e, str(e))
         session.commit()
-        return {"error": str(e)}
+        return result
     except Exception as e:  # keep the scheduler alive
         log.exception("scan of %s failed", adapter.name)
         session.rollback()
         message = str(e) or type(e).__name__  # transport errors can have an empty message
-        _set_error(state, message)
+        result = await _set_failed(state, e, message)
         session.commit()
-        return {"error": message}
+        return result
 
     if reco_read:
         # Recommended matches left over by the detail cap: read again next scan (they were not stored).
@@ -376,9 +394,14 @@ class ScanScheduler:
         self._current: dict[str, asyncio.Task] = {}  # portal -> its running scan
         self._halted: set[str] = set()  # scans stopped by a pause
         self._stopping = False
+        self._net_watch: asyncio.Task | None = None
+        self._back_online_at: dict[str, datetime] = {}
 
     def start(self) -> None:
         self._scheduler.start()
+        with self._session_factory() as session:
+            if session.scalar(select(PortalState.portal).where(PortalState.health == net.OFFLINE).limit(1)):
+                self.watch_connection()  # it was down when the app stopped
         first = now_utc() + timedelta(seconds=FIRST_SCAN_DELAY_SECONDS)
         for portal in self._adapters:
             self._schedule(portal, self._first_run(portal, first))
@@ -406,7 +429,7 @@ class ScanScheduler:
         """Stop scheduling and cancel any in-flight scan before the browser closes."""
         self._stopping = True
         self.shutdown()
-        tasks = [t for t in self._tasks if not t.done()]
+        tasks = [t for t in (*self._tasks, self._net_watch) if t is not None and not t.done()]
         for t in tasks:
             t.cancel()
         # Bounded: asyncio.wait returns after the timeout even if a task swallows its cancellation
@@ -423,6 +446,46 @@ class ScanScheduler:
             if (portal is None or name == portal) and name in self._scanning and not task.done():
                 self._halted.add(name)
                 task.cancel()
+
+    def watch_connection(self) -> None:
+        """The internet is down: look for it until it is back, then let the waiting sites go on."""
+        if self._stopping or (self._net_watch is not None and not self._net_watch.done()):
+            return
+        self._net_watch = asyncio.get_running_loop().create_task(self._until_online())
+
+    async def _until_online(self) -> None:
+        while True:
+            await asyncio.sleep(CONNECTION_CHECK_SECONDS)
+            try:
+                if await net.online():
+                    self._back_online()
+                    return
+            except Exception:
+                log.exception("checking the internet connection failed")
+
+    def _back_online(self) -> None:
+        """Clear "No internet" everywhere, rescan the browser sites soon and kick the apply queues. Paid sources
+        keep their schedule."""
+        with self._session_factory() as session:
+            waiting = session.scalars(select(PortalState).where(PortalState.health == net.OFFLINE)).all()
+            names = [s.portal for s in waiting]
+            for state in waiting:
+                state.health, state.last_error = "ok", ""
+            session.commit()
+        log.info("internet is back: %s", ", ".join(names) or "nothing was waiting")
+        now = now_utc()
+        for portal in names:
+            if self._after_scan is not None and (portal not in SOURCE_PORTALS or portal == "linkedin"):
+                try:
+                    self._after_scan(portal)
+                except Exception:
+                    log.exception("kicking the %s applies failed", portal)
+            last = self._back_online_at.get(portal)
+            if (portal in SOURCE_PORTALS or portal not in self._adapters or portal in self._running
+                    or (last is not None and now - last < BACK_ONLINE_GAP)):
+                continue
+            self._back_online_at[portal] = now
+            self._schedule(portal, now + timedelta(seconds=self._rng.uniform(*BACK_ONLINE_DELAY_SECONDS)))
 
     def is_scanning(self, portal: str) -> bool:
         """True while a scan holds the portal (not while it waits for an apply to finish)."""
@@ -465,7 +528,7 @@ class ScanScheduler:
         self._tasks.add(task)
         self._current[portal] = task
         session = None
-        scanned = False
+        scanned = dropped = False
         try:
             # The apply queue drives the same browser; wait for it outside the scan timeout.
             async with self._locks.get(portal):
@@ -475,13 +538,14 @@ class ScanScheduler:
                     source = session.get(PortalState, portal)
                     if not (source and source.paused) and is_active(_hours(session, portal), now_utc()):
                         scanned = True
-                        await asyncio.wait_for(
+                        result = await asyncio.wait_for(
                             run_scan(session, self._adapters[portal], now_utc(),
                                      self._detail_delay, self._profile_delay,
                                      handoff_can_apply={k: supports_apply(self._adapters.get(k))
                                                         for k in HANDOFF_KINDS}),
                             timeout=self._scan_timeout,
                         )
+                        dropped = bool(result.get("offline"))
                 except asyncio.CancelledError:
                     if portal not in self._halted:
                         raise  # shutdown
@@ -492,7 +556,7 @@ class ScanScheduler:
                         session.rollback()
                 except TimeoutError:
                     log.error("scan of %s timed out after %ss", portal, self._scan_timeout)
-                    await self._recover_from_hang(session, portal)
+                    dropped = await self._recover_from_hang(session, portal)
                 except Exception:
                     log.exception("scan of %s crashed", portal)
                     if session is not None:
@@ -516,6 +580,8 @@ class ScanScheduler:
             except Exception:
                 log.exception("rescheduling %s failed; using default delay", portal)
                 self._schedule(portal, now_utc() + timedelta(seconds=self._rng.uniform(15 * 60, 25 * 60)))
+            if dropped:  # after rescheduling, so the rescan on reconnecting is not overwritten
+                self.watch_connection()
         finally:
             self._running.discard(portal)
             self._tasks.discard(task)
@@ -524,12 +590,16 @@ class ScanScheduler:
             if session is not None:
                 session.close()
 
-    async def _recover_from_hang(self, session: Session | None, portal: str) -> None:
+    async def _recover_from_hang(self, session: Session | None, portal: str) -> bool:
+        """Record the hang and restart that Chrome; True when the lost internet connection caused it."""
+        dropped = False
         if session is not None:
             try:
                 session.rollback()
                 state = _state(session, portal)
-                _set_error(state, f"Scan timed out after {round(self._scan_timeout / 60)} min; restarting Chrome")
+                result = await _set_failed(
+                    state, None, f"Scan timed out after {round(self._scan_timeout / 60)} min; restarting Chrome")
+                dropped = bool(result.get("offline"))
                 session.commit()
             except Exception:
                 log.exception("recording the %s timeout failed", portal)
@@ -539,6 +609,7 @@ class ScanScheduler:
                 await asyncio.wait_for(self._browser.drop(portal), timeout=DROP_TIMEOUT_SECONDS)
             except Exception:
                 log.exception("dropping the %s browser failed", portal)
+        return dropped
 
     def _reschedule(self, session: Session | None, portal: str) -> None:
         if session is None:
@@ -555,7 +626,7 @@ class ScanScheduler:
                     self._schedule(portal, paused)
                     return
             delay = ACTORS[portal].interval.total_seconds()
-            if state.health == "error" and not credit and not apply_stopped(state):
+            if state.health in ("error", net.OFFLINE) and not credit and not apply_stopped(state):
                 # a failed run (often one network blip) tries again sooner; the budget still caps spend
                 delay = min(delay, SOURCE_RETRY.total_seconds())
         else:

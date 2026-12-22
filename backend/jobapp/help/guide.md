@@ -32,7 +32,7 @@ Pipeline shows how many applications are Applied, Interviewing, in Offer or Reje
 ## Automation and source cards
 The Automation strip shows today's numbers: scanned, matched, applied against the daily cap, mails sent, the next scan, and the last good scan. Under it, a carousel has one card per source: Naukri, Workday, LinkedIn, Company careers and LinkedIn posts.
 
-Each card shows its health (Online, Paused, or a problem), the daily apply cap for sources that apply, how many jobs are queued, and the last and next scan. Naukri and Workday have a "Scan now" button. The Apify-based sources scan on their own schedule.
+Each card shows its health (Online, Paused, or a problem), the daily apply cap for sources that apply, how many jobs are queued, and the last and next scan. Naukri and Workday have a "Scan now" button. The Apify-based sources scan on their own schedule. When this computer loses its internet connection, sites show "No internet, waiting" and go on by themselves once it is back. A site with an error has a "Try again" button (here and in Profile).
 
 While jobs are queued, the card says when the next apply can go out, or why it is waiting (outside active hours, daily cap reached, paused). A line like "Today: found 110 · new 2 · filtered 105 (few keywords 80, location 20)" shows what today's scans did and the top reasons jobs were filtered out.
 

@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from jobapp.scanner import STOPPED_PREFIX
+from jobapp import net
+from jobapp.scanner import CREDIT_MESSAGE, STOPPED_PREFIX
 from jobapp.api.schemas import AppSettingsIn, AppSettingsOut, PortalSettingsIn, PortalSettingsOut
 from jobapp.auth import require_owner
 from jobapp.db import get_session
-from jobapp.models import PORTALS, SOURCE_PORTALS, AppSettings, PortalSettings, PortalState
+from jobapp.models import (PORTALS, SOURCE_PORTALS, AppSettings, GreenhouseCompany, PortalSettings, PortalState,
+                           WorkdayCompany)
 
 router = APIRouter(prefix="/api", tags=["settings"], dependencies=[Depends(require_owner)])
 
@@ -73,7 +75,7 @@ def resume(request: Request, session: Session = Depends(get_session)):
     _app_settings(session).paused = False
     # Resume also clears a stopped portal (the apply queue's circuit breaker, or a scan error);
     # a login wall stays until the owner logs in.
-    for state in session.scalars(select(PortalState).where(PortalState.health == "error")):
+    for state in session.scalars(select(PortalState).where(PortalState.health.in_(("error", net.OFFLINE)))):
         state.health, state.last_error = "ok", ""
     session.commit()
     queue = request.app.state.apply_queue
@@ -92,6 +94,29 @@ async def scan_portal(portal: str, request: Request):
     if scheduler is None:
         raise HTTPException(status_code=503, detail="Scheduler is not running")
     reason = scheduler.scan_now(portal)
+    return {"started": reason == "started", "reason": reason}
+
+
+@router.post("/portals/{portal}/retry", status_code=202)
+async def retry_portal(portal: str, request: Request, session: Session = Depends(get_session)):
+    """Try again: clear the site's error (a login wall stays until the owner signs in), let companies held after
+    a lost connection be read again, scan now and kick the applies."""
+    if portal not in request.app.state.portals:
+        raise HTTPException(status_code=404, detail="Unknown portal")
+    state = _source_state(session, portal)
+    if state.last_error == CREDIT_MESSAGE:
+        return {"started": False, "reason": "credit"}
+    if state.health in ("error", net.OFFLINE):
+        state.health, state.last_error = "ok", ""
+    for model in {"workday": (WorkdayCompany,), "greenhouse": (GreenhouseCompany,)}.get(portal, ()):
+        for company in session.scalars(select(model).where(
+                or_(model.last_error.contains("navigation failed"), model.last_error.contains("network error")))):
+            company.fail_streak, company.next_scan_at, company.last_error = 0, None, ""
+    session.commit()
+    queue, scheduler = request.app.state.apply_queue, request.app.state.scheduler
+    if queue is not None and (portal not in SOURCE_PORTALS or portal == "linkedin"):
+        queue.kick(portal)
+    reason = scheduler.scan_now(portal) if scheduler is not None else "off"
     return {"started": reason == "started", "reason": reason}
 
 

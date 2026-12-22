@@ -7,6 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-22
+
+### Added
+- **Try again** on any job site with an error, on Home and in Profile, Workday and Greenhouse included: it clears
+  the error, reads companies held after a lost connection again, and scans now.
+
+### Fixed
+- When this computer loses its internet connection, job sites show **No internet, waiting** instead of an error and
+  go on by themselves seconds after it is back. Paid sources keep their schedule.
+- A lost connection no longer puts Workday companies or Greenhouse boards on hold (30 minutes to 6 hours), and
+  never counts towards stopping a site after failures in a row.
+- **I've logged in again** shows in Profile only when a site has really signed you out.
+
 ## [1.17.0] - 2026-12-21
 
 ### Added

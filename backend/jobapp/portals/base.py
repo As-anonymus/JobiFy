@@ -79,6 +79,10 @@ class PortalError(Exception):
     pass
 
 
+class PortalOffline(PortalError):
+    """This computer lost its connection: nothing is wrong with the site."""
+
+
 class PortalAdapter(Protocol):
     name: str
 

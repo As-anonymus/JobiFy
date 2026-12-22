@@ -8,6 +8,23 @@ from jobapp.config import Settings
 from jobapp.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def is_online(monkeypatch):
+    """No test opens a real connection to see if the computer is online; set value to False to go offline."""
+    from jobapp import net
+
+    class Net:
+        value = True
+
+    state = Net()
+
+    async def online():
+        return state.value
+
+    monkeypatch.setattr(net, "online", online)
+    return state
+
+
 @pytest.fixture
 def settings_factory(tmp_path, monkeypatch):
     monkeypatch.setenv("JOBAPP_SESSION_SECRET", "test-session-secret")

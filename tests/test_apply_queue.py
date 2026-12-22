@@ -1031,3 +1031,20 @@ async def test_an_app_update_holds_new_applications(session, make_application, m
     session.commit()
     await q._run("naukri")
     assert adapter.applied == [app.job_id]
+
+
+async def test_a_lost_connection_never_stops_the_site(session, make_application, make_queue, is_online):
+    """Apply failures while this computer is offline are not the site's: the queue waits and no stop is counted."""
+    for i in range(4):
+        make_application(status="queued", score=100 - i)
+    adapter = FakeApplyAdapter([ApplyResult("failed", reason="Unexpected error: x")] * 4)
+    q = make_queue(adapter)
+    seen = []
+    q.on_offline = lambda: seen.append(1)
+    is_online.value = False
+    await _run_n(session, q, 4)
+    session.expire_all()
+    state = session.get(PortalState, "naukri")
+    assert (state.health, state.last_error) == ("offline", "No internet, waiting")
+    assert len(adapter.applied) == 1 and seen == [1]  # the other jobs wait for the connection
+    assert q._failure_streak.get("naukri", []) == []

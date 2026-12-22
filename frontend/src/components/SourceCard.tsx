@@ -1,6 +1,7 @@
 import { LINKEDIN_LOGIN_MESSAGE, SOURCE_LABELS, isApplyPortal, isSource, lastScanLabel, nextScanLabel } from "../api/format";
 import type { Funnel, PortalHealth } from "../api/types";
 import { SourceLogo } from "./SourceLogo";
+import { TryAgainButton } from "./TryAgainButton";
 
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const portalName = (portal: string) => SOURCE_LABELS[portal] ?? cap(portal);
@@ -9,6 +10,7 @@ export const loginText = (portal: string) => (portal === "linkedin" ? LINKEDIN_L
 export function statusOf(p: PortalHealth, paused: boolean): { cls: string; text: string } {
   if (p.health === "needs_login") return { cls: "bad", text: loginText(p.portal) };
   if (p.health === "error") return { cls: "bad", text: p.last_error || "Error" };
+  if (p.health === "offline") return { cls: "warn", text: "No internet, waiting" };
   if (p.health === "needs_token") return { cls: "bad", text: p.last_error || "Apify token missing or invalid" };
   if (paused || p.paused || p.health === "paused") return { cls: "warn", text: "Paused" };
   return { cls: "ok", text: "Online" };
@@ -17,6 +19,9 @@ export function statusOf(p: PortalHealth, paused: boolean): { cls: string; text:
 /** Paused, or its apply queue stopped after failures in a row: either way the card offers Resume. */
 export const resumable = (p: PortalHealth) =>
   !!p.paused || (p.health === "error" && (p.last_error ?? "").startsWith("Stopped after"));
+
+/** A site error that Resume does not cover, or no internet: the card offers Try again. */
+export const retryable = (p: PortalHealth) => !resumable(p) && (p.health === "error" || p.health === "offline");
 
 const REASONS: Record<string, string> = {
   blocked: "blocked", too_old: "too old", work_mode: "work mode", job_type: "job type", company_type: "company type",
@@ -34,7 +39,7 @@ export function funnelText(f: Funnel): string {
 function railOf(p: PortalHealth, paused: boolean): { rail: string; dot: string } {
   if (p.health === "needs_login") return { rail: "rail-needs", dot: "warn" };
   if (p.health === "error" || p.health === "needs_token") return { rail: "rail-failed", dot: "bad" };
-  if (paused || p.paused || p.health === "paused") return { rail: "rail-idle", dot: "idle" };
+  if (paused || p.paused || p.health === "paused" || p.health === "offline") return { rail: "rail-idle", dot: "idle" };
   return { rail: "rail-sent", dot: "ok" };
 }
 
@@ -87,7 +92,8 @@ export function SourceCard({ p, globalPaused, scanning, onScan, onTogglePause, t
       {p.stuck && <div className="sm src-warn" role="status">⚠ {p.stuck}</div>}
       <div className="xs muted last">{lastScanLabel(p.last_scan_at)}</div>
       <div className="src-acts">
-        {!isSource(p.portal) && (
+        {retryable(p) && <TryAgainButton portal={p.portal} className="pill" />}
+        {!isSource(p.portal) && !retryable(p) && (
           <button className="pill" type="button" onClick={onScan} disabled={scanning}>
             {scanning ? "Scanning…" : "Scan now"}
           </button>

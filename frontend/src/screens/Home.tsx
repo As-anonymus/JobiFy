@@ -146,6 +146,7 @@ function siteState(p: PortalHealth, paused: boolean): { text: string; tone: stri
   if (p.health === "needs_login") return { text: "Sign in needed", tone: "sig" };
   if (p.health === "needs_token") return { text: "Token needed", tone: "sig" };
   if (p.health === "error") return { text: "Stopped", tone: "stop" };
+  if (p.health === "offline") return { text: "No internet", tone: "" };
   if (paused || p.paused || p.health === "paused") return { text: "Paused", tone: "" };
   if (p.applying) return { text: "Applying now", tone: "go" };
   if (p.scanning) return { text: "Scanning", tone: "" };
@@ -158,7 +159,7 @@ function siteState(p: PortalHealth, paused: boolean): { text: string; tone: stri
  * owner or stopped, zinc when paused. */
 function siteDot(p: PortalHealth, paused: boolean): string {
   if (p.health === "needs_login" || p.health === "needs_token" || p.health === "error") return "bad";
-  if (paused || p.paused || p.health === "paused") return "off";
+  if (paused || p.paused || p.health === "paused" || p.health === "offline") return "off";
   if (p.applying || p.scanning) return "ok live";
   if (p.queued > 0) return "ok";
   return "warn";
