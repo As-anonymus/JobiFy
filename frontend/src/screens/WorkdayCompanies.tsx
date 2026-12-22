@@ -49,6 +49,65 @@ function AddForm({ onClose }: { onClose: () => void }) {
   );
 }
 
+const ACCOUNT: Record<NonNullable<WorkdayCompany["account"]>, string> = {
+  none: "No account yet",
+  set: "Password saved",
+  ok: "Signed in with the saved password",
+  saved: "Password saved, not tried yet",
+  unconfirmed: "Sign-up did not finish, so the saved password may be wrong",
+  refused: "Sign-in refused",
+};
+const wantsPassword = (c: WorkdayCompany) => c.account === "refused" || c.account === "unconfirmed";
+
+function Account({ c }: { c: WorkdayCompany }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const qc = useQueryClient();
+  const toast = useToast();
+  const refresh = () => qc.invalidateQueries({ queryKey: ["workday-companies"] });
+  const fail = (e: unknown) => toast(e instanceof Error ? e.message : "Request failed");
+  const save = useMutation({
+    mutationFn: () => apiSend<void>("PUT", `/api/workday/accounts/${encodeURIComponent(c.tenant)}/password`, { password }),
+    onSuccess: () => { setPassword(""); setOpen(false); refresh(); toast("Password saved"); },
+    onError: fail,
+  });
+  const back = useMutation({
+    mutationFn: () => apiSend<{ count: number }>("POST", `/api/workday/accounts/${encodeURIComponent(c.tenant)}/review`),
+    onSuccess: (r) => { refresh(); qc.invalidateQueries({ queryKey: ["review"] }); toast(`${r.count} ${r.count === 1 ? "job is" : "jobs are"} back in Review`); },
+    onError: fail,
+  });
+  if (!c.account) return null;
+  const bad = wantsPassword(c);
+  const waiting = c.waiting ?? 0;
+  return (
+    <>
+      <div className={bad ? "xs err-text" : "sub"}>{ACCOUNT[c.account]}</div>
+      {bad && (
+        <div className="sub">
+          Reset the password on the company's site (Forgot password), then save the new one here.{" "}
+          <a href={c.sign_in_url} target="_blank" rel="noopener noreferrer">Open sign-in page</a>
+        </div>
+      )}
+      {bad || open ? (
+        <form className="btns" onSubmit={(e) => { e.preventDefault(); if (password) save.mutate(); }}>
+          <input type="password" autoComplete="off" aria-label={`Password for ${c.name}`} placeholder="Password"
+            value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button type="submit" className="btn" disabled={!password || save.isPending}>Save</button>
+        </form>
+      ) : (
+        <button type="button" className="link-btn" aria-label={`Change the password for ${c.name}`} onClick={() => setOpen(true)}>
+          {c.account === "none" ? "I have an account" : "Change password"}
+        </button>
+      )}
+      {!bad && waiting > 0 && (
+        <button type="button" className="btn" disabled={back.isPending} onClick={() => back.mutate()}>
+          Put {waiting} {waiting === 1 ? "job" : "jobs"} back in Review
+        </button>
+      )}
+    </>
+  );
+}
+
 function CompanyRow({ c }: { c: WorkdayCompany }) {
   const [confirming, setConfirming] = useState(false);
   const qc = useQueryClient();
@@ -66,7 +125,7 @@ function CompanyRow({ c }: { c: WorkdayCompany }) {
     onError: (e) => { setConfirming(false); fail(e); },
   });
   return (
-    <div className={`row-item top co-row ${c.last_error ? "rail-failed" : c.enabled ? "rail-sent" : "rail-idle"}`}>
+    <div className={`row-item top co-row ${c.last_error || wantsPassword(c) ? "rail-failed" : c.enabled ? "rail-sent" : "rail-idle"}`}>
       <div className="main">
         <div className="co">{c.name}</div>
         <div className="sub">
@@ -75,6 +134,7 @@ function CompanyRow({ c }: { c: WorkdayCompany }) {
         </div>
         <div className="sub">{c.last_scan_at ? `Last scan ${relativeTime(c.last_scan_at)} ago` : "Not scanned yet"}</div>
         {c.last_error && <div className="xs err-text">{c.last_error}</div>}
+        <Account c={c} />
         {confirming ? (
           <div className="btns">
             <button type="button" className="btn" onClick={() => setConfirming(false)}>Cancel</button>
@@ -118,7 +178,7 @@ export default function WorkdayCompanies() {
         </div>
       )}
       {data && data.length === 0 && <p className="muted">No companies yet.</p>}
-      {data && data.length > 0 && <div className="row-list co-list">{data.map((c) => <CompanyRow key={c.id} c={c} />)}</div>}
+      {data && data.length > 0 && <div className="row-list co-list">{[...data].sort((a, b) => Number(wantsPassword(b)) - Number(wantsPassword(a))).map((c) => <CompanyRow key={c.id} c={c} />)}</div>}
     </div>
   );
 }

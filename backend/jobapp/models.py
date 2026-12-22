@@ -549,6 +549,15 @@ class WorkdayCompany(Base):
     created_at: Mapped[datetime] = _tstamp(default=now_utc)
 
 
+class WorkdayAccount(Base):
+    """Whether a company's Workday accepts the saved password (workday_accounts.py). Never the password."""
+    __tablename__ = "workday_accounts"
+
+    tenant: Mapped[str] = mapped_column(primary_key=True)
+    state: Mapped[str]  # ok | saved | unconfirmed | refused
+    updated_at: Mapped[datetime] = _tstamp(default=now_utc)
+
+
 class GreenhouseCompany(Base):
     """A Greenhouse job board (company token) whose public Job Board API is scanned."""
     __tablename__ = "greenhouse_companies"

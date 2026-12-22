@@ -29,6 +29,7 @@ from .portals.base import (HANDOFF_KINDS, SUBMIT_UNCONFIRMED, ApplyResult, Porta
 from .scanner import DROP_TIMEOUT_SECONDS, STOPPED_PREFIX, needs_login_message
 from .takeover import TakeoverRegistry, TakeoverSession
 from .timeutil import local_day_bounds, now_utc
+from .workday_accounts import SAVE_HINT
 
 log = logging.getLogger(__name__)
 
@@ -653,7 +654,7 @@ class ApplyQueue:
                                          detail=takeover.reason or "done", at=now))
         elif kind == "applied":
             push.notify("applied", "Application sent", f"{app.job.company} - {app.job.title}", "/tracker")
-        elif kind == "needs_answer":
+        elif kind == "needs_answer" and not detail.endswith(SAVE_HINT):  # a refused password is told once
             push.notify("needs_answer", "Needs your answer", f"{app.job.company} - {app.job.title}",
                         "/review?seg=needs")
         elif kind == "failed" and detail == NOT_EASY_APPLY:

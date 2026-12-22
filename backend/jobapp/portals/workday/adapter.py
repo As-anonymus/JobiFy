@@ -17,6 +17,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import or_, select
 
 from jobapp import gmail, net
+from jobapp import workday_accounts
 from jobapp.browser import BrowserManager, open_page
 from jobapp.config import Settings, get_settings
 from jobapp.matching import ProfileSpec
@@ -82,7 +83,13 @@ SIGNUP_LOOKBACK = timedelta(days=7)
 NOT_THIS_JOB = "Page is not this job (redirected?)"
 SUBMITTED_UNCONFIRMED = "Submitted but no confirmation seen"
 # R25: Workday's (unobserved) wording when the email already has an account on the tenant.
-ACCOUNT_EXISTS_RE = re.compile(r"already (?:exists|registered|in use|have an account)|account with this e-?mail", re.I)
+
+def _refused(company: str) -> str:
+    return f"Workday sign-in failed for {company}: {workday_accounts.SAVE_HINT}"
+
+
+# "You need to reset your password due to an administrator request" also means the account is there.
+ACCOUNT_EXISTS_RE = re.compile(r"already (?:exists|registered|in use|have an account)|account with this e-?mail|reset your password", re.I)
 
 
 @dataclass(frozen=True)
@@ -326,6 +333,19 @@ class WorkdayAdapter:
         with self._session_factory() as session:
             return resume_for(session, getattr(job, "id", None), settings)
 
+    def account_state(self, tenant: str) -> str | None:
+        if self._session_factory is None:
+            return None
+        with self._session_factory() as session:
+            return workday_accounts.state(session, tenant)
+
+    def note_account(self, tenant: str, value: str) -> None:
+        if self._session_factory is None or self.account_state(tenant) == value:
+            return
+        with self._session_factory() as session:
+            workday_accounts.note(session, tenant, value)
+            session.commit()
+
     async def apply(self, job: Job, bank: AnswerBank, *, takeover: TakeoverSession | None = None) -> ApplyResult:
         """Apply on the job's Workday site in the portal's own Chrome: sign in (or create the account),
         Autofill with Resume, fill each step from the bank, and Submit on the Review step only.
@@ -344,6 +364,9 @@ class WorkdayAdapter:
             site = parse_careers_url(url)
         except ValueError:
             return ApplyResult("failed", reason=f"Not a Workday job URL: {url}")
+        if takeover is None and self.account_state(site.tenant) == workday_accounts.REFUSED:
+            # Not even opened: one refused password must not fail job after job, or lock the account.
+            return ApplyResult("failed", reason=_refused(job.company))
         run = _ApplyRun(self, job, bank, site, url, resume, settings.owner_email)
         deadline: asyncio.Timeout | None = None
         try:
@@ -593,6 +616,8 @@ class _ApplyRun:
         if st.verify and not st.auth:
             now = self.ad._now()
             return await self._verify(now, verified, fallback=now - VERIFY_LOOKBACK)
+        if self.ad.account_state(tenant) == workday_accounts.REFUSED:  # a take-over: the owner signs in by hand
+            return self._fail(_refused(self.company))
         if accounts.has_password(tenant):
             st = await self._open_form(st, "sign_in")
             if st.container:
@@ -608,6 +633,7 @@ class _ApplyRun:
             if st.captcha:
                 return self._captcha()
             if st.container:
+                self.ad.note_account(tenant, workday_accounts.OK)
                 return st
             if st.verify:  # R22: "verify your account" on sign-in → Gmail, newest mail first
                 return await self._verify(clicked, verified, fallback=clicked - VERIFY_LOOKBACK)
@@ -620,6 +646,8 @@ class _ApplyRun:
                 found = await self._verify(clicked - SIGNUP_LOOKBACK, verified, wait_s=0, quiet=True)
                 if found is not None:
                     return found
+            if st.auth_error:
+                self.ad.note_account(tenant, workday_accounts.REFUSED)
             return self._fail(f"Workday sign-in failed for {self.company}"
                               + (f": {st.auth_error}" if st.auth_error else ""))
 
@@ -643,11 +671,13 @@ class _ApplyRun:
         log.info("Workday apply for %s: creating the account", self.company)
         before = await self.page.state()
         clicked = self.ad._now()
+        self.ad.note_account(tenant, workday_accounts.UNCONFIRMED)  # until a sign-in with it works
         await self.page.create_account(self.email, self._password)
         st = await self._after_auth_click(before)
         if st.captcha:
             return self._captcha()
         if st.container:  # signed in straight away (Expedia, notes §2)
+            self.ad.note_account(tenant, workday_accounts.OK)
             return st
         if st.verify:
             return await self._verify(clicked, verified)
@@ -656,8 +686,9 @@ class _ApplyRun:
             if created:
                 accounts.delete_password(tenant)
             if ACCOUNT_EXISTS_RE.search(st.auth_error):
+                self.ad.note_account(tenant, workday_accounts.REFUSED)
                 return self._fail(f"An account for the owner's email already exists on {self.company} "
-                                  "\u2014 save its password via the app")
+                                  f"\u2014 {workday_accounts.SAVE_HINT}")
             return self._fail(f"Workday account creation failed for {self.company}: {st.auth_error}")
         return self._fail(st.page_error or f"Workday account creation did not finish for {self.company}")
 

@@ -505,6 +505,10 @@ class WorkdayCompanyIn(BaseModel):
         return v
 
 
+class WorkdayPasswordIn(BaseModel):
+    password: str  # length checked in the handler: a validation error would echo it back
+
+
 class WorkdayCompanyPatch(BaseModel):
     enabled: bool
 
@@ -525,6 +529,10 @@ class WorkdayCompanyOut(BaseModel):
     fail_streak: int
     last_error: str
     created_at: datetime
+    # none | set | ok | saved | unconfirmed | refused; never the password
+    account: str = "none"
+    waiting: int = 0  # jobs that stopped at this company's sign-in
+    sign_in_url: str = ""
 
 
 CompanyOut.model_rebuild()
