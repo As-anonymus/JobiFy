@@ -64,3 +64,26 @@ test("shows loading then a retryable error when the fetch fails", async () => {
   expect(await screen.findByText("boom")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
 });
+
+test("a refused sign-in comes first and takes a new password", async () => {
+  const refused = { ...WORKDAY_CO, id: 2, name: "Acme", tenant: "acme", account: "refused" as const, waiting: 2, sign_in_url: "https://acme.example/login" };
+  const calls = mockFetch({ ...ME, "/api/workday/companies": [{ ...WORKDAY_CO, account: "ok" }, refused], "PUT /api/workday/accounts/acme/password": {} });
+  renderAt("/profile/workday");
+  const box = await screen.findByLabelText("Password for Acme");
+  expect(box).toHaveAttribute("type", "password");
+  expect(document.querySelectorAll(".co-row .co")[0]).toHaveTextContent("Acme");
+  expect(screen.getByRole("link", { name: "Open sign-in page" })).toHaveAttribute("href", "https://acme.example/login");
+  expect(screen.queryByRole("button", { name: /back in Review/ })).toBeNull();
+  await userEvent.type(box, "s3cret");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls).toContainEqual(["PUT", "/api/workday/accounts/acme/password", { password: "s3cret" }]));
+  await waitFor(() => expect(box).toHaveValue(""));
+});
+
+test("once a password is saved, the stopped jobs can go back to Review", async () => {
+  const calls = mockFetch({ ...ME, "/api/workday/companies": [{ ...WORKDAY_CO, account: "saved", waiting: 2 }], "POST /api/workday/accounts/db/review": { count: 2 } });
+  renderAt("/profile/workday");
+  await userEvent.click(await screen.findByRole("button", { name: "Put 2 jobs back in Review" }));
+  expect(await screen.findByText("2 jobs are back in Review")).toBeInTheDocument();
+  expect(calls.some((c) => c[1] === "/api/workday/accounts/db/review")).toBe(true);
+});

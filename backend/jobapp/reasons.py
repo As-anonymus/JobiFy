@@ -46,7 +46,7 @@ TEMPORARY = re.compile(
     # The site's servers overloaded (bad gateway, unavailable, gateway timeout): a retry re-reads the job page
     # first, so an apply that did go through is seen as Applied there, never sent twice.
     r"response \(HTTP 50[234]\)", re.I)
-NEEDS_YOU = re.compile(r"^[^:\n]{1,80} needs: |^Workday sign-in failed")
+NEEDS_YOU = re.compile(r"^[^:\n]{1,80} needs: |^Workday sign-in failed|^An account for the owner's email")
 NOT_APPLICABLE = re.compile(r"^Not Easy Apply$")
 
 

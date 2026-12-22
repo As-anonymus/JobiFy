@@ -134,6 +134,8 @@ Under Profile, "Workday companies" lists the careers sites the app watches. Tap 
 
 Companies are also added automatically when the app sees a real Workday link on a Naukri or LinkedIn job. The app never guesses addresses. Each company shows when it was last scanned.
 
+Each company also shows its account. "Sign-in refused" means the company's Workday did not accept the saved password, and "Sign-up did not finish" means it may be wrong. Open the company's sign-in page, choose Forgot password, set a new one, and save it in the box here. Use the same email address JobiFy applies with. The password is kept only in the computer's own password store and is never shown again. After one refusal JobiFy does not try that company again until you save a new password; its jobs wait in Needs answer. After saving, "Put jobs back in Review" returns the jobs that stopped at the sign-in. Nothing is sent until you tap Apply.
+
 ## Greenhouse
 Greenhouse is another careers system many companies use. The app checks a list of company Greenhouse job boards every 6 hours using Greenhouse's free public job list, and any Naukri, LinkedIn or careers job whose Apply link is a Greenhouse page is handed to the Greenhouse robot.
 

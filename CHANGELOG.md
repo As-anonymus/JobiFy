@@ -7,6 +7,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-22
+
+### Added
+- **A password box for each Workday company** under Profile › Workday companies, for when you reset a password or already
+  had an account. It is kept only in your computer's password store. **Put jobs back in Review** returns the jobs that
+  stopped at that sign-in; nothing is sent by itself.
+
+### Fixed
+- A password a company refused was tried again for every new job. Now it is tried once, you are told once, and the
+  company waits until you save a new one.
+- A sign-up that did not finish is shown, instead of its password being taken as good.
+
 ## [1.24.1] - 2026-12-22
 
 ### Fixed

@@ -379,6 +379,9 @@ export interface WorkdayCompany {
   fail_streak: number;
   last_error: string | null;
   created_at: string;
+  account?: "none" | "set" | "ok" | "saved" | "unconfirmed" | "refused";
+  waiting?: number;
+  sign_in_url?: string;
 }
 
 export interface ApifySource {

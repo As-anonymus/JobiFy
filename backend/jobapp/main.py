@@ -41,7 +41,7 @@ from jobapp.scanner import ScanScheduler
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from jobapp import push
+from jobapp import push, workday_accounts
 from jobapp.account import Account
 from jobapp.models import Application
 from jobapp.api import setup as setup_api
@@ -62,6 +62,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     with Session(engine) as seed_session:
         seed_v1(seed_session, settings)
+        workday_accounts.seed(seed_session)
 
     # Neither an owner nor Google is set: the installed app, signed in to with a PIN chosen in its setup page.
     account = None if settings.owner_email or settings.google_client_id else Account(settings.data_dir)
