@@ -308,5 +308,6 @@ If you installed JobiFy from the download page, you sign in with a PIN instead o
 - **Change PIN** is under Profile › App. Other devices then need the new PIN. After 5 wrong tries JobiFy makes you wait, longer each time.
 - **Forgot the PIN**: quit JobiFy, delete `account.json` in its data folder (Mac: `~/Library/Application Support/JobiFy`, Windows: `%LOCALAPPDATA%\JobiFy`) and open JobiFy again. Your jobs, answers and resumes stay.
 - **Gmail** connects with an app password: turn on 2-Step Verification in your Google account, create an app password at myaccount.google.com/apppasswords and paste its 16 letters. Some work accounts don't offer app passwords.
-- **Quit JobiFy** is under Profile › App. Closing the browser tab doesn't stop it.
-- **Update**: quit JobiFy, then install the new file from the download page over the old one. Your data stays.
+- **Quit JobiFy** is in the icon's menu and under Profile › App. Closing the browser tab doesn't stop it.
+- **The icon** in the Mac's menu bar, or by the clock on Windows (it may be behind the small arrow), shows that JobiFy is running. Its menu has Open, Pause, Start when I sign in, Update and Quit.
+- **Update**: choose Update in the icon's menu, or Profile › App › App updates. JobiFy backs up your data, installs the new version and starts again; if the new version doesn't start, the previous one comes back.

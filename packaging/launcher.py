@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -106,6 +108,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--self-check", action="store_true")
+    parser.add_argument("--finish-update", action="store_true")  # run by the updater from a copy of the app
+    parser.add_argument("--pid", type=int, default=0)
+    parser.add_argument("--installer", type=Path)
+    parser.add_argument("--app", type=Path)
+    parser.add_argument("--target", default="")
     args, _ = parser.parse_known_args(argv)  # macOS may add arguments of its own
 
     data = Path(os.environ.setdefault("JOBAPP_DATA_DIR", str(default_data_dir())))
@@ -114,6 +121,13 @@ def main(argv: list[str] | None = None) -> int:
     os.environ.setdefault("JOBAPP_KEYRING_SERVICE", "JobiFy app")  # never the secrets of a copy run from the code
     if args.self_check:
         return self_check()
+    if args.finish_update:
+        from jobapp import app_update, logs
+
+        logs.log_to(data / "logs")
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+        previous = app_update.app_path()
+        return 0 if app_update.finish(args.pid, args.installer, args.app, previous, args.target, args.port, data) else 1
     if running(args.port):
         if not args.no_browser:
             webbrowser.open(f"http://{HOST}:{args.port}/")
@@ -133,8 +147,36 @@ def main(argv: list[str] | None = None) -> int:
     stay_awake()
     if not args.no_browser:
         threading.Thread(target=open_when_ready, args=(args.port,), daemon=True).start()
-    uvicorn.run(create_app(), host=HOST, port=args.port, workers=1, log_config=logs.config())
-    return 0
+    return serve(uvicorn, create_app(), args.port, logs.config())
+
+
+def serve(uvicorn, app, port: int, log_config: dict) -> int:
+    """The server on its own thread, the icon on the main one (macOS draws only there), until JobiFy is quit."""
+    from jobapp import tray
+
+    server = uvicorn.Server(uvicorn.Config(app, host=HOST, port=port, workers=1, log_config=log_config))
+
+    def stop(*_) -> None:
+        server.should_exit = True
+
+    app.state.quit = stop
+    for name in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(name, stop)
+    control = tray.Control(app, port, stop)
+
+    async def run() -> None:
+        control.loop = asyncio.get_running_loop()
+        await server.serve()
+
+    thread = threading.Thread(target=lambda: asyncio.run(run()), name="server")
+    thread.start()
+    try:
+        tray.run(control, BUNDLE / "frontend" / "dist" / "icon-192.png", thread.is_alive)
+    except Exception:
+        logging.getLogger("jobify").exception("the icon could not be shown; JobiFy runs without it")
+    while thread.is_alive():
+        thread.join(0.5)
+    return 0 if server.started else 1
 
 
 if __name__ == "__main__":

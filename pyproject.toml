@@ -1,6 +1,6 @@
 [project]
 name = "jobapp"
-version = "1.22.0"
+version = "1.23.0"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi",
@@ -28,7 +28,7 @@ packages = ["backend/jobapp"]
 
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio", "time-machine"]
-package = ["pyinstaller>=6", "pillow"]  # the installers (packaging/build.py)
+package = ["pyinstaller>=6", "pillow", "pystray"]  # the installers (packaging/build.py)
 
 [tool.pytest.ini_options]
 pythonpath = ["backend", "tests"]

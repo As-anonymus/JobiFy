@@ -30,11 +30,15 @@ Source: "..\dist\JobiFy\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdir
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+Type: files; Name: "{userstartup}\JobiFy.lnk"
 
 [Icons]
 Name: "{group}\JobiFy"; Filename: "{app}\JobiFy.exe"
 Name: "{userdesktop}\JobiFy"; Filename: "{app}\JobiFy.exe"; Tasks: desktopicon
-Name: "{userstartup}\JobiFy"; Filename: "{app}\JobiFy.exe"; Parameters: "--no-browser"; Tasks: startup
+
+[Registry]
+; The same value the icon's "Start when I sign in" turns on and off.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "JobiFy"; ValueData: """{app}\JobiFy.exe"" --no-browser"; Tasks: startup; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\JobiFy.exe"; Description: "Open JobiFy"; Flags: nowait postinstall skipifsilent

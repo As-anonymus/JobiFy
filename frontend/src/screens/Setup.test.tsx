@@ -80,14 +80,14 @@ test("Home reminds until it is done; Google sign-in never sees it", async () => 
   expect(screen.queryByText("Finish setting up")).toBeNull();
 });
 
-test("Profile: app password instead of Google, change PIN, quit and the download page", async () => {
+test("Profile: app password instead of Google, change PIN, quit and update", async () => {
   const calls = mockFetch({
     ...ME, "/api/setup/steps": LEFT, "/api/connections": { google: false, gmail: { connected: false, can_send: false }, workday_tenants: [] },
-    "/api/update": { current_version: "1.22.0", mode: "app", available: false, changes: [], dirty: [], state: null }, "POST /api/setup/quit": [202, { closing: true }],
+    "/api/update": { current_version: "1.22.0", mode: "app", latest_version: "1.23.0", available: true, can_update: true, changes: [], dirty: [], state: null }, "POST /api/setup/quit": [202, { closing: true }],
   });
   renderAt("/profile");
   expect(await screen.findByLabelText("App password")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /App updates/ })).toHaveAttribute("href", expect.stringContaining("releases/tag/installer"));
+  expect(screen.getByRole("button", { name: "Update & restart" })).toBeEnabled();
   expect(screen.getByLabelText("Current PIN")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Quit" }));
   expect(await screen.findByText(/JobiFy is closed/)).toBeInTheDocument();

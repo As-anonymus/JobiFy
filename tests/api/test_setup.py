@@ -145,17 +145,14 @@ def test_gmail_app_password_is_tried_then_kept(local, app, session, fake_keyring
     assert local.delete("/api/connections/gmail").status_code == 204 and key not in fake_keyring
 
 
-def test_quit_only_in_the_installed_app_and_never_mid_application(local, monkeypatch, make_application, session):
-    from jobapp.api import setup
-
+def test_quit_only_in_the_installed_app_and_never_mid_application(local, app, make_application, session):
     closed = []
-    monkeypatch.setattr(setup.signal, "raise_signal", closed.append)
     local.post("/api/setup", json=NEW)
     assert local.post("/api/setup/quit").status_code == 409
-    monkeypatch.setattr(setup, "PACKAGED", True)
-    app = make_application(status="applying")
+    app.state.quit = lambda: closed.append(1)
+    sending = make_application(status="applying")
     assert local.post("/api/setup/quit").status_code == 409 and not closed
-    app.status = "applied"
+    sending.status = "applied"
     session.commit()
     assert local.post("/api/setup/quit").status_code == 202 and closed
 
