@@ -23,7 +23,7 @@ jobs:
     needs: mac
     if: always() && needs.mac.result != 'success'
     uses: ./.github/workflows/build-app.yml
-    with: { os: macos-14, file: JobiFy.dmg }
+    with: { os: macos-26, file: JobiFy.dmg }
   windows:
     name: Windows
     uses: ./.github/workflows/build-app.yml
