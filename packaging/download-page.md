@@ -15,4 +15,5 @@ message, open **System Settings › Privacy & Security**, scroll down and click 
 These warnings appear because the app isn't signed with a paid developer certificate yet. Only download it from this
 page; `SHA256SUMS.txt` lists the files' checksums.
 
-**Update:** close JobiFy (Profile › App › Quit JobiFy), then install the new file over the old one. Your data stays.
+**Update:** choose Update in JobiFy's icon (menu bar on the Mac, by the clock on Windows). From 1.22.0, quit JobiFy
+and install this file over it once. Your data stays.

@@ -17,7 +17,7 @@ a = Analysis(
     datas=[(os.environ.get("JOBIFY_SCREENS") or str(ROOT / "frontend" / "dist"), "frontend/dist"), (str(ROOT / "pyproject.toml"), "."),
            (str(ROOT / "CHANGELOG.md"), "."), (str(ROOT / "LICENSE"), "."), *collect_data_files("jobapp")],
     hiddenimports=[*collect_submodules("jobapp"), *collect_submodules("keyring.backends"),
-                   *collect_submodules("uvicorn")],
+                   *collect_submodules("uvicorn"), *collect_submodules("pystray")],
     excludes=["tkinter", "pytest"],
 )
 pyz = PYZ(a.pure)

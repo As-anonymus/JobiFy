@@ -13,63 +13,26 @@ concurrency:
   group: installers-${{ github.ref }}
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Mac, os: macos-15, file: JobiFy.dmg, ref: "" }
-          - { name: Windows, os: windows-latest, file: JobiFy-Setup.exe, ref: installers-windows }
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ matrix.ref || github.ref }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-      - name: Build the screens
-        working-directory: frontend
-        shell: bash
-        run: npm ci && npm run build
-      - name: Install Python packages
-        run: python -m pip install uv && python -m uv sync --locked --group package
-      - name: Inno Setup
-        if: runner.os == 'Windows'
-        shell: bash
-        run: ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup -y --no-progress
-      - name: Build the installer
-        run: python -m uv run --no-sync python packaging/build.py
-      - name: Start the packaged app
-        run: python packaging/check.py
-      - name: Install it and start the installed app (Mac)
-        if: runner.os == 'macOS'
-        run: |
-          hdiutil attach dist/JobiFy.dmg -nobrowse -mountpoint /tmp/jobify
-          ditto /tmp/jobify/JobiFy.app "$HOME/Applications/JobiFy.app"
-          hdiutil detach /tmp/jobify
-          python packaging/check.py "$HOME/Applications/JobiFy.app/Contents/MacOS/JobiFy"
-      - name: Install it and start the installed app (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          $p = Start-Process dist\JobiFy-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
-          python packaging/check.py "$env:LOCALAPPDATA\Programs\JobiFy\JobiFy.exe"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.file }}
-          path: dist/${{ matrix.file }}
-          if-no-files-found: error
+  mac:
+    name: Mac
+    uses: ./.github/workflows/build-app.yml
+    with: { os: macos-15, file: JobiFy.dmg }
+  # GitHub sometimes has no free Mac of one kind and gives up after 15 minutes: then once more on another kind.
+  mac-again:
+    name: Mac (second try)
+    needs: mac
+    if: always() && needs.mac.result != 'success'
+    uses: ./.github/workflows/build-app.yml
+    with: { os: macos-14, file: JobiFy.dmg }
+  windows:
+    name: Windows
+    uses: ./.github/workflows/build-app.yml
+    with: { os: windows-latest, file: JobiFy-Setup.exe, ref: installers-windows }
 
   publish:
     name: Put on the download page
-    needs: build
+    needs: [mac, mac-again, windows]
+    if: always() && needs.windows.result == 'success' && (needs.mac.result == 'success' || needs.mac-again.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write

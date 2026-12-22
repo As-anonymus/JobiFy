@@ -4,7 +4,6 @@ from __future__ import annotations
 import io
 import os
 import shutil
-import signal
 import sys
 from pathlib import Path
 
@@ -22,7 +21,6 @@ from jobapp.host import MACHINE
 from jobapp.models import AnswerEntry, Application, AppSettings, Profile, ResumeVersion
 from jobapp.resume_versions import next_number, seed_v1, set_default, versions_dir
 from jobapp.timeutil import now_utc
-from jobapp.updater import PACKAGED
 
 router = APIRouter(tags=["setup"])
 MAX_RESUME_BYTES = 10 * 1024 * 1024
@@ -129,7 +127,7 @@ def chrome_installed(platform: str = sys.platform) -> bool:
 @router.get("/api/setup/steps", dependencies=[Depends(require_owner)])
 def steps(request: Request, session: Session = Depends(get_session)) -> dict:
     resume = request.app.state.settings.resume_path
-    return {"pin": request.app.state.account is not None, "installed": PACKAGED, "email": request.app.state.settings.owner_email,
+    return {"pin": request.app.state.account is not None, "installed": request.app.state.quit is not None, "email": request.app.state.settings.owner_email,
             "chrome": chrome_installed(), "resume": bool(resume and resume.is_file()),
             "name": bool(get_owner_name(session)),
             "search": bool(session.scalar(select(func.count()).select_from(Profile))), "gmail": gmail_connected()}
@@ -138,11 +136,11 @@ def steps(request: Request, session: Session = Depends(get_session)) -> dict:
 @router.post("/api/setup/quit", status_code=202, dependencies=[Depends(require_owner)])
 def quit_app(request: Request, background: BackgroundTasks, session: Session = Depends(get_session)) -> dict:
     """Close the installed app (it has no window of its own). Never in the middle of sending an application."""
-    if not PACKAGED:
+    if request.app.state.quit is None:
         raise HTTPException(status_code=409, detail="This JobiFy runs as a service; it isn't closed from here")
     if session.scalar(select(func.count()).select_from(Application).where(Application.status.in_(("applying", "takeover")))):
         raise HTTPException(status_code=409, detail="An application is being sent. Try again when it is done.")
-    background.add_task(signal.raise_signal, signal.SIGINT)  # after the answer; the server then stops in order
+    background.add_task(request.app.state.quit)  # after the answer; the server then stops in order
     return {"closing": True}
 
 

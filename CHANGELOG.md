@@ -7,6 +7,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-22
+
+The installed app (installer branches only).
+
+### Added
+- **An icon** in the Mac's menu bar and by the clock on Windows: shows that JobiFy is running, paused or needs an
+  answer, with Open, Pause, Start when I sign in, Update and Quit.
+- **One-click updates**: JobiFy downloads the new version, checks it, backs up your data, installs it and starts
+  again. If the new version doesn't start, the previous one comes back.
+- **Start when I sign in**, also on the Mac.
+
+### Fixed
+- Opening JobiFy on a Mac while it is already running now shows its page.
+
 ## [1.22.0] - 2026-12-22
 
 The installed app (installer branches only).

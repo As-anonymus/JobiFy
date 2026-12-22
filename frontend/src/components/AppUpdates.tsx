@@ -51,8 +51,8 @@ async function healthVersion(): Promise<string | null> {
 }
 
 /** Profile › App: the version, what's new, Check now and Update & restart. */
-const MODE_TEXT: Record<Exclude<UpdateStatus["mode"], "git">, string> = {
-  unlinked: "not linked to GitHub yet", nogit: "Git not found", direct: "updated directly", zip: "installed from a ZIP", app: "installed app",
+const MODE_TEXT: Record<Exclude<UpdateStatus["mode"], "git" | "app">, string> = {
+  unlinked: "not linked to GitHub yet", nogit: "Git not found", direct: "updated directly", zip: "installed from a ZIP",
 };
 
 export function AppUpdates() {
@@ -104,20 +104,10 @@ export function AppUpdates() {
   }, [running, qc]);
 
   if (!s) return null;
-  if (s.mode === "app") {
-    return (
-      <a className="row set" href="https://github.com/As-anonymus/JobiFy/releases/tag/installer" target="_blank" rel="noopener noreferrer">
-        <div className="main">
-          <div className="t">App updates</div>
-          <div className="xs muted">v{s.current_version} · quit JobiFy, then install the newest one from the download page. Your data stays.</div>
-        </div>
-        <span className="chev" aria-hidden="true">›</span>
-      </a>
-    );
-  }
   const st = live ?? (s.state && s.state.phase !== "done" ? s.state : null);
-  const meta = s.mode !== "git"
-    ? `v${s.current_version} · ${MODE_TEXT[s.mode]}`
+  const self = s.mode === "git" || s.mode === "app"; // can update itself
+  const meta = !self
+    ? `v${s.current_version} · ${MODE_TEXT[s.mode as keyof typeof MODE_TEXT]}`
     : s.available
       ? `v${s.latest_version} is ready · you have v${s.current_version}`
       : `Up to date (v${s.current_version})${s.last_checked ? ` · checked ${relativeTime(s.last_checked)} ago` : ""}`;
@@ -149,11 +139,11 @@ export function AppUpdates() {
               ))}
             </ul>
           )}
-          {s.blocked && s.mode === "git" && !running && <p className="xs muted upd-why">{s.blocked}</p>}
-          {s.blocked && s.mode !== "git" && <p className="xs muted upd-why">{s.blocked}</p>}
+          {s.blocked && self && !running && <p className="xs muted upd-why">{s.blocked}</p>}
+          {s.blocked && !self && <p className="xs muted upd-why">{s.blocked}</p>}
           {s.dirty.length > 0 && <p className="xs muted">Edited: {s.dirty.join(", ")}</p>}
           {s.check_error && <p className="xs bad-text">{s.check_error}</p>}
-          {(s.mode === "git" || s.mode === "unlinked") && !running && (
+          {(self || s.mode === "unlinked") && !running && (
             <div className="btns">
               {s.available && (
                 <button type="button" className="btn pri" disabled={!s.can_update} onClick={() => setConfirm(true)}>
@@ -169,7 +159,7 @@ export function AppUpdates() {
       </details>
       <Sheet open={confirm} onClose={() => setConfirm(false)} title={`Update to v${s.latest_version}?`}>
         <p className="sm">
-          JobiFy downloads the update, rebuilds and restarts. It takes a few minutes; new applications wait until
+          JobiFy downloads the update, installs it and restarts. It takes a few minutes; new applications wait until
           it is back. Your data is backed up first, and if the new version doesn't start, it goes back to
           v{s.current_version} by itself.
         </p>

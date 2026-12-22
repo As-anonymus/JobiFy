@@ -32,8 +32,10 @@ No Terminal and no Google Cloud project.
 ## Good to know
 
 - **Your data** is in `%LOCALAPPDATA%\JobiFy`. Passwords and keys are in the Windows Credential Manager.
-- **Closing the browser tab doesn't stop JobiFy.** Use Profile › App › Quit JobiFy.
-- **Update:** quit JobiFy, then install the new file over the old one. Your data stays.
+- **JobiFy keeps running when you close the browser tab.** Its icon by the clock (maybe behind the small arrow) shows that,
+  and has Open, Pause, Start when I sign in, Update and Quit.
+- **Update:** choose Update in the icon's menu. Your data is backed up first, and if the new version doesn't start, the
+  previous one comes back.
 - **Remove:** Quit JobiFy, then use Settings › Apps › JobiFy › Uninstall. Your data folder stays until you delete it.
 - **Forgot your PIN?** Quit JobiFy, delete `account.json` in the data folder and open JobiFy again.
 - JobiFy never solves CAPTCHAs and never guesses an answer: it stops and asks you.

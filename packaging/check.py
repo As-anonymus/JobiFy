@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -57,6 +58,50 @@ def main() -> None:
         finally:
             app.terminate()
             app.wait(20)
+        if len(sys.argv) > 2:
+            check_update(Path(program), Path(sys.argv[2]).resolve(), version, Path(tmp), env)
+
+
+def check_update(program: Path, installer: Path, version: str, tmp: Path, env: dict) -> None:
+    """Update the installed app with its own installer, then with a version that will not come: it must go back."""
+    mac = sys.platform == "darwin"
+    app = program.parents[2] if mac else program.parent
+    folder = tmp / "data" / "update"
+    previous = folder / "previous" / app.name
+    folder.mkdir(parents=True, exist_ok=True)
+    if mac:
+        subprocess.run(["ditto", str(app), str(previous)], check=True)
+    else:
+        shutil.copytree(app, previous)
+    helper = previous / "Contents" / "MacOS" / "JobiFy" if mac else previous / "JobiFy.exe"
+    for target, phase in ((version, "done"), ("99.0.0", "failed")):
+        code = subprocess.run([str(helper), "--finish-update", "--pid", "0" if not mac else "999999", "--installer", str(installer),
+                               "--app", str(app), "--target", target, "--port", str(PORT)], env=env, timeout=600).returncode
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+        print("update to", target, "->", code, state["phase"], state["message"])
+        if state["phase"] != phase or json.loads(get("/api/health"))["version"] != version:
+            for f in (tmp / "data" / "logs").glob("*.log"):
+                print(f.read_text(encoding="utf-8")[-6000:])
+            sys.exit("the update did not end as it should")
+        stop(mac)
+
+
+def stop(mac: bool) -> None:
+    """Close the app the update started (found by its port)."""
+    if mac:
+        pids = subprocess.run(["lsof", "-ti", f"tcp:{PORT}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
+        for pid in pids:
+            os.kill(int(pid), 15)
+    else:
+        subprocess.run(["powershell", "-NoProfile", "-Command", f"Get-NetTCPConnection -LocalPort {PORT} -State Listen | "
+                        "ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }"], check=True)
+    for _ in range(40):
+        try:
+            get("/api/health")
+        except OSError:
+            return
+        time.sleep(0.5)
+    sys.exit("the app did not close")
 
 
 if __name__ == "__main__":

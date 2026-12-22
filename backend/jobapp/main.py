@@ -19,7 +19,8 @@ from jobapp.apify import ApifyClient
 from jobapp.apply_queue import ApplyQueue
 from jobapp.host import MACHINE
 from jobapp.local_models import ModelPuller
-from jobapp.updater import Updater
+from jobapp.app_update import AppUpdater
+from jobapp.updater import PACKAGED, Updater
 from jobapp.browser import BrowserManager
 from jobapp.portals.apify_sources import CareersSource, IndeedJobsSource, LinkedInJobsSource, LinkedInPostsSource
 from jobapp.portals.linkedin.adapter import LinkedInAdapter
@@ -36,10 +37,12 @@ from jobapp.api import backups as backups_api, inbox as inbox_api
 from jobapp.backup import Backups
 from jobapp.mailer import MailWorker
 from jobapp.scanner import ScanScheduler
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from jobapp import push
 from jobapp.account import Account
+from jobapp.models import Application
 from jobapp.api import setup as setup_api
 from jobapp.gmail_imap import ImapGmail
 from jobapp.resume_versions import seed_v1
@@ -139,7 +142,9 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.portals = [*adapters, *sources]
     app.state.apify_http = apify_http
     app.state.scheduler = None
-    app.state.updater = Updater(settings.data_dir)
+    app.state.quit = None  # the installed app's launcher sets how it is closed
+    app.state.updater = Updater(settings.data_dir) if not PACKAGED else AppUpdater(
+        settings.data_dir, quit_app=lambda: app.state.quit and app.state.quit(), idle=lambda: _idle(app))
     app.state.backups = Backups(settings.data_dir, engine)
     app.state.apply_queue = None
     app.state.takeovers = TakeoverRegistry()
@@ -217,12 +222,20 @@ def _own_session_secret() -> str:
     return secret
 
 
+def _idle(app: FastAPI) -> bool:
+    """No application is being sent and no Take over is open."""
+    with Session(app.state.engine) as session:
+        busy = session.scalar(select(func.count()).select_from(Application).where(Application.status.in_(update_api.IN_FLIGHT)))
+    queue = app.state.apply_queue
+    return not busy and (queue is None or not queue.any_applying())
+
+
 async def _daily_update_check(updater: Updater) -> None:
     """Fetch the upstream branch a few minutes after start, then once a day, so Profile can show an update."""
     await asyncio.sleep(UPDATE_FIRST_CHECK_SECONDS)
     while True:
         try:
-            if updater.status()["mode"] in ("git", "unlinked"):  # a check also links an unlinked branch
+            if updater.status()["mode"] in ("git", "unlinked", "app"):  # a check also links an unlinked branch
                 await asyncio.to_thread(updater.fetch)
         except Exception:
             log.exception("update check failed")

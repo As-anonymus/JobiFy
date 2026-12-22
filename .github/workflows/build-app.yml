@@ -1,0 +1,60 @@
+# One computer's build: make the installer, install it, start it, update it, go back. Called by installers.yml.
+name: Build app
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      file: { type: string, required: true }
+      ref: { type: string, default: "" }
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Build the screens
+        working-directory: frontend
+        shell: bash
+        run: npm ci && npm run build
+      - name: Install Python packages
+        run: python -m pip install uv && python -m uv sync --locked --group package
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ls "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" || choco install innosetup -y --no-progress
+      - name: Build the installer
+        run: python -m uv run --no-sync python packaging/build.py
+      - name: Start the packaged app
+        run: python packaging/check.py
+      - name: Install it, start it, update it and go back (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach dist/JobiFy.dmg -nobrowse -mountpoint /tmp/jobify
+          ditto /tmp/jobify/JobiFy.app "$HOME/Applications/JobiFy.app"
+          hdiutil detach /tmp/jobify
+          python packaging/check.py "$HOME/Applications/JobiFy.app/Contents/MacOS/JobiFy" dist/JobiFy.dmg
+      - name: Install it, start it, update it and go back (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          $p = Start-Process dist\JobiFy-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+          python packaging/check.py "$env:LOCALAPPDATA\Programs\JobiFy\JobiFy.exe" dist\JobiFy-Setup.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.file }}
+          path: dist/${{ inputs.file }}
+          if-no-files-found: error
