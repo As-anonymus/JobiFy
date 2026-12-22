@@ -847,7 +847,7 @@ wheels = [
 
 [[package]]
 name = "jobapp"
-version = "1.23.0"
+version = "1.24.1"
 source = { editable = "." }
 dependencies = [
     { name = "apscheduler" },
