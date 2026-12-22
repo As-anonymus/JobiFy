@@ -2,6 +2,8 @@
 
 [![Installers](https://github.com/As-anonymus/JobiFy/actions/workflows/installers.yml/badge.svg?branch=installers)](https://github.com/As-anonymus/JobiFy/actions/workflows/installers.yml)
 
+[![Watch the JobiFy film (26 seconds)](https://github.com/As-anonymus/JobiFy/raw/main/docs/media/jobify-film.jpg)](https://github.com/As-anonymus/JobiFy/blob/main/docs/media/jobify-film.mp4)
+
 JobiFy is your own job-search assistant. It finds jobs that match what you want, lets you approve them, fills in the
 applications in your own Chrome and tracks what happens next. It runs on your computer, not on a website.
 
