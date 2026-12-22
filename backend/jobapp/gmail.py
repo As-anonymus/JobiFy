@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from jobapp.config import Settings, delete_secret, get_secret
+from jobapp.config import Settings, delete_secret, get_secret, has_secret
 
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
@@ -137,8 +137,19 @@ class GmailClient:
         return datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
 
 
-def build_gmail_client(settings: Settings, http: httpx.AsyncClient) -> GmailClient:
-    """The production client: secrets come from the Keychain. Raises GmailNotConnected without a token."""
+def gmail_connected() -> bool:
+    from jobapp.gmail_imap import APP_PASSWORD_SECRET
+
+    return has_secret(REFRESH_SECRET) or has_secret(APP_PASSWORD_SECRET)
+
+
+def build_gmail_client(settings: Settings, http: httpx.AsyncClient):
+    """The production client: secrets come from the Keychain. Raises GmailNotConnected without one. An app password
+    (jobapp.gmail_imap) answers the same calls as the Google sign-in and is used when there is no Google token."""
+    from jobapp.gmail_imap import APP_PASSWORD_SECRET, shared_client
+
+    if not has_secret(REFRESH_SECRET) and has_secret(APP_PASSWORD_SECRET) and settings.owner_email:
+        return shared_client(settings.owner_email, get_secret(APP_PASSWORD_SECRET))
     try:
         get_secret(REFRESH_SECRET)
     except RuntimeError as exc:

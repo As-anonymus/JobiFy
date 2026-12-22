@@ -111,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     data = Path(os.environ.setdefault("JOBAPP_DATA_DIR", str(default_data_dir())))
     data.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("JOBAPP_FRONTEND_DIST", str(BUNDLE / "frontend" / "dist"))
+    os.environ.setdefault("JOBAPP_KEYRING_SERVICE", "JobiFy app")  # never the secrets of a copy run from the code
     if args.self_check:
         return self_check()
     if running(args.port):

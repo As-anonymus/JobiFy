@@ -7,6 +7,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-22
+
+The installed app (installer branches only).
+
+### Added
+- **JobiFy.dmg and JobiFy-Setup.exe**: install and open JobiFy like any other app, on Mac and Windows.
+- **PIN sign-in**: no Google Cloud setup. Wrong tries make it wait, longer each time.
+- **Setup page**: resume upload, job search, answers, job sites and Gmail in one checklist.
+- **Gmail with an app password**: codes, replies and recruiter emails without Google Cloud.
+- **Quit JobiFy** and **Change PIN** under Profile › App.
+
 ## [1.21.0] - 2026-12-22
 
 ### Added

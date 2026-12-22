@@ -7,7 +7,7 @@ import keyring.errors
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-KEYRING_SERVICE = "jobapp"
+KEYRING_SERVICE = os.environ.get("JOBAPP_KEYRING_SERVICE") or "jobapp"  # the installed app has its own
 DEFAULT_TZ = "Asia/Kolkata"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -21,7 +21,7 @@ def data_dir() -> Path:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="JOBAPP_")
 
-    owner_email: str
+    owner_email: str = ""  # neither this nor google_client_id: PIN sign-in (jobapp.account)
     data_dir: Path = Field(default_factory=data_dir)
     public_base_url: str = "http://127.0.0.1:8000"
     timezone: str = DEFAULT_TZ
@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     frontend_dist: Path = Path("frontend/dist")
     scheduler_enabled: bool = True
     resume_path: Path | None = None
+
+    @model_validator(mode="after")
+    def _google_needs_its_owner(self):
+        if self.google_client_id and not self.owner_email.strip():
+            raise ValueError("JOBAPP_OWNER_EMAIL is needed with JOBAPP_GOOGLE_CLIENT_ID")
+        return self
 
     @model_validator(mode="after")
     def _default_resume(self):
@@ -56,7 +62,7 @@ def get_secret(name: str) -> str:
         value = None
     if value:
         return value
-    if name == "gmail_refresh_token" or name.startswith("workday_password:"):
+    if name in ("gmail_refresh_token", "gmail_app_password") or name.startswith("workday_password:"):
         raise RuntimeError(f"Secret {name!r} not found in keyring")  # Keychain only, no env fallback
     value = os.environ.get(f"JOBAPP_{name.upper()}")
     if value:

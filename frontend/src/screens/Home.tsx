@@ -20,6 +20,7 @@ import { SourceCard, loginText, portalName, statusOf, resumable } from "../compo
 import { postingUrl } from "../components/JobCard";
 import { useCollapseExit } from "../components/useCollapseExit";
 import { useToast } from "../components/ToastHost";
+import { setupLeft, useSetupSteps } from "../api/setup";
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -373,6 +374,7 @@ export default function Home() {
   const boardId = useId();
   const bellRef = useRef<HTMLDivElement>(null);
   const [bellOpen, setBellOpen] = useState(false);
+  const setup = useSetupSteps();
   useEffect(() => {
     if (!bellOpen) return;
     const onDown = (e: PointerEvent) => { if (!bellRef.current?.contains(e.target as Node)) setBellOpen(false); };
@@ -532,6 +534,12 @@ export default function Home() {
         {data.takeover && (
           <Link className="to-open" to={`/takeover/${data.takeover.id}`}>
             <span className="main"><b>Take over is open</b><span className="xs muted">{data.takeover.title} · {data.takeover.company}</span></span>
+            <span className="fold-act" aria-hidden="true">Continue</span>
+          </Link>
+        )}
+        {setup.data?.pin && setupLeft(setup.data) > 0 && (
+          <Link className="to-open" to="/setup">
+            <span className="main"><b>Finish setting up</b><span className="xs muted">{setupLeft(setup.data) === 1 ? "1 step" : `${setupLeft(setup.data)} steps`} left before JobiFy can find jobs</span></span>
             <span className="fold-act" aria-hidden="true">Continue</span>
           </Link>
         )}

@@ -299,3 +299,14 @@ Ask never takes actions for you. On a job's page, or opened from "Ask about this
 ## Backups
 
 Profile › App › Backups. JobiFy saves its database and your resumes once a day and keeps the newest 14. "Back up now" makes one at once. "Restore" goes back to an earlier day: today's data is saved first, applications already sent are kept so nothing is sent twice, and the app stays paused until you tap Resume. You can also copy each backup to a second folder, such as a USB drive. Passwords are not in a backup.
+
+## The installed app: PIN, setup and Gmail
+
+If you installed JobiFy from the download page, you sign in with a PIN instead of Google.
+
+- **Setup** (Profile › App › Setup) lists what is left: resume, job search, answers, job sites and Gmail.
+- **Change PIN** is under Profile › App. Other devices then need the new PIN. After 5 wrong tries JobiFy makes you wait, longer each time.
+- **Forgot the PIN**: quit JobiFy, delete `account.json` in its data folder (Mac: `~/Library/Application Support/JobiFy`, Windows: `%LOCALAPPDATA%\JobiFy`) and open JobiFy again. Your jobs, answers and resumes stay.
+- **Gmail** connects with an app password: turn on 2-Step Verification in your Google account, create an app password at myaccount.google.com/apppasswords and paste its 16 letters. Some work accounts don't offer app passwords.
+- **Quit JobiFy** is under Profile › App. Closing the browser tab doesn't stop it.
+- **Update**: quit JobiFy, then install the new file from the download page over the old one. Your data stays.

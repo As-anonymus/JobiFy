@@ -218,6 +218,10 @@ class Updater:
                "node_ok": self.node_ok(), "last_checked": self.last_checked, "check_error": self.check_error,
                "can_update": False, "blocked": None, "state": self.state(), "busy": self.busy()}
         if not (self.repo / ".git").exists():
+            if PACKAGED:
+                out["mode"] = "app"
+                out["blocked"] = "To update, download the new JobiFy from its GitHub releases page and install it over this one."
+                return out
             out["mode"] = "zip"
             out["blocked"] = "This copy was downloaded as a ZIP, so it can't update itself. Install it with git clone."
             return out

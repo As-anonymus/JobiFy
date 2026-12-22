@@ -1,4 +1,5 @@
 # PyInstaller recipe for the Mac app and the Windows program: python packaging/build.py runs it.
+import os
 import sys
 import tomllib
 from pathlib import Path
@@ -13,7 +14,7 @@ MAC = sys.platform == "darwin"
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],
     pathex=[str(ROOT / "backend")],
-    datas=[(str(ROOT / "frontend" / "dist"), "frontend/dist"), (str(ROOT / "pyproject.toml"), "."),
+    datas=[(os.environ.get("JOBIFY_SCREENS") or str(ROOT / "frontend" / "dist"), "frontend/dist"), (str(ROOT / "pyproject.toml"), "."),
            (str(ROOT / "CHANGELOG.md"), "."), (str(ROOT / "LICENSE"), "."), *collect_data_files("jobapp")],
     hiddenimports=[*collect_submodules("jobapp"), *collect_submodules("keyring.backends"),
                    *collect_submodules("uvicorn")],

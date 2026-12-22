@@ -1,13 +1,10 @@
-# Builds JobiFy.dmg and JobiFy-Setup.exe. On a published release both are attached to it. On a push to the
-# "installers" branch, or run by hand, they are only kept as that run's files, to try out.
-# The Windows code has its own branch: installers-windows while trying out (push it first), windows-support otherwise.
+# Every push to the "installers" branch builds JobiFy.dmg and JobiFy-Setup.exe, installs and starts both, and puts
+# them on the "installer" release: one fixed download page. The Windows app is built from "installers-windows", so
+# push that branch first. These two branches are never merged into main; main is merged into them.
 name: Installers
 on:
-  release:
-    types: [published]
   push:
     branches: [installers]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,7 +19,7 @@ jobs:
       matrix:
         include:
           - { name: Mac, os: macos-15, file: JobiFy.dmg, ref: "" }
-          - { name: Windows, os: windows-latest, file: JobiFy-Setup.exe, ref: "${{ github.ref_name == 'installers' && 'installers-windows' || 'windows-support' }}" }
+          - { name: Windows, os: windows-latest, file: JobiFy-Setup.exe, ref: installers-windows }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -37,12 +34,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      - name: The release tag matches the version
-        if: github.event_name == 'release'
-        shell: bash
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: grep -qx "version = \"${TAG#v}\"" pyproject.toml
       - name: Build the screens
         working-directory: frontend
         shell: bash
@@ -76,23 +67,32 @@ jobs:
           path: dist/${{ matrix.file }}
           if-no-files-found: error
 
-  attach:
-    name: Attach to the release
-    if: github.event_name == 'release'
+  publish:
+    name: Put on the download page
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: files
           merge-multiple: true
-      - name: Upload with checksums
+      - name: Publish with checksums
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          cd files
-          sha256sum JobiFy.dmg JobiFy-Setup.exe > SHA256SUMS.txt
-          gh release upload "$TAG" JobiFy.dmg JobiFy-Setup.exe SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          (cd files && sha256sum JobiFy.dmg JobiFy-Setup.exe > SHA256SUMS.txt)
+          sed "s/{version}/$VERSION/" packaging/download-page.md > notes.md
+          if gh release view installer > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/installer" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit installer --title "Download JobiFy $VERSION" --notes-file notes.md
+          else
+            gh release create installer --target "$GITHUB_SHA" --title "Download JobiFy $VERSION" --notes-file notes.md --latest=false
+          fi
+          gh release upload installer files/JobiFy.dmg files/JobiFy-Setup.exe files/SHA256SUMS.txt --clobber

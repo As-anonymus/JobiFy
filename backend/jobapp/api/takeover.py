@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from jobapp.api.applications import _get, _kick
-from jobapp.auth import require_owner
+from jobapp.auth import require_owner, signed_in
 from jobapp.db import get_session
 from jobapp.host import MACHINE
 from jobapp.models import Application, ApplicationEvent
@@ -185,7 +185,7 @@ def _origin_ok(ws: WebSocket) -> bool:
 @router.websocket("/takeover/{app_id}/stream")
 async def stream(ws: WebSocket, app_id: int) -> None:
     await ws.accept()  # accepted first so the phone can read the close code
-    if not ws.session.get("user"):
+    if not signed_in(ws):
         await ws.close(code=CLOSE_UNAUTHENTICATED)
         return
     if not _origin_ok(ws):
