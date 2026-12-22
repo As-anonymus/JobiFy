@@ -275,6 +275,7 @@ export interface ActivityItem {
 }
 
 export interface Home {
+  takeover?: { id: number; title: string; company: string } | null; // open now; it may be waiting in the Chrome window
   owner_name?: string;
   // new_matches, pipeline and replies_7d have server defaults; optional so an older backend still renders.
   today: {

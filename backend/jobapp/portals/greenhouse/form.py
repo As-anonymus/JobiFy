@@ -115,6 +115,11 @@ async def _fill_one(page: Page, f: Fill) -> None:
         await _pick(page, f, str(f.value), loose=f.kind == "location" or f.field_id == "country")
     elif f.kind == "multi":
         await _check(page, f)
+    elif f.kind == "check":
+        box = page.locator(f"input[type=checkbox]{_css_id(f.field_id)}")
+        if not await box.count():
+            raise FillError(f"no field for “{f.label}”")
+        await box.first.check()
 
 
 async def _chosen(page: Page, f: Fill) -> str:

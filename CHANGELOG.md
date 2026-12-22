@@ -7,6 +7,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-22
+
+### Added
+- **Open in Chrome window** in Take over, for every job: the page moves to a normal full-size Chrome window on the
+  computer JobiFy runs on, with everything already filled in. Your resume is still attached when the site asks for it. It stays open
+  while JobiFy is closed; come back and tap **I submitted it**, or **Cancel** to put the job back.
+- On a phone: open that window through screen sharing, or open the company's page in the phone's own browser and tap
+  **I submitted it** afterwards.
+- **Continue Take over** on Home and on the job leads back to one that is still open.
+- **Greenhouse education**: School, Degree, Discipline and dates are filled from your saved answers, matched to
+  Greenhouse's own lists. Anything not on its lists is asked once, before the form opens.
+- **Greenhouse survey consent** is asked once per company, and ticked only if you said Yes.
+- **Workday skills**: a required "Type to Add Skills" list is filled from your saved skills, only with names the
+  company's list has. The first time, JobiFy asks you for them.
+
+### Fixed
+- A counting number on Home could flash a negative value.
+
 ## [1.20.0] - 2026-12-22
 
 ### Changed

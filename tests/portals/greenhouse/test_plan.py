@@ -4,7 +4,7 @@ from pathlib import Path
 
 from jobapp.answers import AnswerBank
 from jobapp.models import AnswerEntry
-from jobapp.portals.greenhouse.plan import COVER_LETTER_REQUIRED, Fill, plan_answers
+from jobapp.portals.greenhouse.plan import COVER_LETTER_REQUIRED, MONTHS, EducationLists, Fill, plan_answers
 
 QS = json.loads((Path(__file__).parents[2] / "fixtures/greenhouse/job_questions.json").read_text())
 RESUME = Path("/tmp/resume.pdf")
@@ -94,3 +94,46 @@ def test_the_country_phone_code_answer_is_the_fallback():
     b = AnswerBank([AnswerEntry(id=2, label="Country phone code", aliases=["country phone code"], kind="text",
                                 answer="India (+91)", sensitive=False)])
     assert by_id(plan_answers(QS, b, RESUME, EMAIL))["country"].value == "India"
+
+
+LISTS = EducationLists(("Indian Institute of Technology Delhi (IITD)", "Indian Institute of Technology Kanpur (IITK)"),
+                       ("Bachelor's Degree", "Master's Degree", "Other"), ("Computer Science", "Engineering", "Other"))
+STUDIES = {"Country": "India", "How many years of experience do you have?": "6 years or more",
+           "Why do you want to join Globex?": "x", "Degree": "Bachelor's Degree", "Field of study": "Computer Science",
+           "Education \u2014 From": "2012-07", "Education \u2014 End year": "2016", "Education \u2014 End month": "May"}
+
+
+def test_education_comes_from_saved_answers_in_greenhouses_words():
+    plan = plan_answers(QS, bank(**STUDIES, **{"School or University": "Indian Institute of Technology Delhi"}),
+                        RESUME, EMAIL, LISTS)
+    f = {k: v.value for k, v in by_id(plan).items()}
+    assert plan.unknown == ()
+    assert (f["school--0"], f["degree--0"], f["discipline--0"]) == (LISTS.schools[0], "Bachelor's Degree", "Computer Science")
+    assert (f["start-year--0"], f["end-month--0"], f["end-year--0"]) == ("2012", "May", "2016")
+
+
+def test_a_school_that_is_not_listed_is_asked_with_the_near_ones_and_other():
+    plan = plan_answers(QS, bank(**STUDIES, **{"School or University": "Indian Institute of Technology"}), RESUME, EMAIL, LISTS)
+    (q,) = plan.unknown
+    assert q.text.startswith("School") and q.options == (*LISTS.schools, "Other")
+    picked = bank(**STUDIES, **{"School or University": "My College", "School (as Greenhouse lists it)": "Other"})
+    again = EducationLists(("Christian Brothers University", "Other"), LISTS.degrees, LISTS.disciplines)
+    assert by_id(plan_answers(QS, picked, RESUME, EMAIL, again))["school--0"].value == "Other"
+
+
+def test_missing_education_is_asked_before_any_page_opens():
+    base = {k: v for k, v in STUDIES.items() if k[:3] in ("Cou", "How", "Why")}
+    asked = {q.text: q for q in plan_answers(QS, bank(**base), RESUME, EMAIL, LISTS).unknown}
+    assert len(asked) == 6 and asked["Education \u2014 End month"].options == MONTHS
+    assert asked["Education \u2014 Start year"].kind == "date"
+    assert not any("--0" in f for f in by_id(plan_answers(QS, bank(**base), RESUME, EMAIL)))  # no Education block
+
+
+def test_the_survey_consent_is_the_owners_own_answer():
+    qs = {**QS, "company_name": "Globex", "data_compliance": [{"type": "gdpr", "demographic_data_consent_applies": True}],
+          "demographic_questions": {"questions": []}}
+    base = {k: v for k, v in STUDIES.items() if k[:3] in ("Cou", "How", "Why")}
+    (q,) = plan_answers(qs, bank(**base), RESUME, EMAIL).unknown
+    assert q.text.startswith("Globex \u2014 I consent") and q.options == ("Yes", "No")
+    assert by_id(plan_answers(qs, bank(**base, **{q.text: "Yes"}), RESUME, EMAIL))["gdpr_demographic_data_consent_given_1"].kind == "check"
+    assert "consent" in plan_answers(qs, bank(**base, **{q.text: "No"}), RESUME, EMAIL).blocker

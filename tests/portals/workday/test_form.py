@@ -422,9 +422,41 @@ async def test_date_filled_only_from_parseable_bank_value():
     assert out.unknown == (Question(wx, "date", ("date",)),)
 
 
-async def test_required_multi_select_is_unsupported():
-    skills = F("skills--skills", "Type to Add Skills", "multi", required=True)
-    out, driver = await run([skills], [E("Skills", "Python", ["type to add skills"])])
+SKILLS = F("skills--skills", "Type to Add Skills", "multi", required=True)
+
+
+class SkillDriver(FakeDriver):
+    LIST = ("Python", "Python (Programming Language)", "SQL", "C++", "C")
+
+    async def prompt_options(self, field, search):
+        self.calls.append(("search", field.automation_id, search))
+        return tuple(x for x in self.LIST if search.lower() in x.lower())
+
+
+async def test_required_skills_take_the_owners_skills_that_the_list_has():
+    out, driver = await run([SKILLS], [E("Skills (separate with commas)", "python, SQL, Prompt Engineering, C", [], id=9)],
+                            driver=SkillDriver())
+    assert driver.fills() == [("pick", "skills--skills", x) for x in ("Python", "SQL", "C")]
+    assert out.filled == (9,) and out.unknown == () and out.unsupported is None
+
+
+async def test_required_skills_are_asked_when_unknown_or_none_is_on_the_list():
+    ask = (Question("Skills (separate with commas)", "text"),)
+    out, driver = await run([SKILLS], [], driver=SkillDriver())
+    assert out.unknown == ask and driver.calls == []
+    out, driver = await run([SKILLS], [E("Skills", "Kung fu", [])], driver=SkillDriver())
+    assert out.unknown == ask and driver.fills() == []
+
+
+async def test_skills_the_resume_already_added_or_optional_skills_are_left_alone():
+    for f in (F("skills--skills", "Type to Add Skills", "multi", required=True, value="Python"),
+              F("skills--skills", "Type to Add Skills", "multi")):
+        out, driver = await run([f], [E("Skills", "SQL", [])], driver=SkillDriver())
+        assert driver.calls == [] and out.unknown == ()
+
+
+async def test_another_required_multi_select_is_still_unsupported():
+    out, driver = await run([F("x--tools", "Tools", "multi", required=True)], [E("Tools", "Python", [])])
     assert driver.calls == [] and out.unsupported
 
 

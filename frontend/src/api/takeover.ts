@@ -4,7 +4,7 @@ export type TakeoverState = "waiting" | "live" | "offhost" | "warning" | "ended"
 export type EndReason = "done" | "cancel" | "timeout" | "restart";
 
 export type ServerMessage =
-  | { type: "state"; state: TakeoverState; host?: string; reason?: EndReason | string; status?: string; site?: boolean; can_allow?: boolean }
+  | { type: "state"; state: TakeoverState; host?: string; reason?: EndReason | string; status?: string; site?: boolean; can_allow?: boolean; where?: "window" | "phone"; closed?: boolean; url?: string }
   | { type: "notice"; text: string }
   | { type: "frame"; data: string; w: number; h: number };
 

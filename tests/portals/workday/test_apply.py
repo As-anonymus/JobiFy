@@ -1097,6 +1097,8 @@ async def test_a_step_that_keeps_asking_for_a_reread_is_not_continued(make):
 
 
 class _Takeover:
+    page_closed = False
+
     def __init__(self, outcome):
         self.outcome, self.handed, self.watched = outcome, 0, []
 

@@ -21,7 +21,7 @@ from jobapp.matching import ProfileSpec
 from jobapp.models import GreenhouseCompany
 from jobapp.portals.base import ApplyResult, JobDetail, JobPosting, PortalError, PortalOffline
 from jobapp.portals.greenhouse import form
-from jobapp.portals.greenhouse.plan import plan_answers
+from jobapp.portals.greenhouse.plan import EducationLists, plan_answers, saved_school
 from jobapp.portals.greenhouse.urls import GreenhouseJob, api_base, embed_url, job_page_url, parse_job_url
 from jobapp.portals.text import strip_html
 from jobapp.resume_versions import resume_for
@@ -247,6 +247,20 @@ class GreenhouseAdapter:
             return ApplyResult("failed", reason="Couldn't read the job's questions")
         return body
 
+    async def _education(self, gh: GreenhouseJob, school: str) -> EducationLists | None:
+        """Greenhouse's own lists for the Education block (public, like the questions)."""
+        async def names(kind: str, **params) -> tuple[str, ...]:
+            r = await self._client().get(f"{api_base(gh.token, gh.api_host)}/education/{kind}", params=params)
+            r.raise_for_status()
+            return tuple(str(i["text"]).strip() for i in r.json()["items"])
+
+        try:
+            return EducationLists(await names("schools", term=school) if school else (),
+                                  await names("degrees"), await names("disciplines"))
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            log.warning("Greenhouse education lists for %s failed: %s", gh.token, type(exc).__name__)
+            return None
+
     async def apply(self, job: Job, bank: AnswerBank, *, takeover: TakeoverSession | None = None) -> ApplyResult:
         """Plan every answer from the job's public question list, then fill Greenhouse's own form and
         submit. Unknown required questions come back as needs_answer before any page opens. A
@@ -261,7 +275,12 @@ class GreenhouseAdapter:
         questions = await self._questions(gh)
         if isinstance(questions, ApplyResult):
             return questions
-        plan = plan_answers(questions, bank, resume, settings.owner_email)
+        education = None
+        if questions.get("education") == "education_required":
+            education = await self._education(gh, saved_school(bank))
+            if education is None:
+                return ApplyResult("failed", reason="Couldn't read Greenhouse's school and degree lists")
+        plan = plan_answers(questions, bank, resume, settings.owner_email, education)
         used = list(plan.used_entry_ids)
         if plan.blocker:
             return ApplyResult("failed", reason=plan.blocker, used_entry_ids=used)

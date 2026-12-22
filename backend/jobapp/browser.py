@@ -147,6 +147,12 @@ class BrowserManager:
             log.warning("could not show the %s Chrome window (%s)", portal, type(e).__name__)
             return False
 
+    async def hide(self, portal: str) -> bool:
+        """Put the portal's Chrome window out of sight again after `show`."""
+        if self._headless:
+            return False
+        return await asyncio.to_thread(hide_chrome, self._data_dir / "browser" / portal)
+
     @staticmethod
     async def _hide_soon(portal: str, user_data_dir: Path) -> None:
         try:

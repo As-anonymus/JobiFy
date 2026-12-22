@@ -438,7 +438,14 @@ class InterviewIn(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class OpenTakeover(BaseModel):
+    id: int
+    title: str
+    company: str
+
+
 class HomeOut(BaseModel):
+    takeover: OpenTakeover | None = None
     today: TodayOut
     worker: WorkerOut
     needs_you: list[ApplicationCard]

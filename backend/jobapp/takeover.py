@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import logging
 import math
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Awaitable, Literal
@@ -52,7 +53,10 @@ RESUME_MISSING = "Resume file not found"
 
 IDLE_TIMEOUT_S = 15 * 60
 IDLE_WARNING_S = 13 * 60
+WINDOW_IDLE_S = 60 * 60.0  # in the real Chrome window nothing tells us the owner is typing, only that the page changes
+WINDOW_MAX_S = 4 * 60 * 60.0  # a page that never stops moving must not hold the site forever
 GRACE_S = 30.0  # a dropped socket may reconnect (phone locked) within this long
+WINDOW_SETTLE_S = 0.4  # Chrome resizes its window with a short animation
 FPS = 2.0
 JPEG_QUALITY = 60
 MAX_WIDTH = 1280
@@ -137,7 +141,8 @@ class TakeoverSession:
                  idle_timeout: float = IDLE_TIMEOUT_S, warn_after: float = IDLE_WARNING_S,
                  fps: float = FPS, grace: float = GRACE_S,
                  on_abandon: Callable[[], None] | None = None, site: bool = False,
-                 allowed_hosts: set[str] | None = None, resume_path: Path | None = None) -> None:
+                 allowed_hosts: set[str] | None = None, resume_path: Path | None = None,
+                 url: str | None = None) -> None:
         self.app_id, self.portal, self.prior_status = app_id, portal, prior_status
         self.site, self.resume_path = site, resume_path
         self.allowed_hosts: set[str] = set(allowed_hosts or ())  # a site session's own hosts + owner-allowed ones
@@ -169,6 +174,15 @@ class TakeoverSession:
         self._ctx_listener = None
         self._chooser_pages: list[Any] = []
         self.mac_screen = False  # the owner works on the Mac's own screen (Screen Sharing), not the live view
+        # A job finished outside the live view: "window" (the robot's Chrome window, full size) or "phone" (the
+        # owner's own browser; `url` is the company page, for a company-site job).
+        self.where: str | None = None
+        self.url = url
+        self.page_closed = False
+        self._browser = None
+        self._window_until = 0.0
+        self._fitting = asyncio.Lock()
+        self._window: tuple[int, dict] | None = None  # (window id, its size) the page was last fitted to
 
     # -- adapter side ------------------------------------------------------------------------------
 
@@ -224,6 +238,11 @@ class TakeoverSession:
         finally:
             for t in (watchdog, pump):
                 t.cancel()
+            if self._browser is not None:  # back out of the owner's way; the robot carries on out of sight
+                try:
+                    await self._browser.hide(self.portal)
+                except Exception:
+                    pass
             await self._stop_stream()
             if self._ctx_listener is not None:
                 try:
@@ -329,6 +348,96 @@ class TakeoverSession:
             except Exception:
                 pass
 
+    async def open_window(self, browser) -> None:
+        """The owner finishes this job in the robot's real Chrome window instead of the live view: full size, in
+        front, with the resume still attached when the page asks for a file."""
+        page = self._current or self._page
+        if not self.is_live or page is None or page.is_closed():
+            raise RuntimeError("the page is not open")
+        self._leave_live_view("window")
+        self._browser = browser
+        for pg in {page, self._page}:
+            if pg not in self._chooser_pages:
+                self._listen_chooser(pg)
+        await browser.show(self.portal)
+        await self.use_mac_screen()
+        try:
+            await self._fit(page, front=True)
+        except Exception as e:
+            log.warning("take over %s: sizing the window failed (%s)", self.app_id, type(e).__name__)
+
+    async def use_own_browser(self) -> None:
+        """The owner opened the company's page in their own browser and comes back to say how it went."""
+        self._leave_live_view("phone")
+        await self.use_mac_screen()
+
+    def _leave_live_view(self, where: str) -> None:
+        self.where = where
+        now = asyncio.get_running_loop().time()
+        self._window_until = now + WINDOW_MAX_S
+        self.idle_timeout, self.warn_after = WINDOW_IDLE_S, WINDOW_IDLE_S - 120
+        self.state, self.host = "live", None
+        self._publish(self._state_msg())
+
+    async def _fit(self, page, front: bool = False) -> None:
+        async with self._fitting:
+            await self._fit_now(page, front)
+
+    async def _fit_now(self, page, front: bool) -> None:
+        """Make the page as large as its real window. The robot's pages have a fixed size, which Chrome puts
+        back on every new site, so the size is set (never cleared) and set again when the window changes."""
+        cdp = await page.context.new_cdp_session(page)
+        try:
+            win = await cdp.send("Browser.getWindowForTarget")
+            wid, bounds = win["windowId"], win["bounds"]
+            if not front and self._window == (wid, bounds):
+                return
+            # Our own empty override, dropped again by the detach below: the page then shows its true size.
+            await cdp.send("Emulation.setDeviceMetricsOverride",
+                           {"width": 0, "height": 0, "deviceScaleFactor": 0, "mobile": False})
+            if front:
+                if sys.platform.startswith("win"):  # Windows lets Chrome bring its own window forward
+                    await cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": "minimized"}})
+                await cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": "normal"}})
+                area = await page.evaluate("[screen.availLeft, screen.availTop, screen.availWidth, screen.availHeight]")
+                await cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": dict(
+                    zip(("left", "top", "width", "height"), map(int, area), strict=True))})
+        finally:
+            await cdp.detach()
+        await asyncio.sleep(WINDOW_SETTLE_S)
+        width, height = await page.evaluate("[innerWidth, innerHeight]")
+        cdp = await page.context.new_cdp_session(page)
+        try:
+            real = {k: v for k, v in (await cdp.send("Browser.getWindowForTarget"))["bounds"].items()
+                    if k != "windowState"}
+            if win["bounds"].get("windowState") == "maximized" and not front and sys.platform.startswith("win"):
+                real = {"windowState": "maximized"}
+            if width > 0 and height > 0:
+                await page.set_viewport_size({"width": width, "height": height})
+                # Playwright sizes the window by its own guess of Chrome's bars: put the real size back.
+                await cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": real})
+                await asyncio.sleep(WINDOW_SETTLE_S)
+            self._window = (wid, (await cdp.send("Browser.getWindowForTarget"))["bounds"])
+        finally:
+            await cdp.detach()
+
+    async def _follow_window(self) -> None:
+        """While the owner works in the window: keep the page fitted, and notice a page they closed."""
+        page = self._current
+        if page is None:
+            return
+        if page.is_closed():
+            if page is not self._page and not self._page.is_closed():
+                await self._follow(self._page)
+            elif not self.page_closed:
+                self.page_closed = True
+                self._publish(self._state_msg())
+            return
+        try:
+            await self._fit(page)
+        except Exception:
+            log.debug("take over %s: following the window failed", self.app_id)
+
     def touch(self) -> None:
         self._last_input = asyncio.get_running_loop().time()
         if self.state == "warning":
@@ -368,6 +477,12 @@ class TakeoverSession:
 
     def _state_msg(self) -> dict:
         msg: dict = {"type": "state", "state": self.state}
+        if self.where:
+            msg["where"] = self.where
+            if self.page_closed:
+                msg["closed"] = True
+        if self.url:
+            msg["url"] = self.url
         if self.site:
             msg["site"] = True
         if self.state == "offhost":
@@ -420,7 +535,7 @@ class TakeoverSession:
         while True:
             await asyncio.sleep(tick)
             idle = loop.time() - self._last_input
-            if idle >= self.idle_timeout:
+            if idle >= self.idle_timeout or (self.where and loop.time() >= self._window_until):
                 self._finish("timeout")
                 return
             if idle >= self.warn_after and self.state == "live":
@@ -430,6 +545,10 @@ class TakeoverSession:
         """~2 fps: follow the allowlist and send the newest frame (CDP sends frames only on change)."""
         while True:
             await asyncio.sleep(1.0 / self.fps)
+            if self.where:
+                if self.where == "window":
+                    await self._follow_window()
+                continue  # no live view: nothing to stream, and the owner sees for themselves where they are
             self._check_host()
             if self.state in ("live", "warning") and self._fresh and self._latest is not None:
                 self._fresh = False
@@ -469,7 +588,9 @@ class TakeoverSession:
     async def _attach_resume(self, chooser) -> None:
         """The page itself asked for a file: give it the resume, byte for byte, but only on an allowed host."""
         try:
-            if not self._url_ok(chooser.page.url):
+            # In the real window the owner clicked the upload button themselves, on a page they can see.
+            if not (self._url_ok(chooser.page.url) or (
+                    self.where == "window" and urlparse(chooser.page.url).scheme in ("http", "https"))):
                 return
             path = self.resume_path
             if path is None or not Path(path).is_file():
@@ -506,6 +627,8 @@ class TakeoverSession:
         w = int(meta.get("deviceWidth") or VIEWPORT["width"])
         h = int(meta.get("deviceHeight") or VIEWPORT["height"])
         self._latest, self._fresh, self._size = (params["data"], w, h), True, (w, h)
+        if self.where == "window":
+            self.touch()  # the page changed: someone is working on it
         cdp, sid = self._cdp, params.get("sessionId")
         if cdp is not None and sid is not None:
             self._spawn(self._ack(cdp, sid))
@@ -527,7 +650,7 @@ class TakeoverSession:
     def _on_popup(self, popup) -> None:
         if popup is self._page:
             return
-        if self.site:
+        if self.site or self.where == "window":
             self._listen_chooser(popup)  # some sites open their upload in a new window
         self._spawn(self._vet_popup(popup))
 
@@ -537,7 +660,7 @@ class TakeoverSession:
         except Exception:
             pass
         try:
-            if not self.site and not self._url_ok(popup.url):
+            if not self.site and self.where != "window" and not self._url_ok(popup.url):
                 await popup.close()
                 return
             await self._follow(popup)
@@ -559,7 +682,7 @@ class TakeoverSession:
 
     async def handle_input(self, msg: Any) -> None:
         """One client message. Counts as owner input; ignored unless the allowlisted page is live."""
-        if self._outcome is None or self.ended:
+        if self._outcome is None or self.ended or self.where:
             return
         self.touch()
         self._check_host()  # the pump only ticks at 2 fps: never trust a stale state for input
@@ -692,8 +815,16 @@ async def drive(session: TakeoverSession, page, result: ApplyResult, *,
         return ApplyResult("applied", used_entry_ids=result.used_entry_ids)
     if outcome != "done":
         return result
-    if await confirmed():
+    try:
+        applied = await confirmed()
+    except Exception:
+        if not session.page_closed:
+            raise
+        applied = False  # the owner closed the window: nothing left to check
+    if applied:
         return ApplyResult("applied", used_entry_ids=result.used_entry_ids)
+    if session.page_closed:
+        return ApplyResult("needs_answer", reason=NO_CONFIRMATION_NOTE, used_entry_ids=result.used_entry_ids)
     if result.outcome != "needs_answer" or resume is None:
         return ApplyResult("needs_answer", reason=NO_CONFIRMATION_NOTE, used_entry_ids=result.used_entry_ids)
     return await resume()  # a second stop is returned as it is: no automatic re-entry

@@ -245,3 +245,41 @@ async def test_a_resume_attached_before_the_form_is_ready_is_attached_again(ctx,
     r = await ad.apply(job(), bank())
     assert r.outcome == "applied", r.reason
     assert (await submitted(ad))["resume"] == "resume.pdf"
+
+
+async def test_the_education_block_and_survey_consent_are_filled(ctx, tmp_path, monkeypatch):
+    import sys
+    sel = ('<div class="select" data-options=\'{o}\'><label for="{i}">{i}</label><div class="select__control">'
+           '<div class="select__single-value"></div><input id="{i}" class="select__input" role="combobox" value=""/></div></div>')
+    lists = {"schools": ["Indian Institute of Technology Delhi (IITD)"], "degrees": ["Bachelor's Degree", "Other"],
+             "disciplines": ["Computer Science", "Other"]}
+    extra = "".join(sel.format(i=i, o=json.dumps(o).replace("'", "&#39;")) for i, o in (
+        ("school--0", lists["schools"]), ("degree--0", lists["degrees"]), ("discipline--0", lists["disciplines"]),
+        ("end-month--0", ["May", "June"])))
+    extra += ('<input id="start-year--0" type="number"/><input id="end-year--0" type="number"/>'
+              '<input id="gdpr_demographic_data_consent_given_1" type="checkbox"/>')
+    at = FORM.index('<div class="select" data-options=\'["Man"')
+    monkeypatch.setattr(sys.modules[__name__], "FORM", FORM[:at] + extra + FORM[at:])
+    qs = {**QS, "education": "education_required", "company_name": "Globex",
+          "data_compliance": [{"demographic_data_consent_applies": True}]}
+    ad = adapter(ctx, tmp_path, questions=qs)
+
+    def handler(req):
+        kind = req.url.path.rsplit("/", 1)[-1]
+        ad.seen.append(req.url.path)
+        return httpx.Response(200, json={"items": [{"text": t} for t in lists[kind]]} if kind in lists else qs)
+
+    ad._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    r = await ad.apply(job(), bank(**{
+        "School or University": "Indian Institute of Technology Delhi", "Degree": "Bachelor's Degree",
+        "Field of study": "Computer Science", "Education \u2014 From": "2012", "Education \u2014 End year": "2016",
+        "Education \u2014 End month": "May",
+        "Globex \u2014 I consent to Globex collecting, storing, and processing my responses to the demographic data surveys": "Yes"}))
+    assert r.outcome == "applied", (r.reason, r.questions)
+
+
+async def test_unreadable_education_lists_fail_before_a_page_opens(ctx, tmp_path):
+    ad = adapter(ctx, tmp_path, questions={**QS, "education": "education_required"})  # no "items" in the reply
+    ad._open_apply_page = None
+    r = await ad.apply(job(), bank())
+    assert r.outcome == "failed" and "school and degree lists" in r.reason
