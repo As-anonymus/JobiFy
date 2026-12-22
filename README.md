@@ -4,8 +4,6 @@
 
 **[Download JobiFy for Mac or Windows](https://github.com/As-anonymus/JobiFy/releases/tag/installer)**
 
-[![Watch the JobiFy film (26 seconds)](https://github.com/As-anonymus/JobiFy/raw/main/docs/media/jobify-film.jpg)](https://github.com/As-anonymus/JobiFy/blob/main/docs/media/jobify-film.mp4)
-
 **Your own job-search assistant that runs on your Mac.** JobiFy finds jobs that match your search
 profiles, lines them up for you to review, applies to the ones you approve (or applies by itself when
 it already knows every answer), and tracks everything afterwards. You use it from a phone-friendly web
