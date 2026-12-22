@@ -22,7 +22,7 @@ import { Sheet } from "../components/Sheet";
 import { StickyBar } from "../components/StickyBar";
 import { TailorSheet } from "../components/TailorSheet";
 import { ComposeMail } from "../components/ComposeMail";
-import { TakeoverButton } from "../components/TakeoverButton";
+import { fillsForm, TakeoverButton } from "../components/TakeoverButton";
 import { useToast } from "../components/ToastHost";
 import { shortDate } from "../components/trackerText";
 import type { Mail } from "../api/types";
@@ -385,8 +385,9 @@ export default function JobDetails({ back, backLabel = "Back" }: {
     } else {
       bar = (
         <>
-          {posting && <a className="btn pri" href={posting} target="_blank" rel="noopener noreferrer">{siteLabel(posting)}</a>}
-          <TakeoverButton card={data} />
+          {fillsForm(data) && <TakeoverButton card={data} fill className="btn pri" label="Fill on company site" />}
+          {posting && <a className={fillsForm(data) ? "btn sec" : "btn pri"} href={posting} target="_blank" rel="noopener noreferrer">{siteLabel(posting)}</a>}
+          {!fillsForm(data) && <TakeoverButton card={data} />}
           <button type="button" className="btn sec" disabled={busy} onClick={() => markApplied.mutate()}>Mark applied</button>
           <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
         </>

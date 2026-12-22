@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Hourglass, Keyboard, MonitorCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { apiSend } from "../api/client";
 import {
   clampView,
@@ -76,6 +76,9 @@ export default function Takeover() {
   const [view, setView] = useState<View>(ONE);
   const [finishing, setFinishing] = useState<"done" | "cancel" | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [filling, setFilling] = useState(false);
+  const [params] = useSearchParams();
+  const wantsWindow = useRef(params.get("window") === "1"); // "Fill on company site": straight to the big window
 
   const ws = useRef<WebSocket | null>(null);
   const phaseRef = useRef<Phase>("connecting");
@@ -289,6 +292,31 @@ export default function Takeover() {
     }
   };
 
+  // On a phone the live view has its own Fill button; on the computer the real window opens by itself.
+  useEffect(() => {
+    if (!wantsWindow.current || phase !== "live" || where || onPhone()) return;
+    wantsWindow.current = false;
+    void openMacScreen();
+  });
+
+  /** Fills the page now open from the saved answers; Next and Submit stay the owner's. */
+  const fillPage = async () => {
+    setFilling(true);
+    try {
+      const got = await apiSend<{ text: string }>("POST", `/api/takeover/${appId}/fill`);
+      show({ text: got.text });
+    } catch (e) {
+      show({ text: e instanceof Error && e.message ? e.message : `Couldn't reach the ${machine}` });
+    } finally {
+      setFilling(false);
+    }
+  };
+  const fillButton = site && live && where !== "phone" && !closed && (
+    <button type="button" className="btn sec" disabled={filling || phase !== "live"} onClick={() => void fillPage()}>
+      {filling ? "Filling…" : "Fill this page"}
+    </button>
+  );
+
   /** The company's page in this device's own browser: the take over waits here for "I submitted it". */
   const ownBrowser = () => {
     apiSend("POST", `/api/takeover/${appId}/own-browser`).catch((e) =>
@@ -393,6 +421,7 @@ export default function Takeover() {
           hint={closed ? `Did you submit it? Tap ${finish}, or Cancel to put the job back.`
             : where === "phone"
               ? `Fill it in and submit it there, then come back and tap ${finish}. Your resume is not attached for you there.`
+              : site ? `Open the application form there and press Fill this page on the JobiFy bar. Check the yellow boxes, answer the red ones, submit it yourself, then come back and tap ${finish}.`
               : `Fill it in and submit it there, then come back and tap ${finish}. When the site asks for your resume, it is attached for you.`}
         />
         {!closed && (
@@ -400,6 +429,7 @@ export default function Takeover() {
             <button type="button" className="btn sec" onClick={() => void openMacScreen()}>
               {where === "window" ? "Show the window again" : windowLabel}
             </button>
+            {fillButton}
             {ownLink}
           </div>
         )}
@@ -418,6 +448,7 @@ export default function Takeover() {
       {!signIn && (
         <div className="btns to-out">
           <button type="button" className="btn sec" onClick={() => void openMacScreen()}>{windowLabel}</button>
+          {fillButton}
           {ownLink}
         </div>
       )}

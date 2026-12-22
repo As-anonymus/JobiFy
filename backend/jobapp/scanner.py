@@ -19,7 +19,7 @@ from .ingest import absorb_invite, count_filtered, is_invite, already_stored, re
 from .funnel import notify_if_stuck
 from .host import MACHINE
 from .matching import evaluate, reject_reason
-from . import handoff_links, net, push
+from . import misses, handoff_links, net, push
 from .locks import PortalLocks
 from .models import SOURCE_PORTALS, AppSettings, PortalSettings, PortalState, Profile, ScanLog
 from .pacing import is_active, next_scan_delay, seconds_until_active
@@ -256,6 +256,7 @@ async def run_scan(
                     remember_seen(session, c.posting, "filtered", now)
                     stats["new"] -= 1
                     count_filtered(stats, reject_reason(full, spec_by_id[c.profile_id], now) or "keywords")
+                    misses.record(session, full, specs, now, title_only=False)
                     continue
                 c = replace(c, match=m)
             profile = by_id[c.profile_id]

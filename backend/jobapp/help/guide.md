@@ -118,7 +118,7 @@ Invites carry an "Invite" label. Some can be applied to directly, some link to a
 ## Company-site jobs
 Some jobs send you to the company's own careers page. Cards for these show "Apply on company site" and the Naukri to company site label. If that page is a Workday site, the app hands the job to its Workday applier instead.
 
-For any other site you apply yourself: open the link, or use Take over to drive the page from your phone. Afterwards tap "I submitted it" in Take over, or "Mark applied" on the job.
+For any other site, tap "Fill on company site": the app fills the form and you check and submit it. You can also just open the link. Afterwards tap "I submitted it" in Take over, or "Mark applied" on the job.
 
 If the live view is too small to fill in a form, tap "Open in Chrome window" in Take over. The same page opens in a normal full-size Chrome window on the computer JobiFy runs on, and your resume is attached when the site asks for it. You can close JobiFy meanwhile. When you are finished, tap "Take over is open" on Home and then "I submitted it" (it becomes Applied) or Cancel (it goes back to Review). On a phone you can reach that window through screen sharing, or open the company page in the phone's own browser. The window closes after an hour without any change.
 
@@ -227,8 +227,24 @@ Start Take over from a job that needs an answer or failed. The stream starts as 
 
 When finished, tap "I'm done". The Mac checks the page for a confirmation and marks the job. If no confirmation is seen it says so, so check the portal. Cancel leaves the job as it was.
 
+## Filling a company form
+Open a job marked "Quick form" or "Needs an account" and tap "Fill on company site". The company's page opens in a full-size Chrome window on the computer JobiFy runs on, with a small JobiFy bar in the corner. Go to the application form (sign up or sign in yourself if the site wants an account) and press "Fill this page". On a phone the same button is above the live view.
+
+Empty boxes are filled from your Answer bank and your resume is attached unchanged. Green: a saved answer to that question. Yellow: a similar saved answer, or one whose unit may differ, so check it. Red: required, and no saved answer. "Save my answers" on the bar keeps what you typed in the yellow and red boxes for next time. On a form with several pages, press Next yourself and then "Fill this page" again.
+
+The app never presses Next or Submit, never types passwords or codes, never ticks consent boxes, never changes what you typed, and never makes an answer up. Some sites use unusual boxes that stay empty. When you have submitted it, tap "I submitted it" in JobiFy.
+
+## Closed jobs on company sites
+Once an hour JobiFy reads the public page of some waiting company-site jobs, each one about every three days. A job whose page says it is closed, or whose page is missing on two checks a day apart, moves to Skipped as "Closed by the employer". Pages that can't be read, LinkedIn and Indeed links are left alone. If you put such a job back, it is not closed again.
+
+## Missing answers
+Profile › Answer bank shows the questions that have no saved answer: those that stopped an application, those a company form asked, and common ones. Answer each once and it is used from then on. "Not needed" hides a question.
+
+## Filtered-out jobs in Analytics
+Analytics lists jobs from the last 14 days that match your skills but that a setting in your search profile hid, each counted once, with the reason. "What you could change" says how many more jobs one change would have let in; its button makes that change in your search profile, for every site. Where Auto-apply is on, the new matches are applied to by themselves. City suggestions are Indian cities and Remote only.
+
 ## Take over on company sites
-For "Apply on company site" jobs, Take over opens the company page in a separate Chrome window, so accounts you create stay signed in. You do all the clicking and typing. The app never fills or submits anything there.
+For "Apply on company site" jobs, Take over opens the company page in a separate Chrome window, so accounts you create stay signed in. The app fills boxes only when you press "Fill this page" (see "Filling a company form"). You press Next and Submit yourself.
 
 When the site asks for a file, your resume is attached automatically, the tailored one if you made it. If the page moves to another website, you see "This page left the company site" and an Allow button. When you are done, tap "I submitted it" and confirm. The job becomes Applied. Cancel puts it back in Review.
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -81,6 +82,16 @@ def _city_names(loc: str) -> frozenset[str]:
     return frozenset({loc})
 
 
+# A location that says the job is remote: "Work From Home" (also beside a city, as Instahyre lists it) or only
+# "Remote" / "Remote - India". "Remote, US" is not one.
+_WFH = re.compile(r"\b(?:work from home|wfh)\b", re.I)
+_REMOTE_TEXT = re.compile(r"(?:remote|work from home|wfh|anywhere in india)(?:[\s,()/-]*(?:india|remote|wfh))*[\s)]*", re.I)
+
+
+def is_remote_text(text: str) -> bool:
+    return _WFH.search(text) is not None or _REMOTE_TEXT.fullmatch(text.strip()) is not None
+
+
 _MANY_LOCATIONS = re.compile(r"\d+ locations?")
 
 
@@ -89,7 +100,7 @@ def _location_ok(posting: JobPosting, locations: tuple[str, ...]) -> bool:
     if not locations:
         return True
     lowered = [loc.lower() for loc in locations]
-    if posting.work_mode and posting.work_mode.lower() == "remote" and "remote" in lowered:
+    if "remote" in lowered and ((posting.work_mode or "").lower() == "remote" or is_remote_text(posting.location_text)):
         return True
     text = posting.location_text.lower()
     if not text.strip() or _MANY_LOCATIONS.fullmatch(text.strip()):
@@ -127,7 +138,7 @@ def _experience_ok(posting: JobPosting, profile: ProfileSpec) -> bool:
     return p_lo <= f_hi and f_lo <= p_hi
 
 
-def _blocked(posting: JobPosting, profile: ProfileSpec) -> bool:
+def is_blocked(posting: JobPosting, profile: ProfileSpec) -> bool:
     """A block word in the title, or a skipped company."""
     if any(_has_word(posting.title, w) for w in profile.block_words if w.strip()):
         return True
@@ -146,7 +157,7 @@ def _ctc_ok(posting: JobPosting, profile: ProfileSpec) -> bool:
 def evaluate_hard_rules(posting: JobPosting, profile: ProfileSpec) -> MatchResult | None:
     """For recruiter invites: block words, skip companies, location and min CTC only. No keywords,
     recency, mode or experience checks: the recruiter chose this job for the owner."""
-    if _blocked(posting, profile) or not _location_ok(posting, profile.locations) or not _ctc_ok(posting, profile):
+    if is_blocked(posting, profile) or not _location_ok(posting, profile.locations) or not _ctc_ok(posting, profile):
         return None
     return MatchResult(score=100, matched_keywords=())
 
@@ -159,26 +170,33 @@ def _score(posting: JobPosting, profile: ProfileSpec) -> MatchResult:
     return MatchResult(score=score, matched_keywords=matched)
 
 
+def failed_rules(posting: JobPosting, profile: ProfileSpec, now: datetime) -> Iterator[str]:
+    """Every rule the job fails, except the block list and the keyword minimum, in the order they are reported."""
+    if posting.posted_at is not None and posting.posted_at < now - timedelta(days=profile.posted_within_days):
+        yield "too_old"
+    if not _allowed(posting.work_mode, profile.work_modes):
+        yield "work_mode"
+    if not _allowed(posting.job_type, profile.job_types):
+        yield "job_type"
+    if not _allowed(posting.company_type, profile.company_types):
+        yield "company_type"
+    if not _location_ok(posting, profile.locations):
+        yield "location"
+    if not _experience_ok(posting, profile):
+        yield "experience"
+    if not _ctc_ok(posting, profile):
+        yield "salary"
+
+
 def reject_reason(posting: JobPosting, profile: ProfileSpec, now: datetime,
                   check_score: bool = True) -> str | None:
     """Why the job fails the profile, or None when it matches. `check_score=False`: every rule but
     the keyword minimum, for a job whose text comes later."""
-    if _blocked(posting, profile):
+    if is_blocked(posting, profile):
         return "blocked"
-    if posting.posted_at is not None and posting.posted_at < now - timedelta(days=profile.posted_within_days):
-        return "too_old"
-    if not _allowed(posting.work_mode, profile.work_modes):
-        return "work_mode"
-    if not _allowed(posting.job_type, profile.job_types):
-        return "job_type"
-    if not _allowed(posting.company_type, profile.company_types):
-        return "company_type"
-    if not _location_ok(posting, profile.locations):
-        return "location"
-    if not _experience_ok(posting, profile):
-        return "experience"
-    if not _ctc_ok(posting, profile):
-        return "salary"
+    failed = next(failed_rules(posting, profile, now), None)
+    if failed is not None:
+        return failed
     if check_score and _score(posting, profile).score < profile.min_score:
         return "keywords"
     return None

@@ -11,7 +11,7 @@ import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/
 import { InviteActions } from "../components/InviteActions";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
-import { TakeoverButton } from "../components/TakeoverButton";
+import { fillsForm, TakeoverButton } from "../components/TakeoverButton";
 import { SaveButton } from "../components/SaveButton";
 import { useCollapseExit } from "../components/useCollapseExit";
 import { useToast } from "../components/ToastHost";
@@ -118,16 +118,20 @@ function matches(c: ApplicationCard, query: string, f: Filters): boolean {
   return true;
 }
 
-type SortBy = "score" | "newest" | "fit";
+type SortBy = "score" | "newest" | "fit" | "easy";
 const SORT_KEY = "review.sort";
+const EFFORT_ORDER = ["app", "form", "account", "hand"];
 const postedMs = (c: ApplicationCard) => (c.job.posted_at ? Date.parse(c.job.posted_at) : -Infinity);
 
 /** Best match: highest score, ties newest posted. Newest: latest posted, ties highest score.
- * Best fit: highest resume fit (no fit last), ties highest score. */
+ * Best fit: highest resume fit (no fit last), ties highest score. Easiest: what the app can apply to, then
+ * plain forms, then sites wanting an account, then by hand; best match first within each. */
 export function sortCards(list: ApplicationCard[], by: SortBy): ApplicationCard[] {
   const score = (a: ApplicationCard, b: ApplicationCard) => b.score - a.score;
   const posted = (a: ApplicationCard, b: ApplicationCard) => postedMs(b) - postedMs(a) || 0;
   const fit = (a: ApplicationCard, b: ApplicationCard) => (b.fit ?? -1) - (a.fit ?? -1);
+  const effort = (c: ApplicationCard) => EFFORT_ORDER.indexOf(c.effort ?? "hand");
+  if (by === "easy") return [...list].sort((a, b) => effort(a) - effort(b) || score(a, b) || posted(a, b));
   if (by === "fit") return [...list].sort((a, b) => fit(a, b) || score(a, b) || posted(a, b));
   return [...list].sort(by === "newest" ? (a, b) => posted(a, b) || score(a, b) : (a, b) => score(a, b) || posted(a, b));
 }
@@ -135,7 +139,7 @@ export function sortCards(list: ApplicationCard[], by: SortBy): ApplicationCard[
 function savedSort(): SortBy {
   try {
     const saved = localStorage.getItem(SORT_KEY);
-    return saved === "newest" || saved === "fit" ? saved : "score";
+    return saved === "newest" || saved === "fit" || saved === "easy" ? saved : "score";
   } catch {
     return "score";
   }
@@ -387,6 +391,7 @@ export default function Review() {
               { value: "score", label: "Best match" },
               { value: "newest", label: "Newest" },
               { value: "fit", label: "Best fit" },
+              { value: "easy", label: "Easiest" },
             ]}
           />
         )}
@@ -550,7 +555,8 @@ export default function Review() {
             )}
             <SaveButton card={menuCard} variant="text" />
             {menuCard.status !== "skipped" && applyKind(menuCard) === "external" && (
-              <TakeoverButton card={menuCard} label="Take over (remote browser)" />
+              fillsForm(menuCard) ? <TakeoverButton card={menuCard} fill label="Fill on company site" />
+                : <TakeoverButton card={menuCard} label="Take over (remote browser)" />
             )}
           </div>
         )}

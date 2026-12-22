@@ -177,6 +177,7 @@ class TakeoverSession:
         # A job finished outside the live view: "window" (the robot's Chrome window, full size) or "phone" (the
         # owner's own browser; `url` is the company page, for a company-site job).
         self.where: str | None = None
+        self.filler = None  # a company-site job: fills the form when the owner presses it (site_fill.SiteFiller)
         self.url = url
         self.page_closed = False
         self._browser = None
@@ -361,10 +362,28 @@ class TakeoverSession:
                 self._listen_chooser(pg)
         await browser.show(self.portal)
         await self.use_mac_screen()
+        await self._add_bar(page)
         try:
             await self._fit(page, front=True)
         except Exception as e:
             log.warning("take over %s: sizing the window failed (%s)", self.app_id, type(e).__name__)
+
+    async def _add_bar(self, page) -> None:
+        """The JobiFy bar ("Fill this page") on a company's page in the real window."""
+        if self.filler is None or self.where != "window":
+            return
+        try:
+            await self.filler.attach(page)
+        except Exception as e:  # the owner can still fill it by hand, or from the app
+            log.warning("take over %s: adding the fill bar failed (%s)", self.app_id, type(e).__name__)
+
+    async def fill(self) -> dict:
+        """Fill the page now showing, on the owner's press in the app."""
+        page = self._current or self._page
+        if self.filler is None or not self.is_live or self.where == "phone" or page is None or page.is_closed():
+            raise RuntimeError("the page is not open")
+        self.touch()
+        return await self.filler.fill(page)
 
     async def use_own_browser(self) -> None:
         """The owner opened the company's page in their own browser and comes back to say how it went."""
@@ -664,6 +683,7 @@ class TakeoverSession:
                 await popup.close()
                 return
             await self._follow(popup)
+            await self._add_bar(popup)
             popup.on("close", lambda *_: self._spawn(self._follow(self._page)))
         except Exception:
             log.debug("take over %s: vetting a popup failed", self.app_id)
