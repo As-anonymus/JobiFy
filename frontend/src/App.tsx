@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes, useParams } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { ApiError, apiGet } from "./api/client";
 import { useMachine } from "./api/machine";
 import { ToastHost } from "./components/ToastHost";
 import { ChatWidget } from "./components/ChatWidget";
 import Home from "./screens/Home";
+import Setup from "./screens/Setup";
+import SignIn from "./screens/SignIn";
 import Analytics from "./screens/Analytics";
 import Help from "./screens/Help";
 import Review from "./screens/Review";
@@ -55,7 +57,12 @@ function TakeoverRoute() {
   return <Takeover key={appId} />;
 }
 
+/** The sign-in page stands outside the app: nothing in it needs the owner to be signed in. */
 export function AppRoutes() {
+  return useLocation().pathname === "/sign-in" ? <SignIn /> : <SignedIn />;
+}
+
+function SignedIn() {
   const wide = useMedia("(min-width: 900px)");
   const me = useQuery({ queryKey: ["me"], queryFn: () => apiGet<{ email: string }>("/api/me"), retry: false });
   const machine = useMachine();
@@ -74,6 +81,7 @@ export function AppRoutes() {
       {!wide && <TopBar />}
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/setup" element={<Setup />} />
         <Route path="/review" element={<Review />} />
         <Route path="/tracker" element={<Tracker />} />
         <Route path="/tracker/mail" element={<MailTracker />} />

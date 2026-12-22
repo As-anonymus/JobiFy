@@ -8,7 +8,7 @@ export interface UpdateChange { version: string; date: string; body: string }
 export interface UpdateState { phase: string; message: string; from_version?: string; to_version?: string }
 export interface UpdateStatus {
   current_version: string | null;
-  mode: "git" | "unlinked" | "nogit" | "direct" | "zip";
+  mode: "git" | "unlinked" | "nogit" | "direct" | "zip" | "app";
   branch: string | null;
   latest_version: string | null;
   behind: number;
@@ -52,7 +52,7 @@ async function healthVersion(): Promise<string | null> {
 
 /** Profile › App: the version, what's new, Check now and Update & restart. */
 const MODE_TEXT: Record<Exclude<UpdateStatus["mode"], "git">, string> = {
-  unlinked: "not linked to GitHub yet", nogit: "Git not found", direct: "updated directly", zip: "installed from a ZIP",
+  unlinked: "not linked to GitHub yet", nogit: "Git not found", direct: "updated directly", zip: "installed from a ZIP", app: "installed app",
 };
 
 export function AppUpdates() {
@@ -104,6 +104,17 @@ export function AppUpdates() {
   }, [running, qc]);
 
   if (!s) return null;
+  if (s.mode === "app") {
+    return (
+      <a className="row set" href="https://github.com/As-anonymus/JobiFy/releases/tag/installer" target="_blank" rel="noopener noreferrer">
+        <div className="main">
+          <div className="t">App updates</div>
+          <div className="xs muted">v{s.current_version} · quit JobiFy, then install the newest one from the download page. Your data stays.</div>
+        </div>
+        <span className="chev" aria-hidden="true">›</span>
+      </a>
+    );
+  }
   const st = live ?? (s.state && s.state.phase !== "done" ? s.state : null);
   const meta = s.mode !== "git"
     ? `v${s.current_version} · ${MODE_TEXT[s.mode]}`

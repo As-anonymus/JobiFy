@@ -1,3 +1,6 @@
+import asyncio
+
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -9,6 +12,8 @@ from jobapp.auth import require_owner
 from jobapp.host import MACHINE
 from jobapp.config import delete_secret, has_secret, set_secret
 from jobapp.db import get_session
+from jobapp.gmail import GmailNotConnected, gmail_connected
+from jobapp.gmail_imap import APP_PASSWORD_SECRET, ImapGmail
 from jobapp.models import SOURCE_PORTALS, ApifyUsage, AppSettings, PortalState, WorkdayCompany
 from jobapp.portals.base import SOURCE_LABELS
 from jobapp.timeutil import now_utc
@@ -72,18 +77,65 @@ class AiIn(BaseModel):
 
 
 @router.get("")
-def connections(session: Session = Depends(get_session)) -> dict:
+def connections(request: Request, session: Session = Depends(get_session)) -> dict:
     tenants = sorted({t for t in session.scalars(select(WorkdayCompany.tenant))})
     app_settings = session.get(AppSettings, 1)
-    gmail_connected = has_secret("gmail_refresh_token")
+    connected = gmail_connected()
     return {
-        "google": True,
-        "gmail": {"connected": gmail_connected,
-                  "can_send": gmail_connected and bool(app_settings and app_settings.gmail_can_send)},
+        "google": request.app.state.account is None,
+        "gmail": {"connected": connected,
+                  "can_send": connected and bool(app_settings and app_settings.gmail_can_send)},
         "workday_tenants": [{"tenant": t, "has_password": has_secret(f"workday_password:{t}")} for t in tenants],
         "apify": _apify(session),
         "ai": _ai(session),
     }
+
+
+class AppPasswordIn(BaseModel):
+    app_password: str  # checked in the handler: a validation error would echo it back
+
+
+@router.put("/gmail", status_code=204)
+async def put_gmail(body: AppPasswordIn, request: Request, session: Session = Depends(get_session)) -> Response:
+    """Connect Gmail with an app password: tried once, then kept in the Keychain. PIN sign-in only."""
+    if request.app.state.account is None:
+        raise HTTPException(status_code=409, detail="Gmail is connected through Google here")
+    password = "".join(body.app_password.split())
+    if len(password) != 16 or not (password.isascii() and password.isalnum()):
+        raise HTTPException(status_code=400, detail="An app password is 16 letters. Copy it from Google again.")
+    client = request.app.state.imap_gmail(request.app.state.settings.owner_email, lambda: password)
+    try:
+        await client.check()
+    except GmailNotConnected:
+        raise HTTPException(status_code=400, detail="Gmail didn't accept that. Check that it is an app password "
+                            "(not your normal one) made for the email address you gave JobiFy.") from None
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="Couldn't reach Gmail. Check the internet; some work networks "
+                            "block mail programs.") from None
+    finally:
+        await asyncio.to_thread(client.close)
+    try:
+        set_secret(APP_PASSWORD_SECRET, password)
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="Keychain unavailable") from None
+    settings = session.get(AppSettings, 1)
+    if settings is None:
+        settings = AppSettings(id=1)
+        session.add(settings)
+    settings.gmail_can_send = True
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/gmail", status_code=204)
+def delete_gmail(request: Request) -> Response:
+    if request.app.state.account is None:
+        raise HTTPException(status_code=409, detail="Gmail is connected through Google here")
+    try:
+        delete_secret(APP_PASSWORD_SECRET)
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="Keychain unavailable") from None
+    return Response(status_code=204)
 
 
 @router.put("/apify", status_code=204)

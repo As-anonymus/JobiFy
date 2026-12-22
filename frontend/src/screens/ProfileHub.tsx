@@ -13,6 +13,8 @@ import { NotificationSettings } from "../components/NotificationSettings";
 import { ThemeControl } from "../components/ThemeControl";
 import { useToast } from "../components/ToastHost";
 import { AppUpdates } from "../components/AppUpdates";
+import { GmailAppPassword } from "../components/GmailAppPassword";
+import { PinSettings } from "../components/PinSettings";
 import { Backups } from "../components/Backups";
 import { machineName, useMachine } from "../api/machine";
 
@@ -583,8 +585,8 @@ function EmailAndAi({ conns }: { conns: UseQueryResult<Connections> }) {
               </div>
             </div>
           </div>
-          {!conns.data.gmail.connected && <ConnectGmail />}
-          {conns.data.gmail.connected && !conns.data.gmail.can_send && (
+          {conns.data.google === false ? <GmailAppPassword connected={conns.data.gmail.connected} /> : !conns.data.gmail.connected && <ConnectGmail />}
+          {conns.data.google !== false && conns.data.gmail.connected && !conns.data.gmail.can_send && (
             <div className="set">
               <div className="main">
                 <div className="xs muted">Read only — reconnect to send</div>
@@ -671,6 +673,7 @@ function AppCard() {
       <NotificationSettings />
       <Backups />
       <AppUpdates />
+      <PinSettings />
       <SettingsLink to="/help" title="Help & questions" meta="How things work, and ask a question" />
     </HubCard>
   );

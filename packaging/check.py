@@ -33,9 +33,7 @@ def main() -> None:
         print("self-check:", code, note.read_text(encoding="utf-8").strip() if note.is_file() else "(no report)")
         if code:
             sys.exit("the packaged app is incomplete")
-        env |= {"PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring", "JOBAPP_OWNER_EMAIL": "check@example.com",
-                "JOBAPP_SESSION_SECRET": "check", "JOBAPP_GOOGLE_CLIENT_SECRET": "check",
-                "JOBAPP_SCHEDULER_ENABLED": "false"}
+        env |= {"PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring", "JOBAPP_SCHEDULER_ENABLED": "false"}
         app = subprocess.Popen([program, "--no-browser", "--port", str(PORT)], env=env)
         try:
             health = None
@@ -54,6 +52,8 @@ def main() -> None:
             if b"<div id=\"root\"" not in get("/"):
                 sys.exit("the packaged app shows no screens")
             print("started:", health)
+            if json.loads(get("/api/setup")) != {"mode": "pin", "needs_setup": True, "here": True}:
+                sys.exit("a new install does not open its setup page")
         finally:
             app.terminate()
             app.wait(20)

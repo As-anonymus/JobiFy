@@ -115,7 +115,7 @@ def test_cancelled_google_sign_in_is_a_clear_400(client, monkeypatch):
 
 
 def test_every_api_route_requires_owner(client):
-    """Routers added later must stay owner-only; only /api/health is public."""
+    """Routers added later must stay owner-only; only /api/health and the installed app's sign-in are public."""
     import re
 
     from fastapi.routing import iter_route_contexts
@@ -128,6 +128,8 @@ def test_every_api_route_requires_owner(client):
             continue
         path = re.sub(r"\{[^}]+\}", "1", route.path)
         for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
+            if (method, path) in {("GET", "/api/setup"), ("POST", "/api/setup"), ("POST", "/api/setup/sign-in")}:
+                continue  # before sign-in by design (tests/api/test_setup.py)
             r = client.request(method, path, json={})
             assert r.status_code == 401, f"{method} {route.path} -> {r.status_code}"
             checked.append((method, route.path))

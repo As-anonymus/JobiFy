@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from jobapp.portals.linkedin.adapter import LinkedInAdapter
 from jobapp.portals.workday.adapter import WorkdayAdapter
 from jobapp.portals.greenhouse.adapter import GreenhouseAdapter
 from jobapp.portals.instahyre.adapter import InstahyreAdapter
-from jobapp.config import Settings, get_secret, get_settings
+from jobapp.config import Settings, get_secret, get_settings, set_secret
 from jobapp.locks import PortalLocks
 from jobapp.portals.naukri.adapter import NaukriAdapter
 from jobapp.portals.linkedin.linkcheck import LinkChecker
@@ -38,6 +39,9 @@ from jobapp.scanner import ScanScheduler
 from sqlalchemy.orm import Session
 
 from jobapp import push
+from jobapp.account import Account
+from jobapp.api import setup as setup_api
+from jobapp.gmail_imap import ImapGmail
 from jobapp.resume_versions import seed_v1
 
 log = logging.getLogger(__name__)
@@ -54,6 +58,11 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     with Session(engine) as seed_session:
         seed_v1(seed_session, settings)
+
+    # Neither an owner nor Google is set: the installed app, signed in to with a PIN chosen in its setup page.
+    account = None if settings.owner_email or settings.google_client_id else Account(settings.data_dir)
+    if account is not None:
+        settings.owner_email = account.email
 
     browser = BrowserManager(settings.data_dir)
     adapters = {"naukri": NaukriAdapter(browser),
@@ -124,6 +133,8 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app = FastAPI(title="jobapp", lifespan=lifespan)
     app.state.settings = settings
     app.state.engine = engine
+    app.state.account = account
+    app.state.imap_gmail = ImapGmail
     push.configure(lambda: Session(engine))
     app.state.portals = [*adapters, *sources]
     app.state.apify_http = apify_http
@@ -148,16 +159,18 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.state.ai_http = None  # tests inject an httpx client with a mock transport
     app.state.model_puller = ModelPuller(lambda: Session(engine))
 
-    auth.configure_oauth(settings)
+    if account is None:
+        auth.configure_oauth(settings)
     app.add_middleware(
         SessionMiddleware,
-        secret_key=get_secret("session_secret"),
+        secret_key=get_secret("session_secret") if account is None else _own_session_secret(),
         max_age=30 * 24 * 3600,
         same_site="lax",
         https_only=settings.public_base_url.startswith("https"),
     )
     app.include_router(auth.router)
     app.include_router(auth.api_router)
+    app.include_router(setup_api.router)
     app.include_router(profiles.router)
     app.include_router(settings_api.router)
     app.include_router(applications.router)
@@ -189,6 +202,19 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
 
     _mount_frontend(app, settings.frontend_dist)
     return app
+
+
+def _own_session_secret() -> str:
+    """The key that signs the sign-in cookie, made by JobiFy itself the first time."""
+    try:
+        return get_secret("session_secret")
+    except RuntimeError:
+        secret = secrets.token_hex(32)
+    try:
+        set_secret("session_secret", secret)
+    except RuntimeError:
+        log.warning("the password store is unavailable: everyone signs in again after a restart")
+    return secret
 
 
 async def _daily_update_check(updater: Updater) -> None:

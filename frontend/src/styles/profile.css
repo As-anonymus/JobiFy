@@ -182,3 +182,21 @@
 .rc .rc-picked { margin: 0 0 var(--space-3); }
 .rc fieldset.rc-top, .rc fieldset.rc-plain { border: 0; padding: 0; min-width: 0; }
 .rc fieldset.rc-plain { margin: 0; }
+
+/* The installed app: sign-in and setup */
+.door { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
+.door .card { width: 100%; max-width: 380px; padding: 24px; margin: 0; }
+.door img { border-radius: var(--radius-ctl); }
+.door h1, .setup h1 { font-size: var(--fs-5); margin: 12px 0 6px; }
+.door form, .gmail-pw { display: grid; gap: 12px; margin-top: 14px; }
+.door .btn.pri { width: 100%; }
+.door details { margin-top: 16px; }
+.door code { overflow-wrap: anywhere; }
+.door .err, .gmail-pw .err, .setup-step .err { margin: 0; padding: 8px 10px; color: var(--stop-text); background: var(--stop-soft); }
+.setup { max-width: 640px; }
+.setup-step h2 { font-size: var(--fs-4); margin: 0 0 6px; }
+.setup-step .btn { margin-top: 8px; }
+.setup-step > .set .btn { margin-top: 0; flex: none; width: auto; min-width: 96px; }
+.setup-step .tag { margin-left: 6px; }
+.gmail-pw ol { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.gmail-pw a, .setup-step a:not(.btn) { color: var(--accent); }

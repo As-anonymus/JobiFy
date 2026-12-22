@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
 from sqlalchemy import select
+from starlette.requests import HTTPConnection
 from sqlalchemy.orm import Session
 
 from jobapp.config import Settings, get_secret, set_secret
@@ -39,9 +40,18 @@ def configure_oauth(settings: Settings) -> None:
 
 
 def require_owner(request: Request) -> str:
-    email = request.session.get("user")
+    email = signed_in(request)
     if not email:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    return email
+
+
+def signed_in(conn: HTTPConnection) -> str | None:
+    """The signed-in owner of this request or socket. With a PIN, a session from before the last PIN change is out."""
+    email = conn.session.get("user")
+    account = getattr(conn.app.state, "account", None)
+    if email and account is not None and conn.session.get("v") != (account.version or None):
+        return None
     return email
 
 
@@ -62,6 +72,8 @@ def callback_base(request: Request) -> str:
 
 @router.get("/auth/login")
 async def login(request: Request):
+    if request.app.state.account is not None:
+        return RedirectResponse("/sign-in", status_code=302)
     redirect_uri = f"{callback_base(request)}/auth/callback"
     return await oauth.google.authorize_redirect(request, redirect_uri)
 
@@ -83,6 +95,8 @@ async def callback(request: Request):
 
 @router.get("/auth/gmail/connect")
 async def gmail_connect(request: Request, email: str = Depends(require_owner)):
+    if request.app.state.account is not None:
+        return RedirectResponse("/setup", status_code=302)  # Gmail through an app password
     redirect_uri = f"{callback_base(request)}/auth/gmail/callback"
     return await oauth.gmail.authorize_redirect(
         request, redirect_uri, access_type="offline", prompt="consent",
