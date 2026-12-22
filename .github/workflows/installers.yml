@@ -54,8 +54,8 @@ jobs:
           sed "s/{version}/$VERSION/" packaging/download-page.md > notes.md
           if gh release view installer > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/installer" -f sha="$GITHUB_SHA" -F force=true > /dev/null
-            gh release edit installer --title "Download JobiFy $VERSION" --notes-file notes.md
+            gh release edit installer --title "Download JobiFy $VERSION" --notes-file notes.md --latest
           else
-            gh release create installer --target "$GITHUB_SHA" --title "Download JobiFy $VERSION" --notes-file notes.md --latest=false
+            gh release create installer --target "$GITHUB_SHA" --title "Download JobiFy $VERSION" --notes-file notes.md --latest
           fi
           gh release upload installer files/JobiFy.dmg files/JobiFy-Setup.exe files/SHA256SUMS.txt --clobber
