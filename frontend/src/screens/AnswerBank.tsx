@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
 import type { AnswerEntry, AnswerInput, AnswerKind, SimilarPair } from "../api/types";
 import { DateInput } from "../components/QuestionInput";
+import { MissingAnswers } from "../components/MissingAnswers";
 import { TagInput } from "../components/TagInput";
 import { useToast } from "../components/Toast";
 
@@ -170,6 +171,7 @@ export default function AnswerBank() {
         <h2>Answer bank</h2>
         <button type="button" className="pill acc" onClick={() => setEditing("new")}>+ Add</button>
       </div>
+      <MissingAnswers />
       <SameQuestions />
       <input className="search" type="search" aria-label="Search answers" placeholder="Search saved answers" value={q} onChange={(e) => setQ(e.target.value)} />
       {editing === "new" && <Editor key="new" entry={null} onClose={() => setEditing(null)} />}

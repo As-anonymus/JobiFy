@@ -172,6 +172,8 @@ export interface ApplicationCard {
   // Percent of the job's skills the resume names, and up to six it doesn't (Review only; no AI).
   fit?: number | null;
   missing_skills?: string[];
+  /** What applying still asks of the owner (backend effort.py). */
+  effort?: "app" | "form" | "account" | "hand";
   linkedin_unchecked?: boolean;
   // Tracker: applying now, next in line, on hold (and why) or waiting to retry. Missing on older backends.
   queue?: QueueLine | null;

@@ -11,6 +11,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from jobapp import auth, db, logs
 from jobapp.portal_signin import PortalSignIn
+from jobapp.site_check import SiteChecker
 from jobapp.site_takeover import SiteTakeover
 from jobapp.takeover import TakeoverRegistry
 from jobapp.api import activity as activity_api, analytics as analytics_api, push as push_api, answers as answers_api, applications, mail as mail_api, connections as connections_api, help as help_api, messages as messages_api, takeover as takeover_api, update as update_api, home, profiles, resume as resume_api, resume_check as resume_check_api, resume_versions as resume_versions_api, settings as settings_api, tailor as tailor_api, workday as workday_api, greenhouse as greenhouse_api, companies as companies_api
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                 app.state.apply_queue.on_offline = lambda: app.state.scheduler.watch_connection()
                 app.state.link_checker = LinkChecker(lambda: Session(engine), browser, locks,
                                                      on_handoff=lambda kind: app.state.apply_queue.kick(kind))
+                app.state.site_checker = SiteChecker(lambda: Session(engine))
                 app.state.mail_worker = MailWorker(lambda: Session(engine),
                                                    lambda: build_gmail_client(settings, mail_http),
                                                    settings=settings)
@@ -99,6 +101,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                 app.state.mail_worker.start()
                 app.state.inbox.start()
                 app.state.link_checker.start()
+                app.state.site_checker.start()
                 app.state.scheduler.start()
                 logs_loop = asyncio.create_task(logs.loop(settings.data_dir / "logs"))
                 backups_loop = asyncio.create_task(app.state.backups.loop())
@@ -110,7 +113,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
                     task.cancel()
             # Cancel in-flight scans and applies before Chrome goes away; each step on its own,
             # so one failure does not skip the rest.
-            for worker in (app.state.scheduler, app.state.link_checker, app.state.mail_worker,
+            for worker in (app.state.scheduler, app.state.link_checker, app.state.site_checker, app.state.mail_worker,
                            app.state.inbox, app.state.apply_queue):
                 if worker is not None:
                     try:
@@ -137,6 +140,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
         lambda: Session(engine), browser, app.state.takeovers,
         kick=lambda portal: app.state.apply_queue.kick(portal) if getattr(app.state, "apply_queue", None) else None)
     app.state.link_checker = None
+    app.state.site_checker = None
     app.state.mail_worker = None
     app.state.inbox = None
     app.state.browser = browser
