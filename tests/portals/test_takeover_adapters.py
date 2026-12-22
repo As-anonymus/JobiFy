@@ -15,6 +15,8 @@ from jobapp.portals.naukri.adapter import NaukriAdapter
 class StubSession:
     """Stands in for TakeoverSession: hands over once, then answers `outcome`."""
 
+    page_closed = False
+
     def __init__(self, outcome="done"):
         self.outcome, self.handed, self.watched, self.resumed = outcome, 0, [], False
 

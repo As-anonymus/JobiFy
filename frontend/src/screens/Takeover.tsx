@@ -67,6 +67,9 @@ export default function Takeover() {
   const [canAllow, setCanAllow] = useState(false);
   const [confirmDone, setConfirmDone] = useState(false);
   const [onMac, setOnMac] = useState(false);
+  const [where, setWhere] = useState<"window" | "phone" | null>(null); // the job is being finished outside the live view
+  const [closed, setClosed] = useState(false);
+  const [siteUrl, setSiteUrl] = useState("");
   const [ended, setEnded] = useState<{ reason: string; status?: string } | null>(null);
   const [frameSrc, setFrameSrc] = useState("");
   const [frame, setFrame] = useState<{ w: number; h: number } | null>(null);
@@ -127,6 +130,9 @@ export default function Takeover() {
       }
       if (m.type !== "state") return;
       if (m.site) setSite(true);
+      if (m.url) setSiteUrl(m.url);
+      setWhere(m.where ?? null);
+      setClosed(m.closed === true);
       if (m.state === "ended") return finish(m.reason ?? "done", m.status);
       if (m.state === "warning") {
         setWarning(true);
@@ -277,10 +283,16 @@ export default function Takeover() {
     try {
       await apiSend("POST", `/api/takeover/${appId}/mac-screen`);
       setOnMac(true);
-      if (onPhone()) leave.to(macScreenUrl());
+      if (onPhone() && machine === "Mac") leave.to(macScreenUrl());
     } catch (e) {
       show({ text: e instanceof Error && e.message ? e.message : `Couldn't reach the ${machine}` });
     }
+  };
+
+  /** The company's page in this device's own browser: the take over waits here for "I submitted it". */
+  const ownBrowser = () => {
+    apiSend("POST", `/api/takeover/${appId}/own-browser`).catch((e) =>
+      show({ text: e instanceof Error && e.message ? e.message : `Couldn't reach the ${machine}` }));
   };
 
   const retry = () => {
@@ -290,7 +302,7 @@ export default function Takeover() {
 
   const buttons = (
     <div className="to-bar">
-      {live && (
+      {live && !where && (
         <button type="button" className="btn sec" aria-label="Keyboard" onClick={() => input.current?.focus()}>
           <Keyboard size={20} aria-hidden="true" />
         </button>
@@ -304,6 +316,12 @@ export default function Takeover() {
     </div>
   );
   const phone = onPhone();
+  const windowLabel = phone && machine === "Mac" ? "Open on the Mac's screen" : "Open in Chrome window";
+  const ownLink = phone && site && /^https?:/i.test(siteUrl) && (
+    <a className="btn sec" href={siteUrl} target="_blank" rel="noopener noreferrer" onClick={ownBrowser}>
+      Open in this phone's browser
+    </a>
+  );
   const macHint = signIn && (live || phase === "waiting") && (
     onMac && !phone ? (
       <p className="t-meta to-mac" role="status">
@@ -356,8 +374,53 @@ export default function Takeover() {
     );
   }
 
+  const doneSheet = (
+    <Sheet open={confirmDone} onClose={() => setConfirmDone(false)} title="Mark this job as applied?">
+      <div className="btns">
+        <button type="button" className="btn pri" onClick={() => { setConfirmDone(false); void end("done"); }}>Yes, mark applied</button>
+        <button type="button" className="btn sec" onClick={() => setConfirmDone(false)}>Not yet</button>
+      </div>
+    </Sheet>
+  );
+  if (where) {
+    const finish = site ? "I submitted it" : "I'm done";
+    return (
+      <div className="screen to">
+        <EmptyState
+          icon={MonitorCheck}
+          title={closed ? "The page was closed"
+            : where === "phone" ? "Finish it in this phone's browser" : `The page is open in Chrome on the ${machine}`}
+          hint={closed ? `Did you submit it? Tap ${finish}, or Cancel to put the job back.`
+            : where === "phone"
+              ? `Fill it in and submit it there, then come back and tap ${finish}. Your resume is not attached for you there.`
+              : `Fill it in and submit it there, then come back and tap ${finish}. When the site asks for your resume, it is attached for you.`}
+        />
+        {!closed && (
+          <div className="btns">
+            <button type="button" className="btn sec" onClick={() => void openMacScreen()}>
+              {where === "window" ? "Show the window again" : windowLabel}
+            </button>
+            {ownLink}
+          </div>
+        )}
+        {phone && machine === "Mac" && !closed && (
+          <p className="t-meta to-mac">The {machine}'s screen needs Screen Sharing on the Mac and a VNC app on this phone (Help › Sign in from your phone).</p>
+        )}
+        {warning && <div className="to-warn" role="alert">This take over ends in 2 minutes. Tap Show the window again to keep it.</div>}
+        {buttons}
+        {doneSheet}
+      </div>
+    );
+  }
+
   return (
     <div className="screen to">
+      {!signIn && (
+        <div className="btns to-out">
+          <button type="button" className="btn sec" onClick={() => void openMacScreen()}>{windowLabel}</button>
+          {ownLink}
+        </div>
+      )}
       {warning && (
         <div className="to-warn" role="alert">
           This session ends in 2 minutes without input. Tap the screen to keep it.
@@ -416,12 +479,7 @@ export default function Takeover() {
       />
       {macHint}
       {buttons}
-      <Sheet open={confirmDone} onClose={() => setConfirmDone(false)} title="Mark this job as applied?">
-        <div className="btns">
-          <button type="button" className="btn pri" onClick={() => { setConfirmDone(false); void end("done"); }}>Yes, mark applied</button>
-          <button type="button" className="btn sec" onClick={() => setConfirmDone(false)}>Not yet</button>
-        </div>
-      </Sheet>
+      {doneSheet}
     </div>
   );
 }

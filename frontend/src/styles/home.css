@@ -193,6 +193,10 @@
 .to-warn::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--rail-w); background: var(--rail-needs); }
 .to-off { background: var(--surface2); font-weight: 500; }
 .to-mac { text-align: left; }
+.screen.to > .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.to-open { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); color: var(--text); text-decoration: none; }
+.to-open .main { display: flex; flex-direction: column; min-width: 0; }
+.to-open .fold-act { flex: none; }
 .to-bar { padding-top: 8px; background: var(--bg); }
 .to-bar .btn.pri { flex: 1; }
 

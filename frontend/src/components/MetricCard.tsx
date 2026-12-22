@@ -23,7 +23,7 @@ export function useCountUp(target: number | null | undefined, ms = 600): number 
     const t0 = performance.now();
     let id = 0;
     const tick = (now: number) => {
-      const k = Math.min(1, (now - t0) / ms);
+      const k = Math.max(0, Math.min(1, (now - t0) / ms));
       const n = Math.round(from + (target - from) * (1 - (1 - k) ** 3));
       cur.current = n;
       setShown(n);

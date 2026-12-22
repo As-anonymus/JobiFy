@@ -50,6 +50,7 @@ from jobapp.portals.workday import selectors as S
 Kind = Literal["text", "number", "choice", "multi", "checkbox", "date", "file", "unsupported"]
 
 LISTBOX_TIMEOUT_S = 5.0  # options appear after the click (§4)
+MAX_SKILLS = 10  # searched one by one, each a server request
 PROMPT_TIMEOUT_S = 8.0  # server search results (§4, #217 → #218)
 LATE_CONTENT_TIMEOUT_S = 15.0  # Education skeleton, empty questions container (§6, §7)
 CLOSE_TIMEOUT_S = 2.0
@@ -116,6 +117,7 @@ BANK_QUESTION = {
     "degree": "Degree",
     "fieldOfStudy": "Field of study",
     "linkedInAccount": "LinkedIn URL",
+    "skills": "Skills (separate with commas)",
 }
 NAME_KEYS = frozenset({"legalName--firstName", "legalName--lastName"})
 PHONE_KEY = "phoneNumber"
@@ -475,7 +477,7 @@ def parse_date(raw: str) -> tuple[int, int, int] | None:
 @dataclass(frozen=True)
 class _Action:
     field: FieldView
-    op: Literal["type", "clear", "choose", "prompt", "check", "date", "source", "attach"]
+    op: Literal["type", "clear", "choose", "prompt", "check", "date", "source", "attach", "skills"]
     value: str = ""  # text to type, option to choose, or the prompt's search text
     entry_id: int | None = None
     label: str = ""  # prompt: the option to pick, known after the search
@@ -519,6 +521,9 @@ def _fill_empty(f: FieldView, text: str, bank: AnswerBank, exact: bool) -> _Deci
         if dmy is None:  # round 7: not a date this widget can take: ask, with a date picker
             return _Unknown(_ask(f, text))
         return _Action(f, "date", entry_id=e.id, day_month_year=dmy)
+    if f.kind == "multi" and field_key(f) in S.MULTI_PROMPT_KEYS:
+        e = _saved(bank, text, exact) or _saved(bank, "Skills", True)
+        return _Action(f, "skills", e.answer.strip(), e.id) if e else _Unknown(Question(text, "text"))
     if f.kind == "multi":
         return _Unsupported(f"'{f.label}' is a required multi-select (not supported)")
     return _Unsupported(f"'{f.label}' has an unsupported input")
@@ -736,6 +741,14 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
                 else:
                     ready.append(replace(a, op="prompt", value=found[0], label=found[1]))
                     continue
+            if a.op == "skills":
+                picks, done = await _skill_picks(driver, a, delay)
+                ready += picks
+                if done and a.entry_id is not None:
+                    accepted.append(a.entry_id)
+                if not picks and not done:  # none of them is on this company's list
+                    unknown.append((i, Question(question_text(a.field, step, company), "text")))
+                continue
             if a.op != "prompt":
                 ready.append(a)
                 continue
@@ -780,6 +793,27 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
     except (FillError, PlaywrightError) as e:
         return FillOutcome(tuple(filled), (), _reason(e))
     return FillOutcome(tuple(filled), (), None, reread=any(is_current_job_box(a.field) for a in ready))
+
+
+async def _skill_picks(driver, a: _Action, delay: Delay) -> tuple[list[_Action], int]:
+    """The owner's skills that this company's list has under the same name, as actions, and how many the list
+    already chose by itself on the search. Skills the list doesn't have are left out; nothing close is taken."""
+    picks, done = [], 0
+    for skill in list(dict.fromkeys(s.strip() for s in a.value.split(",") if s.strip()))[:MAX_SKILLS]:
+        await delay()
+        try:
+            options = await driver.prompt_options(a.field, skill)
+        except AutoChosen as auto:
+            if norm(auto.label) == norm(skill):
+                done += 1
+            else:
+                await _undo(driver, a.field, auto.label, delay)
+            continue
+        hit = next((o for o in options if o.strip().lower() == skill.lower()), None) \
+            or next((o for o in options if norm(o) and norm(o) == norm(skill)), None)
+        if hit:
+            picks.append(replace(a, op="prompt", value=skill, label=hit))
+    return picks, done
 
 
 def _exact_hit(a: _Action, hit: str) -> bool:
@@ -1177,7 +1211,7 @@ class PlaywrightStepDriver:
 
     async def choose_prompt(self, f: FieldView, search: str, label: str) -> None:
         try:
-            container, _, popup, labels, auto = await self._search(f, search)
+            container, box, popup, labels, auto = await self._search(f, search)
             if auto == label:  # chose the wanted option by itself (round 5)
                 return
             if auto is not None:
@@ -1192,6 +1226,10 @@ class PlaywrightStepDriver:
                 return label in await self._pills(container) or await self._sub_list(popup, label)
             await _poll(picked_or_opened, LISTBOX_TIMEOUT_S)
             if label in await self._pills(container):
+                if f.kind == "multi":  # this list stays open after a choice and would cover the next fields
+                    await self._dismiss(box)
+                    if not await _poll(lambda: _gone(popup), CLOSE_TIMEOUT_S):
+                        await self._click_outside()
                 return
             if _is_source(f) and await self._sub_list(popup, label):  # B1: a group, not an answer
                 await self._choose_leaf(f, container, popup, label)

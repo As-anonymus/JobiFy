@@ -10,7 +10,7 @@ from typing import Literal
 from jobapp.answers import AnswerBank, Question, norm
 
 COVER_LETTER_REQUIRED = "Cover letter required — apply on the company site"
-FillKind = Literal["text", "choice", "multi", "file", "location"]
+FillKind = Literal["text", "choice", "multi", "file", "location", "check"]
 
 # Standard Greenhouse fields and the answer-bank entry each comes from.
 _STANDARD = {"first_name": "First name", "last_name": "Last name", "phone": "Phone number"}
@@ -20,6 +20,40 @@ _ALIASES = ((re.compile(r"\blinkedin\b"), "LinkedIn URL"),
             (re.compile(r"\b(city|location)\b"), "Current location"))
 _KINDS = {"input_text": "text", "textarea": "text", "multi_value_single_select": "choice",
           "multi_value_multi_select": "multi"}
+
+
+# The Education block (a job with "education": "education_required"): its fields are not in the question list, its
+# choices come from Greenhouse's own lists. The owner's answer in that list's words is kept apart from the general one,
+# so an answer for Greenhouse never changes what Workday gets.
+SCHOOL = "School (as Greenhouse lists it)"
+DEGREE = "Degree (as Greenhouse lists it)"
+DISCIPLINE = "Discipline (as Greenhouse lists it)"
+SCHOOL_SOURCES = (SCHOOL, "Education \u2014 School or University", "School or University", "School")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
+YES_NO = ("Yes", "No")
+
+
+@dataclass(frozen=True)
+class EducationLists:
+    """Greenhouse's own names: `schools` are the hits for the owner's saved school."""
+    schools: tuple[str, ...]
+    degrees: tuple[str, ...]
+    disciplines: tuple[str, ...]
+
+
+def saved_school(bank: AnswerBank) -> str:
+    """The owner's school as saved ("" when none is)."""
+    for label in SCHOOL_SOURCES:
+        e = bank.match_exact(Question(label))
+        if e is not None and e.answer.strip():
+            return e.answer.strip()
+    return ""
+
+
+def _bare(school: str) -> str:
+    """A listed school without its short form: "Indian Institute of Technology Delhi (IITD)"."""
+    return norm(re.sub(r"\s*\([^)]*\)\s*$", "", school))
 
 
 @dataclass(frozen=True)
@@ -114,6 +148,46 @@ class _Planner:
                 also = [canon for pattern, canon in _ALIASES if kind == "text" and pattern.search(norm(label))]
                 self.ask(name, "location" if location else kind, q, required, *also)
 
+    def _saved(self, *labels: str) -> str | None:
+        for label in labels:
+            e = self.bank.match_exact(Question(label))
+            if e is not None and e.answer.strip():
+                self.used.append(e.id)
+                return e.answer.strip()
+        return None
+
+    def education(self, lists: EducationLists) -> None:
+        school = saved_school(self.bank)
+        listed = next((s for s in lists.schools if school and norm(school) in (norm(s), _bare(s))), None)
+        if listed:  # only the same name: a near one is another school
+            self._saved(*SCHOOL_SOURCES)
+            self.fills.append(Fill("school--0", "choice", listed, "School"))
+        else:
+            self.unknown.append(Question(SCHOOL, "choice", tuple(dict.fromkeys((*lists.schools, "Other")))))
+        self.ask("degree--0", "choice", Question(DEGREE, "choice", lists.degrees), True, "Degree", exact_only=True)
+        self.ask("discipline--0", "choice", Question(DISCIPLINE, "choice", lists.disciplines), True,
+                 "Field of study", exact_only=True)
+        for field_id, label, workday in (("start-year--0", "Education \u2014 Start year", "Education \u2014 From"),
+                                         ("end-year--0", "Education \u2014 End year", "Education \u2014 To")):
+            year = re.search(r"\b(?:19|20)\d\d\b", self._saved(label, workday) or "")
+            if year:
+                self.fills.append(Fill(field_id, "text", year.group(), label))
+            else:
+                self.unknown.append(Question(label, "date", ("year",)))
+        self.ask("end-month--0", "choice", Question("Education \u2014 End month", "choice", MONTHS), True, exact_only=True)
+
+    def survey_consent(self, company: str) -> None:
+        """The box a form with a voluntary survey requires: ticked only on the owner's own Yes for this company."""
+        text = (f"{company} \u2014 I consent to {company} collecting, storing, and processing my responses to the "
+                "demographic data surveys")
+        answer = self.lookup(Question(text, "choice", YES_NO), exact_only=True)
+        if answer is None:
+            self.unknown.append(Question(text, "choice", YES_NO))
+        elif answer == "Yes":
+            self.fills.append(Fill("gdpr_demographic_data_consent_given_1", "check", "Yes", "Survey consent"))
+        elif self.blocker is None:
+            self.blocker = f"{company} requires consent to its survey data, and your saved answer is No"
+
     def demographic(self, item: dict) -> None:
         options = tuple(str(o.get("label") or "").strip() for o in item.get("answer_options") or [])
         kind = "multi" if item.get("type") == "multi_value_multi_select" else "choice"
@@ -122,7 +196,8 @@ class _Planner:
         self.ask(f"demographic_{item.get('id')}", kind, q, bool(item.get("required")), exact_only=True)
 
 
-def plan_answers(questions_json: dict, bank: AnswerBank, resume: Path, email: str) -> Plan:
+def plan_answers(questions_json: dict, bank: AnswerBank, resume: Path, email: str,
+                 education: EducationLists | None = None) -> Plan:
     p = _Planner(bank)
     for item in questions_json.get("questions") or []:
         p.question(item, resume, email)
@@ -133,4 +208,9 @@ def plan_answers(questions_json: dict, bank: AnswerBank, resume: Path, email: st
             p.question(item, resume, email)
     for item in (questions_json.get("demographic_questions") or {}).get("questions") or []:
         p.demographic(item)
+    if education is not None:
+        p.education(education)
+    if questions_json.get("demographic_questions") and any(
+            c.get("demographic_data_consent_applies") for c in questions_json.get("data_compliance") or []):
+        p.survey_consent((questions_json.get("company_name") or "This company").strip())
     return Plan(tuple(p.fills), tuple(p.unknown), p.blocker, tuple(dict.fromkeys(p.used)))

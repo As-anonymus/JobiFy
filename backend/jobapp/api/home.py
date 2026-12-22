@@ -146,7 +146,11 @@ def home(request: Request, session: Session = Depends(get_session)):
     has_logs = session.scalar(select(ScanLog.id).limit(1)) is not None
     last_synced = session.scalar(select(func.max(ScanLog.at)))
 
+    live = request.app.state.takeovers.live()
+    open_app = session.get(Application, live.app_id) if live is not None and live.app_id > 0 else None
+
     return {
+        "takeover": {"id": open_app.id, "title": open_app.job.title, "company": open_app.job.company} if open_app else None,
         "today": {"applied": today_count("applied"), "mails_sent": today_count("mail_sent"),
                   "needs_review": needs_review, "replies": today_count("replied"), "new_matches": new_matches,
                   "scanned": sum(int(log.stats.get("seen", 0) or 0) for log in today_logs) if has_logs else None,

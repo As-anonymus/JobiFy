@@ -301,3 +301,57 @@ describe("Sign in from the phone", () => {
     expect(screen.queryByRole("button", { name: "Open Mac screen" })).not.toBeInTheDocument();
   });
 });
+
+describe("A job outside the live view", () => {
+  const SITE = { type: "state", state: "live", site: true, url: "https://jobs.example.com/1" };
+
+  test("Open in Chrome window: the live view gives way to I submitted it and Cancel", async () => {
+    const calls = await open({ "POST /api/takeover/7/mac-screen": 204, "POST /api/takeover/7/done": 204 });
+    sock().push(SITE);
+    frame();
+    expect(screen.queryByRole("link", { name: /phone's browser/ })).toBeNull(); // on a computer
+    await userEvent.click(await screen.findByRole("button", { name: "Open in Chrome window" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/takeover/7/mac-screen"]));
+    sock().push({ ...SITE, where: "window" });
+    expect(await screen.findByText(/page is open in Chrome on the Mac/)).toBeInTheDocument();
+    expect(screen.queryByAltText("Live view of the browser tab")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "I submitted it" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Yes, mark applied" }));
+    await waitFor(() => expect(calls).toContainEqual(["POST", "/api/takeover/7/done"]));
+  });
+
+  test("a closed page asks whether it was submitted", async () => {
+    await open();
+    sock().push({ ...SITE, where: "window", closed: true });
+    expect(await screen.findByText("The page was closed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "I submitted it" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
+  test("on a phone the company page also opens in its own browser, and the take over waits", async () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("coarse"), addEventListener() {}, removeEventListener() {} })) as never;
+    try {
+      const calls = await open({ "POST /api/takeover/7/own-browser": 204 });
+      sock().push(SITE);
+      const link = await screen.findByRole("link", { name: "Open in this phone's browser" });
+      expect(link).toHaveAttribute("href", "https://jobs.example.com/1");
+      fireEvent.click(link);
+      await waitFor(() => expect(calls).toContainEqual(["POST", "/api/takeover/7/own-browser"]));
+      sock().push({ ...SITE, where: "phone" });
+      expect(await screen.findByText("Finish it in this phone's browser")).toBeInTheDocument();
+    } finally {
+      window.matchMedia = before;
+    }
+  });
+
+  test("Home and the job lead back to an open take over", async () => {
+    mockFetch({ ...base, "/api/home": { ...HOME_FIXTURE, takeover: { id: 7, title: "Data Engineer", company: "Acme" } } });
+    renderAt("/");
+    expect(await screen.findByRole("link", { name: /Take over is open/ })).toHaveAttribute("href", "/takeover/7");
+    cleanup();
+    mockFetch({ ...base, "/api/applications/7": { ...CARD_92, id: 7, status: "takeover", events: [], description: "" } });
+    renderAt("/job/7");
+    expect(await screen.findByRole("link", { name: "Continue Take over" })).toHaveAttribute("href", "/takeover/7");
+  });
+});

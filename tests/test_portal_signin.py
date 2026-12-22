@@ -157,13 +157,13 @@ async def test_without_the_macs_screen_a_left_sign_in_is_still_abandoned():
     assert abandoned == [True]
 
 
-def test_mac_screen_endpoint_is_for_live_sign_ins_only(owner_client, monkeypatch):
+def test_mac_screen_endpoint_needs_an_open_session(owner_client, monkeypatch):
     async def fake_run(portal, sess):
         pass
 
     app = owner_client.app
     monkeypatch.setattr(app.state.portal_sign_in, "run", fake_run)
-    assert owner_client.post("/api/takeover/5/mac-screen").status_code == 404  # a job's take over
+    assert owner_client.post("/api/takeover/5/mac-screen").status_code == 409  # no take over of that job
     assert owner_client.post(f"/api/takeover/{SIGN_IN['naukri'][0]}/mac-screen").status_code == 409  # none open
     shown = []
 

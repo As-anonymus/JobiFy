@@ -529,6 +529,12 @@ export default function Home() {
   return (
     <div className="screen home">
       <header className="home-head">
+        {data.takeover && (
+          <Link className="to-open" to={`/takeover/${data.takeover.id}`}>
+            <span className="main"><b>Take over is open</b><span className="xs muted">{data.takeover.title} · {data.takeover.company}</span></span>
+            <span className="fold-act" aria-hidden="true">Continue</span>
+          </Link>
+        )}
         <div className="top">
           <h2 className="t-title">{greeting()}{name ? `, ${name}` : ""}</h2>
           <span className={`status-pill ${status.toLowerCase()}`}>

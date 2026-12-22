@@ -63,6 +63,7 @@ async def start(app_id: int, request: Request, session: Session = Depends(get_se
     if site:
         return _start_site(request, session, app, registry, engine)
     sess = TakeoverSession(app.id, apply_portal(app.job), prior_status=app.status,
+                           resume_path=resume_for(session, app.job_id, request.app.state.settings),
                            on_abandon=lambda: _cancel_waiting(engine, registry, app_id, "cancel"))
     registry.add(sess)
     now = now_utc()
@@ -85,6 +86,7 @@ def _start_site(request: Request, session: Session, app: Application, registry: 
     sess = TakeoverSession(app_id, SITE_PORTAL, prior_status=app.status, site=True,
                            allowed_hosts=site_hosts(app.job.external_url or ""),
                            resume_path=resume_for(session, app.job_id, request.app.state.settings),
+                           url=app.job.external_url,
                            on_abandon=lambda: _cancel_waiting(engine, registry, app_id, "cancel"))
     registry.add(sess)
     now = now_utc()
@@ -116,18 +118,36 @@ async def sign_in(portal: str, request: Request) -> dict:
 
 @router.post("/takeover/{app_id}/mac-screen", status_code=204, dependencies=[Depends(require_owner)])
 async def mac_screen(app_id: int, request: Request) -> Response:
-    """Sign in in the real Chrome window on the Mac (at the Mac, or from the phone through Screen Sharing)
+    """Work in the real Chrome window on this computer (at it, or from the phone through Screen Sharing)
     instead of the live view: the window is un-hidden and brought to the front, and the session stays open
-    while the live view is closed. Sign-ins only; a job's take over keeps its live view."""
-    if portal_for(app_id) is None:
-        raise HTTPException(status_code=404, detail=f"Only a site sign-in can move to the {MACHINE}'s screen")
+    while the live view is closed. For a job the window is also made full size."""
+    signing_in = portal_for(app_id) is not None
     sess = request.app.state.takeovers.get(app_id)
     if sess is None or sess.ended:
-        raise HTTPException(status_code=409, detail="This sign-in has ended; start it again")
-    await sess.use_mac_screen()
+        raise HTTPException(status_code=409, detail=f"This {'sign-in' if signing_in else 'take over'} has ended; start it again")
     browser = getattr(request.app.state, "browser", None)
+    if not signing_in:
+        try:
+            await sess.open_window(browser)
+        except RuntimeError:
+            raise HTTPException(status_code=409, detail="The page isn't open yet. Try again in a moment.") from None
+        return Response(status_code=204)
+    await sess.use_mac_screen()
     if browser is not None and hasattr(browser, "show"):
         await browser.show(sess.portal)  # the robot's Chrome hides itself: un-hide it, in front
+    return Response(status_code=204)
+
+
+@router.post("/takeover/{app_id}/own-browser", status_code=204, dependencies=[Depends(require_owner)])
+async def own_browser(app_id: int, request: Request) -> Response:
+    """The owner opened the company's page in this device's own browser: keep the session open until they come
+    back and say whether they submitted it. Company-site jobs only (the others are signed in on this computer)."""
+    sess = request.app.state.takeovers.get(app_id)
+    if sess is None or not sess.is_live:
+        raise HTTPException(status_code=409, detail="This take over has ended; start it again")
+    if not sess.site:
+        raise HTTPException(status_code=409, detail=f"This site is signed in on the {MACHINE}: finish it there")
+    await sess.use_own_browser()
     return Response(status_code=204)
 
 

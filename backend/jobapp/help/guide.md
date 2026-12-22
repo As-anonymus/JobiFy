@@ -120,6 +120,8 @@ Some jobs send you to the company's own careers page. Cards for these show "Appl
 
 For any other site you apply yourself: open the link, or use Take over to drive the page from your phone. Afterwards tap "I submitted it" in Take over, or "Mark applied" on the job.
 
+If the live view is too small to fill in a form, tap "Open in Chrome window" in Take over. The same page opens in a normal full-size Chrome window on the computer JobiFy runs on, and your resume is attached when the site asks for it. You can close JobiFy meanwhile. When you are finished, tap "Take over is open" on Home and then "I submitted it" (it becomes Applied) or Cancel (it goes back to Review). On a phone you can reach that window through screen sharing, or open the company page in the phone's own browser. The window closes after an hour without any change.
+
 ## Workday
 Workday is the careers system many big companies use. The app watches a list of Workday company sites, applies through them, and creates the account on a company's site the first time you apply there. The account password is kept safe on the Mac.
 
