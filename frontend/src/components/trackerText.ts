@@ -15,7 +15,7 @@ const EVENT_TEXT: Record<string, string> = {
   requeued: "Queued again",
   retry_later: "Will retry shortly",
   answered: "Answers sent",
-  needs_answer: "Needs answers",
+  needs_answer: "Needs you",
   invited: "Recruiter invite",
   unskipped: "Restored",
   routed: "Back to Review",

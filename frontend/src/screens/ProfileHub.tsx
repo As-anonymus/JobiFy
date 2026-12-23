@@ -687,6 +687,7 @@ export default function ProfileHub() {
         <SearchProfiles />
         <Resume />
         <SettingsLink to="/profile/answers" title="Answer bank" meta="Saved answers for application questions" />
+        <SettingsLink to="/profile/history" title="My work and education" meta="Corrects what Workday reads from your resume" />
       </HubCard>
       <JobSites home={home.data} conns={conns.data} />
       <EmailAndAi conns={conns} />

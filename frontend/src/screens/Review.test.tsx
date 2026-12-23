@@ -33,7 +33,7 @@ const segment = (name: string) => screen.getByRole("button", { name });
 
 /** Switches to Needs answer and opens a card's answer stepper; returns the sheet. */
 async function openStepper(title: string) {
-  await userEvent.click(await screen.findByRole("button", { name: /^Needs answer/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Needs you/ }));
   await userEvent.click(within(await card(title)).getByRole("button", { name: "Answer questions" }));
   return screen.findByRole("dialog", { name: "Answer questions" });
 }
@@ -233,7 +233,7 @@ describe("Review", () => {
       "POST /api/applications/3/unskip": { ...CARD_NEEDS_ANSWER, status: "needs_answer" },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs you 1" }));
     await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: "Skip" }));
     await waitFor(() => expect(segment("Skipped 1")).toBeInTheDocument());
     // Hold the review refetch, so what shows is where Undo put the card, not the server's list.
@@ -242,7 +242,7 @@ describe("Review", () => {
       String(input) === "/api/review" ? new Promise<Response>(() => {}) : real(input, init));
     await userEvent.click(await within(await screen.findByRole("status")).findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(calls).toContainEqual(["POST", "/api/applications/3/unskip"]));
-    await waitFor(() => expect(segment("Needs answer 1")).toBeInTheDocument());
+    await waitFor(() => expect(segment("Needs you 1")).toBeInTheDocument());
     expect(segment("New 0")).toBeInTheDocument();
     expect(segment("Skipped 0")).toBeInTheDocument();
   });
@@ -253,14 +253,14 @@ describe("Review", () => {
     renderAt("/review");
     await card(CARD_92.job.title);
     expect(segment("New 1")).toHaveAttribute("aria-pressed", "true");
-    expect(segment("Needs answer 2")).toHaveAttribute("aria-pressed", "false");
+    expect(segment("Needs you 2")).toHaveAttribute("aria-pressed", "false");
     expect(segment("Skipped 1")).toBeInTheDocument();
     expect(screen.queryByText("Old Skipped Role")).toBeNull();
     await userEvent.click(segment("Skipped 1"));
     const sk = await card("Old Skipped Role");
     expect(screen.queryByRole("article", { name: CARD_92.job.title })).toBeNull();
     expect(within(sk).queryByRole("button", { name: "Apply" })).toBeNull();
-    await userEvent.click(segment("Needs answer 2"));
+    await userEvent.click(segment("Needs you 2"));
     expect(screen.getAllByRole("article")).toHaveLength(2);
   });
 
@@ -552,7 +552,7 @@ describe("Review", () => {
   test("a needs-answer card has no quick Apply", async () => {
     mockFetch({ ...base, "/api/review": rv([], [CARD_NEEDS_ANSWER]) });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs you 1" }));
     expect(within(await card(CARD_NEEDS_ANSWER.job.title)).queryByRole("button", { name: "Apply" })).toBeNull();
   });
 
@@ -631,9 +631,9 @@ describe("Review", () => {
   test("segmented control switches lists; empty state shows next scan", async () => {
     mockFetch({ ...base, "/api/review": rv([], [CARD_60]) });
     renderAt("/review");
-    expect(await screen.findByRole("button", { name: "Needs answer 1" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Needs you 1" })).toBeInTheDocument();
     expect(await screen.findByText(/^All caught up\. Next scan in \d+ min$/)).toBeInTheDocument();
-    await userEvent.click(segment("Needs answer 1"));
+    await userEvent.click(segment("Needs you 1"));
     expect(screen.getByRole("article", { name: CARD_60.job.title })).toBeInTheDocument();
   });
 
@@ -685,7 +685,7 @@ describe("Review needs answer escape hatches", () => {
       },
     });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: "Needs answer 1" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Needs you 1" }));
     await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: label }));
     await waitFor(() => expect(calls).toContainEqual(["POST", `/api/applications/3/${action}`]));
     await waitFor(() => expect(screen.queryByRole("article", { name: CARD_NEEDS_ANSWER.job.title })).toBeNull());
@@ -779,7 +779,7 @@ describe("Review needs answer escape hatches", () => {
     const inv = { ...CARD_NEEDS_ANSWER, invite: { kind: "form" as const, source: "pro", form_url: "https://forms.example/x", message: "", reply_to: null } };
     mockFetch({ ...base, "/api/review": rv([], [inv]) });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: /Needs answer/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Needs you/ }));
     expect(await screen.findByText("Open form")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Answer questions" })).toBeNull();
   });
@@ -799,7 +799,7 @@ describe("Review state and refreshes", () => {
     });
     renderAt("/review");
     await card(CARD_92.job.title);
-    await userEvent.click(screen.getByRole("button", { name: /^Needs answer/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Needs you/ }));
     await userEvent.type(screen.getByRole("searchbox", { name: "Search jobs" }), "zeta");
     await userEvent.click(within(await openFilters()).getByRole("button", { name: "Hybrid" }));
     await userEvent.keyboard("{Escape}");
@@ -809,7 +809,7 @@ describe("Review state and refreshes", () => {
     await screen.findByRole("heading", { name: CARD_NEEDS_ANSWER.job.title, level: 2 });
     await userEvent.click(screen.getByRole("link", { name: "‹ Back" }));
     expect(await screen.findByRole("heading", { name: "Review" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Needs answer/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^Needs you/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("searchbox", { name: "Search jobs" })).toHaveValue("zeta");
     expect(within(screen.getByRole("group", { name: "Active filters" })).getByRole("button", { name: "Remove Hybrid" })).toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(1);
@@ -887,7 +887,7 @@ describe("Review state and refreshes", () => {
   test("mark applied on a needs-answer card says so", async () => {
     mockFetch({ ...base, "/api/review": rv([], [CARD_NEEDS_ANSWER]), "POST /api/applications/3/mark-applied": { ...CARD_NEEDS_ANSWER, status: "applied" } });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: /^Needs answer/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Needs you/ }));
     await userEvent.click(within(await card(CARD_NEEDS_ANSWER.job.title)).getByRole("button", { name: "Mark applied" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Marked applied");
   });
@@ -986,7 +986,7 @@ describe("finished by hand without a confirmation", () => {
   test("offers Mark applied and Apply again, not an empty question list", async () => {
     const calls = mockFetch({ ...base, "/api/review": rv([], [handDone]), "POST /api/applications/3/apply": { ...handDone, status: "queued" } });
     renderAt("/review");
-    await userEvent.click(await screen.findByRole("button", { name: /^Needs answer/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Needs you/ }));
     const c = await card(handDone.job.title);
     expect(within(c).queryByRole("button", { name: "Answer questions" })).toBeNull();
     expect(within(c).getByText(handDone.last_error)).toBeInTheDocument();

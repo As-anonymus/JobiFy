@@ -85,6 +85,8 @@ class PageState:
     uploading: bool = False  # round 10: an attached file is still uploading (loading dots)
     upload_error: str = ""  # round 10: an error shown on an attached file's item (unobserved)
     field_errors: str = ""  # error text outside the sign-in form
+    errors: tuple[tuple[str, str], ...] = ()  # the Errors panel, item by item: (field label, message)
+    invalid_ids: tuple[str, ...] = ()  # fkit ids of the fields the page marks invalid
     page_error: str = ""  # a tenant limit message (R21)
     success: bool = False
     control_count: int = 0  # shown form controls in the step container (a read_step sanity check)
@@ -209,6 +211,13 @@ _STATE_JS = r"""
     return lab ? 'Check the field ' + text(lab).replace(/\*$/, '') : '';
   }).filter(Boolean);
   out.field_errors = [...new Set([...errs, ...invalid])].join(' ');
+  // The panel's items (live Walmart 2026-12-23): <li><button aria-describedby=H>Error - <label></button><div id=H>.
+  out.errors = all(s.errorItems).filter(shown).map(b => {
+    const hint = document.getElementById(b.getAttribute('aria-describedby') || '');
+    return [text(b).replace(/^Error\s*[-–]?\s*/i, ''), text(hint)];
+  }).filter(e => e[0]);
+  out.invalid_ids = [...new Set(all(s.invalid).map(e => e.closest('[' + s.fkit + ']')).filter(Boolean)
+    .map(w => w.getAttribute(s.fkit)))];
   const messages = all(s.messages + ', ' + s.errors).filter(shown).map(text);
   out.page_error = messages.find(t => re(s.limitRe).test(t)) || '';
   const heading = first(s.successHeading);
@@ -229,7 +238,7 @@ _STATE_ARGS = {
     "verifyPassword": S.AUTH_VERIFY_PASSWORD, "emailChoice": S.EMAIL_SIGN_IN, "consentBox": S.CREATE_ACCOUNT_CHECKBOX, "richText": S.RICH_TEXT,
     "passwordRules": S.PASSWORD_RULES, "signedIn": S.SIGNED_IN_MENU, "containers": S.STEP_CONTAINER_ANY,
     "notContainers": list(S.NOT_STEP_CONTAINERS), "title": S.STEP_TITLE, "loading": S.LOADING_PAGE,
-    "controls": S.STEP_CONTROLS, "honeypot": S.HONEYPOT, "formField": S.FORM_FIELD,
+    "errorItems": S.ERROR_ITEM, "fkit": S.FKIT_ATTR, "controls": S.STEP_CONTROLS, "honeypot": S.HONEYPOT, "formField": S.FORM_FIELD,
     "next": S.NEXT_BUTTON, "uploadDone": S.UPLOAD_DONE, "errors": S.ERROR_TEXT, "invalid": S.INVALID_FIELD,
     "messages": S.MESSAGE_CONTAINERS, "successHeading": S.SUCCESS_MODAL_HEADING,
 }
@@ -299,6 +308,8 @@ class PlaywrightApplyPage:
         data = {k: v for k, v in data.items() if k in _STATE_FIELDS}
         data["success"] = bool(data.get("success")) or self.finalized
         data["file_names"] = tuple(data.get("file_names") or ())
+        data["errors"] = tuple((e[0], e[1]) for e in data.get("errors") or ())
+        data["invalid_ids"] = tuple(data.get("invalid_ids") or ())
         return PageState(**data)
 
     async def _click(self, selector: str, what: str, root: str = "") -> None:

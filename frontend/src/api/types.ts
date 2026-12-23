@@ -409,3 +409,12 @@ export interface Connections {
   gmail: { connected: boolean; can_send?: boolean };
   workday_tenants: { tenant: string; has_password: boolean }[];
 }
+
+/** The owner's jobs and schools (Profile › My work and education). Dates: YYYY-MM for jobs, YYYY for schools. */
+export interface WorkItem {
+  title: string; company: string; location: string; start: string; end: string; current: boolean; description: string;
+}
+export interface EducationItem {
+  school: string; degree: string; field: string; start: string; end: string; grade: string;
+}
+export interface WorkHistory { work: WorkItem[]; education: EducationItem[] }

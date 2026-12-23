@@ -25,6 +25,9 @@ What gets filled (the brief, amended by the owner's rulings):
 - Round 11 (owner decision): Work Experience's "I currently work here" checkbox is a profile question,
   not consent. Only the first entry's box is ticked, when the bank says Yes; its To is then never filled
   (ticking removes it; the outcome asks for a reread), and asked if it is still required after the tick.
+- My Experience (owner decision 2026-12-23): when the owner saved their work and education (history.py), each entry
+  is matched to one saved item (experience.py) and every differing field is corrected, filled or not, optional or
+  not. An entry that could be several saved items is asked. Without saved items the rules above apply.
 - A required field read_step cannot use (kind "unsupported"), or several repeating entries taking one
   saved answer, make the step `unsupported` before anything is written.
 """
@@ -40,11 +43,12 @@ from pathlib import Path
 from typing import Literal, NamedTuple, Protocol, runtime_checkable
 
 from playwright.async_api import Error as PlaywrightError
+from rapidfuzz import fuzz
 
-from jobapp.answers import AnswerBank, Question, Resolved, norm
+from jobapp.answers import AnswerBank, Question, Resolved, map_option, norm
 from jobapp.models import AnswerEntry
 from jobapp.portals.naukri.chatbot import ACTION_TIMEOUT_MS, POLL_SECONDS, TYPE_DELAY_MS, Delay
-from jobapp.portals.workday import selectors as S
+from jobapp.portals.workday import experience, selectors as S
 
 # "unsupported": a field read_step cannot use (e.g. a radio group); fill_step refuses it when required.
 Kind = Literal["text", "number", "choice", "multi", "checkbox", "date", "file", "unsupported"]
@@ -57,6 +61,7 @@ CLOSE_TIMEOUT_S = 2.0
 READ_PAUSE_SECONDS = (0.3, 0.8)  # read_step: between opening dropdowns
 CONSENT_TEXT_MAX = 1500
 YES_NO = ("Yes", "No")
+PASTE_OVER = 300  # characters
 
 
 @dataclass(frozen=True)
@@ -68,6 +73,7 @@ class FieldView:
     required: bool
     value: str  # "" when empty; checkbox "true" when ticked; prompt: selected pills joined by ", "
     section: str = ""  # the section heading (h4) the field sits under, "" when none
+    rejected: bool = False  # Save and Continue refused its value: written again, never kept
 
 
 @dataclass(frozen=True)
@@ -371,17 +377,39 @@ def _ask(f: FieldView, text: str) -> Question:
 
 
 def require_fields(step: StepView, names) -> tuple[StepView, int]:
-    """The step with the fields Workday's Save and Continue called required (by label) marked required,
-    and how many were found: an optional-looking field that is in fact required is then filled from the
-    bank or asked, like any required field (B2)."""
+    """The step with the fields Workday's Save and Continue called required (by label) marked required, and how
+    many were found and can still be filled: one that looked optional, or a question that only appeared after
+    another was answered (live Walmart: already marked required, still empty). It is then filled from the bank
+    or asked, like any required field (B2)."""
     wanted = {norm(n) for n in names}
     found = 0
     fields = []
     for f in step.fields:
-        if norm(f.label) in wanted and not f.required:
+        if norm(f.label) in wanted and (not f.required or not f.value.strip()):
             f, found = replace(f, required=True), found + 1
         fields.append(f)
     return replace(step, fields=tuple(fields)), found
+
+
+def reject_fields(step: StepView, labels, ids=()) -> tuple[StepView, tuple[FieldView, ...]]:
+    """The step with the fields whose value Save and Continue refused marked so, and those fields. Labels repeat
+    ("From" in every job): the ones the page itself marks invalid (`ids`) decide when there are any."""
+    wanted = {norm(x) for x in labels}
+    hits = [f for f in step.fields if norm(f.label) in wanted and f.kind not in ("file", "multi", "unsupported")]
+    marked = [f for f in hits if f.automation_id in ids]
+    hit = {f.automation_id for f in marked or hits}
+    fields = tuple(replace(f, rejected=True) if f.automation_id in hit else f for f in step.fields)
+    return replace(step, fields=fields), tuple(f for f in fields if f.rejected)
+
+
+def ask_fields(step: StepView, fields, bank: AnswerBank, company: str = "") -> tuple[Question, ...]:
+    """Questions for refused fields, worded so the answer reaches the same field on the next try."""
+    wanted = experience.match(step, bank).wanted
+    out = {}
+    for f in fields:
+        q = _ask(f, wanted[f.automation_id].question if f.automation_id in wanted else question_text(f, step, company))
+        out.setdefault(norm(q.text), q)
+    return tuple(out.values())
 
 
 def _saved(bank: AnswerBank, text: str, exact: bool) -> AnswerEntry | None:
@@ -477,11 +505,13 @@ def parse_date(raw: str) -> tuple[int, int, int] | None:
 @dataclass(frozen=True)
 class _Action:
     field: FieldView
-    op: Literal["type", "clear", "choose", "prompt", "check", "date", "source", "attach", "skills"]
+    op: Literal["type", "clear", "choose", "prompt", "check", "date", "source", "attach", "skills", "uncheck"]
     value: str = ""  # text to type, option to choose, or the prompt's search text
     entry_id: int | None = None
     label: str = ""  # prompt: the option to pick, known after the search
     day_month_year: tuple[int, int, int] | None = None
+    question: str = ""  # My Experience: what to ask when the saved value is not on a prompt's list
+    old: str = ""  # a prompt's wrong value, removed before the right one is chosen
 
 
 class _Unknown(NamedTuple):
@@ -601,14 +631,83 @@ def _decide(f: FieldView, text: str, bank: AnswerBank, codes: set[str]) -> _Deci
     return _fill_empty(f, text, bank, exact)
 
 
+# A degree's level, for lists that name levels only ("Bachelors") while the owner saved "B.Tech".
+_DEGREE_LEVELS = (
+    (re.compile(r"^(b ?tech|b ?e|b ?sc|b ?com|b ?c ?a|b ?b ?a|b ?a|b ?s|bachelor\w*)\b"), re.compile(r"\bbachelor", re.I)),
+    (re.compile(r"^(m ?b ?a|master\w* of business)\b"), re.compile(r"\bmba\b|business administration", re.I)),
+    (re.compile(r"^(m ?tech|m ?e|m ?sc|m ?s|m ?c ?a|m ?a|m ?com|master\w*)\b"), re.compile(r"\bmaster", re.I)),
+    (re.compile(r"^(ph ?d|doctor\w*)\b"), re.compile(r"\bdoctor|\bph\.?d", re.I)),
+)
+
+
+def _saved_option(w: experience.Wanted, value: str, options: tuple[str, ...]) -> str | None:
+    """The list's option for a saved value; for a degree also the only option of its level."""
+    if (opt := map_option(value, options)) is not None:
+        return opt
+    if w.attr == "degree":
+        for mine, theirs in _DEGREE_LEVELS:
+            if mine.search(norm(value)):
+                hits = [o for o in options if theirs.search(o)]
+                return hits[0] if len(hits) == 1 else None
+    return None
+
+
+def _decide_saved(f: FieldView, w: experience.Wanted, bank: AnswerBank):
+    """My Experience: how to make the field say what the owner saved. False: nothing saved for it, so the usual
+    rules apply. An answer given when Workday refused the saved value wins over it."""
+    said = bank.match_exact(Question(w.question))
+    value = said.answer.strip() if said is not None else str(w.value).strip()
+    if not value:
+        return False
+    entry_id = said.id if said is not None else None
+    ask = _Unknown(_ask(f, w.question)) if f.required or f.rejected else None
+    now = "" if f.rejected else f.value.strip()
+    if f.kind in ("text", "number"):
+        if w.attr in ("start", "end") and "-" in value:
+            return False  # a month in a plain box: no known format
+        if now and (experience.same_text(now, value)
+                    or (w.attr == "description" and fuzz.token_set_ratio(norm(now), norm(value)) >= 90)):
+            return None
+        return _Action(f, "type", value, entry_id)
+    if f.kind == "date":
+        dmy = parse_date_answer(value, date_granularity(f))
+        if dmy is None:
+            return ask if not now else None  # saved less exactly than the widget needs
+        shown = [int(p) for p in re.split(r"\D+", now) if p]
+        size = {"date": 3, "month": 2, "year": 1}[date_granularity(f)]
+        return None if shown == list(dmy)[-size:] else _Action(f, "date", entry_id=entry_id, day_month_year=dmy)
+    if f.kind == "choice" and f.options:
+        opt = _saved_option(w, value, f.options)
+        if opt is None and w.attr == "degree" and len(bank.history.education) == 1:
+            if (r := _resolve(bank, Question(BANK_QUESTION["degree"], "choice", f.options), False)) is not None:
+                opt, entry_id = str(r.value), r.entry_id
+        if opt is None:
+            return ask
+        return None if now == opt else _Action(f, "choose", opt, entry_id)
+    if f.kind == "choice":
+        if now and (experience.same_text(now, value) or fuzz.ratio(norm(now), norm(value)) >= experience.CLOSE):
+            return None
+        return _Action(f, "prompt", value, entry_id, question=w.question, old=f.value.strip())
+    return False
+
+
 def _plan(step: StepView, bank: AnswerBank, company: str, tenant: str = ""):
     codes = {_code_digits(f.value) for f in step.fields if field_key(f) == COUNTRY_CODE_KEY and f.value}
     if e := _saved(bank, BANK_QUESTION[COUNTRY_CODE_KEY], False):
         codes.add(_code_digits(e.answer))
     actions, unknown, unsupported = [], [], []
-    current = _current_job(step, bank, company)
+    mine = experience.match(step, bank)
+    unknown += mine.asks
+    current = None if mine.wanted else _current_job(step, bank, company)
     entry = current[0].automation_id.split("--", 1)[0] if current else None
     for i, f in enumerate(step.fields):
+        w = mine.wanted.get(f.automation_id)
+        if is_current_job_box(f) and w is not None:  # the owner said which job is the current one
+            if bool(f.value) != bool(w.value):
+                actions.append((i, _Action(f, "check" if w.value else "uncheck")))
+            continue
+        if f.automation_id.split("--", 1)[0] in mine.current and field_key(f) == END_DATE_KEY:
+            continue  # the current job has no end: ticking its box removes To
         if is_current_job_box(f):  # round 11: tick only the current job's box; never untick
             if current and f is current[0] and not f.value:
                 actions.append((i, _Action(f, "check", entry_id=current[1].entry_id)))
@@ -626,7 +725,11 @@ def _plan(step: StepView, bank: AnswerBank, company: str, tenant: str = ""):
                 else:
                     unsupported.append(f"{company or 'The employer'} asks for another file: '{f.label}'")
             continue
-        d = _decide(f, question_text(f, step, company), bank, codes)
+        d = _decide_saved(f, w, bank) if w is not None else False
+        if f.rejected:  # Workday refused what is there: as good as empty
+            f = replace(f, value="", required=True)
+        if d is False:
+            d = _decide(f, question_text(f, step, company), bank, codes)
         if isinstance(d, _Unknown) and (alt := previous_work_question(f, company, tenant)):
             d2 = _decide(f, alt, bank, codes)  # owner decision A: the seeded answer
             d = d2 if isinstance(d2, _Action) else d
@@ -698,9 +801,13 @@ async def _apply(driver: StepDriver, a: _Action) -> None:
     elif a.op == "choose":
         await driver.choose_option(a.field, a.value)
     elif a.op == "prompt":
+        if a.old:
+            await driver.remove_pill(a.field, a.old)
         await driver.choose_prompt(a.field, a.value, a.label)
     elif a.op == "check":
         await driver.check(a.field)
+    elif a.op == "uncheck":
+        await driver.uncheck(a.field)
     elif a.op == "date" and a.day_month_year:
         await driver.set_date(a.field, *a.day_month_year)
     elif a.op == "attach":
@@ -755,7 +862,7 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
             # A prompt's options exist only after a search: look first (nothing is selected), so an
             # answer matching no option is asked before anything on the step is filled.
             await delay()
-            text = question_text(a.field, step, company)
+            text = a.question or question_text(a.field, step, company)
             try:
                 options = await driver.prompt_options(a.field, a.value)
             except AutoChosen as auto:  # round 5: accept it only when it is exactly the answer, else undo
@@ -770,6 +877,8 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
                 continue
             if len(options) == 1:  # round 7: a lone result is taken only when it is exactly the answer
                 label = options[0] if _exact_hit(a, options[0]) else None
+            elif a.question:
+                label = map_option(a.value, options)
             else:
                 r = _resolve(bank, Question(text, "choice", options), is_consent(a.field))
                 label = r.value if r is not None else (
@@ -924,8 +1033,11 @@ class PlaywrightStepDriver:
         try:
             await box.click(timeout=ACTION_TIMEOUT_MS)
             await box.fill("", timeout=ACTION_TIMEOUT_MS)
-            await box.press_sequentially(value, delay=random.randint(*TYPE_DELAY_MS),
-                                         timeout=ACTION_TIMEOUT_MS + len(value) * TYPE_DELAY_MS[1])
+            if len(value) > PASTE_OVER:  # a job description: pasted, as a person would
+                await box.fill(value, timeout=ACTION_TIMEOUT_MS)
+            else:
+                await box.press_sequentially(value, delay=random.randint(*TYPE_DELAY_MS),
+                                             timeout=ACTION_TIMEOUT_MS + len(value) * TYPE_DELAY_MS[1])
             got = await box.input_value(timeout=ACTION_TIMEOUT_MS)
             await box.blur(timeout=ACTION_TIMEOUT_MS)
         except PlaywrightError as e:
@@ -1261,23 +1373,29 @@ class PlaywrightStepDriver:
             raise FillError(f"Could not choose '{leaf}' under '{group}' for '{f.label}'")
 
     async def check(self, f: FieldView) -> None:
+        await self._tick(f, True)
+
+    async def uncheck(self, f: FieldView) -> None:
+        await self._tick(f, False)
+
+    async def _tick(self, f: FieldView, on: bool) -> None:
         wrapper = self._wrapper(f.automation_id)
         box = wrapper.locator(S.CHECKBOX).first
 
-        async def ticked():
-            return await box.is_checked() or await box.get_attribute("aria-checked") == "true"
+        async def done():
+            return (await box.is_checked() or await box.get_attribute("aria-checked") == "true") is on
         try:
-            if await ticked():
+            if await done():
                 return
             try:
                 await box.click(timeout=ACTION_TIMEOUT_MS)
             except PlaywrightError:  # a styled box may cover the input: its label toggles it too
                 bid = await box.get_attribute("id")
                 await wrapper.locator(f"label[for={_q(bid or '')}]").first.click(timeout=ACTION_TIMEOUT_MS)
-            if not await _poll(ticked, CLOSE_TIMEOUT_S):
-                raise FillError(f"Could not tick '{f.label}'")
+            if not await _poll(done, CLOSE_TIMEOUT_S):
+                raise FillError(f"Could not {'tick' if on else 'untick'} '{f.label}'")
         except PlaywrightError as e:
-            raise FillError(f"Could not tick '{f.label}'") from e
+            raise FillError(f"Could not {'tick' if on else 'untick'} '{f.label}'") from e
 
     async def attach_file(self, f: FieldView, path: str) -> None:
         """Round 9: put exactly one file (the resume, byte for byte) on the field's file input, then wait

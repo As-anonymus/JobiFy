@@ -180,6 +180,18 @@ describe("JobDetails", () => {
     expect(screen.getByText(/Applied · naukri — Applied via Naukri/)).toBeInTheDocument();
   });
 
+  test("a job that needs you says why; without questions it can be applied to again", async () => {
+    await openDetails({ ...NEEDS, last_error: "Workday did not accept 'Job Title': Too long." });
+    expect(screen.getByText("2 questions · Workday did not accept 'Job Title': Too long.")).toBeInTheDocument();
+    const calls = await openDetails(
+      { ...NEEDS, pending_questions: [], last_error: "Workday could not load the page" },
+      { "POST /api/applications/5/apply": { ...NEEDS, status: "queued" } });
+    expect(screen.getByRole("region", { name: "Needs you" })).toHaveTextContent("Workday could not load the page");
+    noButton("Answer questions");
+    await userEvent.click(button("Apply again"));
+    await waitFor(() => expect(calls.filter((c) => c[0] === "POST").map((c) => c[1])).toEqual(["/api/applications/5/apply"]));
+  });
+
   test("apply confirm sheet calls apply once", async () => {
     const calls = await openDetails(MATCHED, { "POST /api/applications/5/apply": { ...MATCHED, status: "queued" } });
     await userEvent.click(button("Apply"));

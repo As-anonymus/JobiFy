@@ -147,3 +147,13 @@ def test_me_name_comes_from_the_answer_bank(client, fake_google, session):
         entry.answer = answer
     session.commit()
     assert client.get("/api/me").json()["name"] == "Jane Doe"
+
+
+def test_sign_in_from_localhost_moves_to_the_address_google_returns_to(settings, engine):
+    """The sign-in cookie set on localhost isn't sent to 127.0.0.1, where Google comes back."""
+    from fastapi.testclient import TestClient
+    from jobapp.main import create_app
+
+    with TestClient(create_app(settings, engine=engine), base_url="http://localhost:8000") as c:
+        r = c.get("/auth/login", follow_redirects=False)
+    assert r.status_code in (302, 307) and r.headers["location"] == "http://127.0.0.1:8000/auth/login"
