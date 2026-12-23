@@ -16,6 +16,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import or_, select
 
+from jobapp.answers import norm
 from jobapp import gmail, net
 from jobapp import workday_accounts
 from jobapp.browser import BrowserManager, open_page
@@ -33,7 +34,8 @@ from jobapp.portals.workday.apply_page import (
     ApplyPage, FlowError, PageState, PlaywrightApplyPage, is_submit_wording, job_page_url, requisition_of,
     same_requisition,
 )
-from jobapp.portals.workday.form import FieldView, FillError, StepView, fill_step, require_fields
+from jobapp.portals.workday.form import (FieldView, FillError, StepView, ask_fields, fill_step, reject_fields,
+                                          require_fields)
 from jobapp.portals.workday.parse import parse_detail, parse_jobs
 from jobapp.portals.workday.urls import WorkdaySite, parse_careers_url
 from jobapp.timeutil import now_utc
@@ -76,7 +78,8 @@ SUBMIT_MARGIN_S = 15.0  # Submit only with SUCCESS_TIMEOUT_S + this left before 
 GMAIL_WAIT_S = 180.0  # find_verification_link's wait, shortened to fit the deadline
 GMAIL_MARGIN_S = 15.0
 VERIFY_SETTLE_S = 3.0  # after opening a verification link: time for an error to show
-MAX_STEPS = 12
+MAX_STEPS = 16  # form steps, and the passes a refused step takes
+STALE_ERRORS_S = 3.0  # the last try's error panel may stay up for a moment after Save and Continue
 VERIFY_LOOKBACK = timedelta(days=1)  # sign-in asks to verify: the mail may have come with the sign-up
 # Sign-in refused: the account may have been made while Gmail was disconnected and never verified.
 SIGNUP_LOOKBACK = timedelta(days=7)
@@ -442,10 +445,36 @@ class WorkdayAdapter:
 _REQUIRED_ERROR = re.compile(r"The field (.+?) is required and must have a value", re.I)
 
 
+_CHECK_FIELD = re.compile(r"Check the field (.+?)(?= Check the field |$)")
+
+
 @dataclass(frozen=True)
-class _Missed:
-    """Save and Continue named required fields the step left empty (B2)."""
-    names: list[str]
+class _Refused:
+    """Save and Continue kept the step: required fields it left empty (B2), and values Workday did not accept
+    (often its own reading of the resume), each with Workday's message."""
+    required: tuple[str, ...]
+    rejected: tuple[tuple[str, str], ...]
+    ids: tuple[str, ...]  # the fields the page marks invalid
+    text: str  # the whole panel, for a reason
+
+    @property
+    def keys(self) -> set[tuple[str, str]]:
+        return {("required", norm(n)) for n in self.required} | {("rejected", norm(n)) for n, _ in self.rejected}
+
+    @property
+    def labels(self) -> list[str]:
+        return [*self.required, *(n for n, _ in self.rejected)]
+
+
+def _refused_by(st: PageState) -> _Refused | None:
+    """What the error panel is about, or None when it names no field."""
+    required = tuple(_required_names(st.field_errors))
+    named = {norm(n) for n in required}
+    items = [(label, message) for label, message in st.errors if not _REQUIRED_ERROR.search(message)]
+    if not items and not st.errors:
+        items = [(m.strip(), "") for m in _CHECK_FIELD.findall(st.field_errors)]
+    rejected = tuple(dict.fromkeys((label, message) for label, message in items if norm(label) not in named))
+    return _Refused(required, rejected, st.invalid_ids, st.field_errors) if required or rejected else None
 
 
 def _required_names(errors: str) -> list[str]:
@@ -766,7 +795,8 @@ class _ApplyRun:
             if stop := await self._next(st, PARSE_TIMEOUT_S):
                 return stop
         reread: set[str] = set()  # steps already read again after a tick (once each)
-        missed: dict[str, list[str]] = {}  # B2: step → fields Save and Continue said were required (once each)
+        tried: dict[str, set] = {}  # step → what Save and Continue refused and was filled again (once each)
+        refused: _Refused | None = None  # what the last Save and Continue refused, to put right on this pass
         for _ in range(MAX_STEPS):
             st = await self._until(_ready, STATE_TIMEOUT_S)
             if st.captcha:
@@ -792,10 +822,15 @@ class _ApplyRun:
                 return await self._submit(st, step)
             if form_step and not step.fields:  # rendered, but read_step missed them (round 3)
                 return self._fail(f"Could not read the fields on '{step.title or st.title}'; not continued")
-            if names := missed.get(st.container):
-                step, found = require_fields(step, names)
-                if not found:  # not among the fields read: nothing to fill or ask
-                    return self._fail(f"{self.company} needs: {', '.join(names)}")
+            if refused is not None:
+                again, refused = refused, None
+                if again.keys <= tried.get(st.container, set()):  # filled again and still refused: the owner's turn
+                    return self._ask_refused(step, again)
+                tried.setdefault(st.container, set()).update(again.keys)
+                step, found = require_fields(step, again.required)
+                step, bad = reject_fields(step, [n for n, _ in again.rejected], again.ids)
+                if not found and not bad:  # not among the fields read: nothing to fill or ask
+                    return self._ask_refused(step, again)
             outcome = await self.page.fill_step(step, self.bank, self.ad._apply_delay, self.company,
                                                 self.site.tenant, resume=str(self.resume))
             self._use(outcome.filled)
@@ -808,13 +843,22 @@ class _ApplyRun:
                     return self._fail(f"The {step.title or st.title} step kept changing after it was filled")
                 reread.add(st.container)
                 continue
-            stop = await self._next(st, NEXT_TIMEOUT_S, missed=st.container not in missed)
-            if isinstance(stop, _Missed):  # B2: fill (or ask) those fields, then Save and Continue again
-                missed[st.container] = stop.names
+            stop = await self._next(st, NEXT_TIMEOUT_S, refusable=True)
+            if isinstance(stop, _Refused):  # fill (or ask) those fields, then Save and Continue again
+                refused = stop
                 continue
             if stop:
                 return stop
         return self._fail(f"More than {MAX_STEPS} application steps on {self.company}")
+
+    def _ask_refused(self, step: StepView, refused: _Refused) -> ApplyResult:
+        """Ask about the refused fields only, with Workday's own message; a failure when none is on the step."""
+        _, fields = reject_fields(step, refused.labels, refused.ids)
+        if not fields:
+            return self._fail(f"{self.company} needs: {', '.join(refused.required)}" if refused.required else refused.text)
+        why = "; ".join(f"'{label}': {message}" if message else f"'{label}'" for label, message in refused.rejected)
+        reason = f"Workday did not accept {why}" if why else f"Workday still asks for: {', '.join(refused.required)}"
+        return ApplyResult("needs_answer", questions=ask_fields(step, fields, self.bank, self.company), reason=reason)
 
     def _other_resume(self, st: PageState) -> ApplyResult | None:
         """Every file the step shows must be the owner's resume. On Review, no name shown is logged."""
@@ -842,26 +886,28 @@ class _ApplyRun:
             await asyncio.sleep(POLL_SECONDS)
             st = await self.page.state()
 
-    async def _next(self, st: PageState, timeout_s: float, missed: bool = False) -> ApplyResult | _Missed | None:
+    async def _next(self, st: PageState, timeout_s: float, refusable: bool = False) -> ApplyResult | _Refused | None:
         """Save and Continue, then wait for the next step's container (the heading changes first).
-        `missed`: required-field errors come back as _Missed (the step is read and filled again) rather
+        `refusable`: errors about fields come back as _Refused (the step is read and filled again) rather
         than as a failure."""
         if is_submit_wording(st.next_text):  # R20
             return self._fail(f"Workday shows Submit on '{st.title}', which is not the Review step; not submitted")
         if stop := await self._uploads_finished():
             return stop
-        before = st.container
+        before, old = st.container, (await self.page.state()).field_errors
         await self.page.click_next()
+        clock = asyncio.get_running_loop().time
+        fresh = clock() + STALE_ERRORS_S
         after = await self._until(
-            lambda s: (_ready(s) and s.container != before) or (s.field_errors and not s.loading) or s.page_error,
-            timeout_s)
+            lambda s: (_ready(s) and s.container != before) or s.page_error
+            or (s.field_errors and not s.loading and (s.field_errors != old or clock() >= fresh)), timeout_s)
         if _ready(after) and after.container != before:
             return None
+        if refusable and (what := _refused_by(after)) is not None:
+            log.info("Workday apply for %s: %d field(s) refused on '%s'; putting them right", self.company,
+                     len(what.labels), st.title)
+            return what
         if names := _required_names(after.field_errors):  # round 3: "<company> needs: X, Y"
-            if missed:
-                log.info("Workday apply for %s: %d field(s) turned out required; filling them", self.company,
-                         len(names))
-                return _Missed(names)
             return self._fail(f"{self.company} needs: {', '.join(names)}")
         return self._fail(after.field_errors or after.page_error or f"Workday did not move past '{st.title}'")
 

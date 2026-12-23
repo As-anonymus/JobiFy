@@ -569,3 +569,49 @@ class GreenhouseCompanyOut(BaseModel):
     fail_streak: int
     last_error: str
     created_at: datetime
+
+
+class _HistoryItem(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+
+_YearMonth = Annotated[str, Field(pattern=r"^(\d{4}-(0[1-9]|1[0-2]))?$")]
+_Year = Annotated[str, Field(pattern=r"^(\d{4})?$")]
+
+
+class WorkItem(_HistoryItem):
+    title: str = Field(min_length=1, max_length=200)
+    company: str = Field(min_length=1, max_length=200)
+    location: str = Field(default="", max_length=200)
+    start: _YearMonth = ""
+    end: _YearMonth = ""
+    current: bool = False
+    description: str = Field(default="", max_length=4000)
+
+    @model_validator(mode="after")
+    def _dates(self):
+        if self.current:
+            self.end = ""
+        if self.start and self.end and self.end < self.start:
+            raise ValueError("The end is before the start")
+        return self
+
+
+class EducationItem(_HistoryItem):
+    school: str = Field(min_length=1, max_length=200)
+    degree: str = Field(default="", max_length=200)
+    field: str = Field(default="", max_length=200)
+    start: _Year = ""
+    end: _Year = ""
+    grade: str = Field(default="", max_length=50)
+
+    @model_validator(mode="after")
+    def _dates(self):
+        if self.start and self.end and self.end < self.start:
+            raise ValueError("The end is before the start")
+        return self
+
+
+class HistoryBody(BaseModel):
+    work: list[WorkItem] = Field(default_factory=list, max_length=20)
+    education: list[EducationItem] = Field(default_factory=list, max_length=20)

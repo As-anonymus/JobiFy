@@ -9,6 +9,7 @@ import type { ApplicationCard, Home, Review as ReviewData } from "../api/types";
 import { postingUrl, ReviewCard } from "../components/JobCard";
 import { AnswerStepper, type Answers, type QuestionAnswer } from "../components/AnswerStepper";
 import { InviteActions } from "../components/InviteActions";
+import { hasQuestions, needsWhy } from "../components/needs";
 import { Segmented } from "../components/Segmented";
 import { Sheet } from "../components/Sheet";
 import { fillsForm, TakeoverButton } from "../components/TakeoverButton";
@@ -26,7 +27,7 @@ function NeedsAnswer({ card, busy, onAnswer, onAction }: { card: ApplicationCard
       <button type="button" className="btn" disabled={busy} onClick={() => onAction("skip")}>Skip</button>
       <button type="button" className="btn" disabled={busy} onClick={() => onAction("mark-applied")}>Mark applied</button>
       <TakeoverButton card={card} className="btn" />
-      {card.pending_questions.length > 0 ? (
+      {hasQuestions(card) ? (
         <button type="button" className="btn pri" disabled={busy} onClick={onAnswer}>Answer questions</button>
       ) : (
         // Finished by hand with no confirmation seen: nothing to answer. Mark applied if it went through.
@@ -436,7 +437,7 @@ export default function Review() {
         onChange={setSeg}
         options={[
           { value: "ready", label: "New", count: shown.ready.length },
-          { value: "needs_answer", label: "Needs answer", count: shown.needs_answer.length },
+          { value: "needs_answer", label: "Needs you", count: shown.needs_answer.length },
           { value: "saved", label: "Saved", count: shown.saved.length },
           { value: "skipped", label: "Skipped", count: shown.skipped.length },
         ]}
@@ -452,7 +453,7 @@ export default function Review() {
             rail={seg === "needs_answer" ? "needs" : seg === "skipped" ? "idle" : undefined}
             note={seg === "saved" ? `Saved ${relativeTime(c.saved_at ?? c.updated_at)} ago${c.status === "skipped" ? " · skipped" : ""}`
               : seg === "skipped" ? `${c.last_error?.startsWith("Job closed") ? "Closed by the employer" : "Skipped"} · ${relativeTime(c.updated_at)} ago`
-              : c.status === "needs_answer" && c.pending_questions.length === 0 && c.last_error ? c.last_error : twinNote(c)}
+              : c.status === "needs_answer" && c.last_error ? needsWhy(c) : twinNote(c)}
             action={seg === "skipped" ? null : <><SaveButton card={c} />{seg === "needs_answer" ? null : quickAction(c)}</>}
             onMore={c.status !== "skipped" || postingUrl(c) ? () => setMenuFor(c.id) : undefined}
           >

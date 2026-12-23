@@ -96,3 +96,9 @@ def test_every_line_carries_the_date_and_time(tmp_path):
     lines = next(tmp_path.iterdir()).read_text(encoding="utf-8").splitlines()
     assert len(lines) == 3 and all(re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", line) for line in lines)
     assert "GET /api/home" in lines[0] and "jobapp.scanner: no internet" in lines[2]
+
+
+def test_the_apps_own_info_lines_are_kept_and_other_libraries_stay_quiet():
+    cfg = logs.config()
+    assert cfg["loggers"]["jobapp"] == {"level": "INFO"}  # no handler of its own: each line is written once
+    assert cfg["root"] == {"handlers": ["app"], "level": "WARNING"}

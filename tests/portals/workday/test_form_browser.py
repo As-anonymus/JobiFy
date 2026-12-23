@@ -12,8 +12,10 @@ import pytest
 from playwright.async_api import async_playwright
 
 from jobapp.answers import AnswerBank, Question
+from jobapp.history import Education, History, Work
 from jobapp.models import AnswerEntry
 from jobapp.portals.workday import form
+from jobapp.portals.workday.apply_page import PlaywrightApplyPage
 from jobapp.portals.workday.form import FieldView, FillError, FillOutcome, read_step, fill_step
 from helpers import FIXTURES, no_sleep
 
@@ -1146,3 +1148,55 @@ async def test_source_group_with_nothing_usable_stops_the_step(page):
     out = await fill_step(page, step, AnswerBank([*NAMES, prev]), no_sleep, company="Haleon")
     assert out.unsupported and "lists nothing to choose" in out.unsupported
     assert await source_pills(page) == []
+
+
+async def test_my_experience_is_corrected_from_the_saved_work_and_education(page):
+    """The real page: what Workday read from the resume gives way to what the owner saved."""
+    await load(page, "07_my_experience.html")
+    await page.evaluate(SPIN_JS, True)
+    what = "Built the ranking service. " * 20
+    bank = AnswerBank([], History(
+        work=(Work("Senior Engineer", "Acme Labs", "Pune", "2021-07", "", True, what),),
+        education=(Education("Example Institute", "B.Tech", "Computer Science"),)))
+    out = await fill_step(page, await read(page), bank, no_sleep)
+    assert out.unsupported is None and out.unknown == ()
+    assert await value(page, "#workExperience-185--jobTitle") == "Senior Engineer"
+    assert await value(page, "#workExperience-185--companyName") == "Acme Labs"
+    assert await value(page, "#workExperience-185--location") == "Pune"
+    assert await value(page, "#workExperience-185--roleDescription") == what.strip()
+    assert await value(page, "#education-191--schoolName") == "Example Institute"
+    assert await text(page, "#education-191--degree") == "Bachelors"
+    pills = page.locator('[data-automation-id="formField-fieldOfStudy"] [data-automation-id="selectedItem"]')
+    assert await pills.all_inner_texts() == ["Computer Science"]
+    # Read again, nothing is left to correct.
+    again = await fill_step(page, await read(page), bank, no_sleep)
+    assert again.unknown == () and not again.reread
+
+
+async def test_a_box_ticked_by_the_resume_can_be_unticked(page):
+    await load(page, "20_haleon_currently_work_here.html")
+    box = page.locator('[data-fkit-id="workExperience-1--currentlyWorkHere"] input[type="checkbox"]')
+    f = by_key(await read(page))["currentlyWorkHere"]
+    driver = form.PlaywrightStepDriver(page)
+    await driver.check(f)
+    assert await box.is_checked()
+    await driver.uncheck(f)
+    assert not await box.is_checked()
+    await driver.uncheck(f)
+    assert not await box.is_checked()
+
+
+ERRORS_HTML = """<main><div data-automation-id="errorHeading"><ul>
+ <li><button aria-describedby="h1">Error - Job Title</button><div id="h1">This value has invalid characters.</div></li>
+ <li><button aria-describedby="h2">Error - Country</button><div id="h2">The field Country is required and must have a value.</div></li>
+</ul></div>
+<div data-fkit-id="workExperience-2--jobTitle"><input aria-invalid="true"></div>
+<div data-fkit-id="workExperience-1--jobTitle"><input aria-invalid="false"></div></main>"""
+
+
+async def test_the_error_panel_is_read_item_by_item(page):
+    await page.set_content(ERRORS_HTML)
+    st = await PlaywrightApplyPage(page).state()
+    assert st.errors == (("Job Title", "This value has invalid characters."),
+                         ("Country", "The field Country is required and must have a value."))
+    assert st.invalid_ids == ("workExperience-2--jobTitle",)
