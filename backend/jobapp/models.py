@@ -558,6 +558,16 @@ class WorkdayAccount(Base):
     updated_at: Mapped[datetime] = _tstamp(default=now_utc)
 
 
+class HistoryEntry(Base):
+    """One job or one school of the owner (history.py), in the order they entered them."""
+    __tablename__ = "history_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str]  # work | education
+    position: Mapped[int] = mapped_column(default=0)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
 class GreenhouseCompany(Base):
     """A Greenhouse job board (company token) whose public Job Board API is scanned."""
     __tablename__ = "greenhouse_companies"

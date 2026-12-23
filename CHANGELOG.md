@@ -7,6 +7,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-23
+
+### Added
+- **My work and education** (Profile): your jobs and schools, entered once or read from your resume for you to check.
+  On a Workday site the app matches each entry of My Experience to one of them, corrects what Workday read wrongly
+  and fills what it left empty. An entry it can't match for certain is asked, never guessed.
+
+### Changed
+- "Needs answer" now means there is a question to answer. Anything else that stopped a job says **"Needs you"** with
+  the reason, and Home, Review and the job's page show the same reason and the same button.
+
+### Fixed
+- A value Workday refuses no longer ends the application: your saved value is tried once more, then only that field
+  is asked, with Workday's own message.
+- A required question that Workday shows only after another answer is now answered or asked, instead of stopping the
+  application with "needs: ...".
+- Signing in from `localhost:8000` works: it moves to `127.0.0.1:8000`, where Google comes back to.
+- The app's own progress lines (what Neo returned, a job waiting for a retry, the internet coming back) now reach the
+  daily log. Only warnings and errors did before.
+
 ## [1.25.1] - 2026-12-23
 
 ### Fixed

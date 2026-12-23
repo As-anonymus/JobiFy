@@ -11,13 +11,13 @@ Home is your dashboard. At the top you see a greeting, whether the app is Runnin
 The bell shows how many things need you and jumps to that list. Sections like Upcoming and Live activity can be collapsed. Home refreshes by itself, faster while a scan or apply is running.
 
 ## Needs you
-This list on Home holds everything that is waiting for you. You may see a "Logged out" card for a portal where you need to sign in again on the Mac, an "Apify token" card when a job source has no working token, a "Needs answer" card with an Answer button, and a "Failed" card with Retry or Open.
+This list on Home holds everything that is waiting for you. You may see a "Logged out" card for a portal where you need to sign in again on the Mac, an "Apify token" card when a job source has no working token, a "Needs answer" card with an Answer button when a site asked something, a "Needs you" card with the reason when something else stopped the job, and a "Failed" card with Retry or Open.
 
 Tap "I've logged in again" once you have signed in on the Mac and the app carries on. When the list is empty it says "All caught up".
 
 With Gmail connected and the local AI on, "Emails about your jobs" on Home shows emails that look like an interview, a test, a rejection or an offer for a job you applied to; tap to mark the job, or "Not right". When a recruiter writes to you about a role at a company you haven't applied to, a "Recruiter reached out" card shows the company, the role and who wrote. "Add to Tracker" adds it to the Tracker as Applied, so that company's next emails are matched to it; Dismiss hides it. The emails are read on this Mac only and the app never replies for you.
 
-Failed and Needs answer cards each have a Skip button. To clear many at once, tap "Skip all failed" or "Skip all needing answers" above the cards; the app asks first, then moves every such job (not only the ones shown) to Skipped. A job whose posting has expired or been taken down is skipped by itself with "Job closed".
+These cards each have a Skip button. To clear many at once, tap "Skip all failed" or "Skip all that need you" above the cards; the app asks first, then moves every such job (not only the ones shown) to Skipped. A job whose posting has expired or been taken down is skipped by itself with "Job closed".
 
 ## Pause and Resume
 The Pause button at the top of Home stops everything at once. A scan that is running stops straight away, and nothing new is scanned or applied until you press Resume. Resume also clears a portal that was stopped after repeated errors, but not a login wall, which needs you to sign in.
@@ -44,7 +44,7 @@ If a source finds 50 or more jobs over two days but matches none, its card shows
 When you mark a job as Interview you can add a date, time and a note (a round, link or interviewer) on the job's details page and tap "Save interview". Home then lists it under Upcoming, soonest first, up to five. The time you enter is your local time. Once the time has passed, the interview drops off the list.
 
 ## Review
-Review is where new matches wait for you. Search by title, company or skill, and use the filter button for source, found via, work mode, place, how recently posted, and minimum score. The three tabs at the top are New, Needs answer and Skipped.
+Review is where new matches wait for you. Search by title, company or skill, and use the filter button for source, found via, work mode, place, how recently posted, and minimum score. The tabs at the top are New, Needs you, Saved and Skipped.
 
 Each card shows the company, location, match ring, salary, matched skills and tags. Tap a card to open its details. The three-dot button opens more actions such as Skip.
 
@@ -53,10 +53,10 @@ On a Review card the paper-plane button queues the job to apply on the Mac. The 
 
 Skip moves the job to the Skipped tab and shows an Undo. Mark applied is for jobs you applied to yourself. After you tap Apply, the job is queued and a message tells you whether it will go now or wait for active hours, the daily cap or a resume after Pause.
 
-## New, Needs answer and Skipped
-New holds matches that are ready to apply to. Needs answer holds jobs where the portal asked a question the app could not answer from your Answer bank. Skipped holds jobs you skipped, with a note of when.
+## New, Needs you and Skipped
+New holds matches that are ready to apply to. Needs you holds jobs that stopped and wait for you: the portal asked a question the app could not answer from your Answer bank, or something else went wrong, which the card explains. Skipped holds jobs you skipped, with a note of when.
 
-In Needs answer, tap "Answer questions" and answer one question per step. Your answers are saved to the Answer bank, and the job is queued again. Restoring a skipped job puts it back where it came from.
+In Needs you, tap "Answer questions" and answer one question per step. Your answers are saved to the Answer bank, and the job is queued again. A card without a question has "Apply again" instead. Home and the job's own page show the same reason and the same button. Restoring a skipped job puts it back where it came from.
 
 ## Review card warnings
 Some LinkedIn cards carry a warning line. "Easy Apply not confirmed yet — may open the company site" means the app has not yet checked whether the job can be applied to inside LinkedIn. It may turn out to be a company-site job.
@@ -127,14 +127,19 @@ Workday is the careers system many big companies use. The app watches a list of 
 
 Verification emails are read from your Gmail automatically, which needs Gmail connected. By default Workday jobs wait in Review for your tap rather than applying on their own. If a CAPTCHA appears, the job stops as Failed so you can finish it.
 
-For "How did you hear about us?", the app picks a career site, an advert or a job board, in that order; when the choice opens a list of its own (Job Sites, then LinkedIn, Indeed and so on), it picks inside it the same way, else "Other". When Workday says a question is required only after Save and Continue, the app fills it from your saved answers, or asks you once in Needs answer and remembers your answer for the next company.
+For "How did you hear about us?", the app picks a career site, an advert or a job board, in that order; when the choice opens a list of its own (Job Sites, then LinkedIn, Indeed and so on), it picks inside it the same way, else "Other". When Workday says a question is required only after Save and Continue, the app fills it from your saved answers, or asks you once in Needs you and remembers your answer for the next company.
+
+## My work and education
+Workday fills its My Experience page by reading your resume, and it often mixes up titles, companies, dates and degrees or leaves them empty. Under Profile, "My work and education" is where you enter your jobs and schools once. "Read them from my resume" fills in a first version for you to check; nothing is used until you tap Save.
+
+When the app applies on a Workday site it matches each job and school there to one of yours, corrects what is wrong and fills what is empty. If it can't tell which of your jobs an entry is, it asks you. It does not add an entry Workday left out, or delete one. If Workday refuses a value, the app tries your saved one once more, then asks about that field only and shows Workday's own message.
 
 ## Workday companies
 Under Profile, "Workday companies" lists the careers sites the app watches. Tap to add one by pasting its careers-site address, for example one ending in myworkdayjobs.com, and give it a name. You can delete a company too.
 
 Companies are also added automatically when the app sees a real Workday link on a Naukri or LinkedIn job. The app never guesses addresses. Each company shows when it was last scanned.
 
-Each company also shows its account. "Sign-in refused" means the company's Workday did not accept the saved password, and "Sign-up did not finish" means it may be wrong. Open the company's sign-in page, choose Forgot password, set a new one, and save it in the box here. Use the same email address JobiFy applies with. The password is kept only in the computer's own password store and is never shown again. After one refusal JobiFy does not try that company again until you save a new password; its jobs wait in Needs answer. After saving, "Put jobs back in Review" returns the jobs that stopped at the sign-in. Nothing is sent until you tap Apply.
+Each company also shows its account. "Sign-in refused" means the company's Workday did not accept the saved password, and "Sign-up did not finish" means it may be wrong. Open the company's sign-in page, choose Forgot password, set a new one, and save it in the box here. Use the same email address JobiFy applies with. The password is kept only in the computer's own password store and is never shown again. After one refusal JobiFy does not try that company again until you save a new password; its jobs wait in Needs you. After saving, "Put jobs back in Review" returns the jobs that stopped at the sign-in. Nothing is sent until you tap Apply.
 
 ## Greenhouse
 Greenhouse is another careers system many companies use. The app checks a list of company Greenhouse job boards every 6 hours using Greenhouse's free public job list, and any Naukri, LinkedIn or careers job whose Apply link is a Greenhouse page is handed to the Greenhouse robot.
@@ -147,7 +152,7 @@ Under Profile, "Greenhouse companies" lists the job boards the app checks. Tap "
 ## LinkedIn Easy Apply
 LinkedIn jobs found through the Apify source can be applied to inside LinkedIn with Easy Apply, using the app's own signed-in Chrome window. It keeps your contact details, picks your resume, answers questions from the Answer bank and submits.
 
-If it hits a question it cannot answer, the job goes to Needs answer. If it meets a CAPTCHA, a security check or a login page, it stops and Home shows LinkedIn as logged out. The app never tries to get around a check. Tap Sign in on Home to sign in again from your phone.
+If it hits a question it cannot answer, the job goes to Needs you. If it meets a CAPTCHA, a security check or a login page, it stops and Home shows LinkedIn as logged out. The app never tries to get around a check. Tap Sign in on Home to sign in again from your phone.
 
 ## LinkedIn link check
 Many LinkedIn jobs have no Easy Apply and instead lead to the company's site. Once a day the app opens up to 20 of your matched LinkedIn jobs, one page at a time, and reads where the Apply button leads. It only runs inside LinkedIn's active hours and never at the same time as Easy Apply.
@@ -167,7 +172,7 @@ Open Profile → Search profiles to add or edit one. You can have several. If a 
 ## Auto-apply
 Each profile has an Auto-apply switch: apply without review when all answers exist. Below it you can override it per portal with a three-way choice. Workday starts as off, so Workday jobs wait for you.
 
-With auto-apply on and every answer known, a job is queued straight away. If a question is unknown, the job goes to Needs answer instead of being skipped. With it off, matches wait in Review for your tap. Switching it on later also queues that profile's jobs from the last 7 days still waiting in Review for that site; saving tells you how many.
+With auto-apply on and every answer known, a job is queued straight away. If a question is unknown, the job goes to Needs you instead of being skipped. With it off, matches wait in Review for your tap. Switching it on later also queues that profile's jobs from the last 7 days still waiting in Review for that site; saving tells you how many.
 
 ## Answer bank
 The Answer bank stores your answers to common application questions such as notice period, current and expected pay, experience and work authorization. Open it from Profile. Each entry has a label, an answer, aliases (other ways the question is worded), a kind and a Sensitive switch.
@@ -195,7 +200,7 @@ Ask and resume tailoring use an AI provider, set under Profile → Email & AI. Y
 Without a connection, tailoring says to connect one and Help can only search the guide. Disconnect removes the key. Only your question and the guide (and, for a job question, its status and history) go to the AI.
 
 ## Connections
-The Profile screen has four cards. Job search: your search profiles, resume and answer bank. Job sites: each site's status (tap one for its hours and caps), Pacing, Workday and Greenhouse companies, and Apify. Email & AI: Gmail (it reads Workday verification emails and replies, and sends recruiter emails once reconnected with permission to send), recruiter emails and follow-ups, and the AI switch (Local on this Mac, or an online provider). App: your name, theme, notifications, help and the version. Settings with a form open when you tap Change.
+The Profile screen has four cards. Job search: your search profiles, resume, answer bank, and your work and education. Job sites: each site's status (tap one for its hours and caps), Pacing, Workday and Greenhouse companies, and Apify. Email & AI: Gmail (it reads Workday verification emails and replies, and sends recruiter emails once reconnected with permission to send), recruiter emails and follow-ups, and the AI switch (Local on this Mac, or an online provider). App: your name, theme, notifications, help and the version. Settings with a form open when you tap Change.
 
 If Gmail says "Read only — reconnect to send", tap Reconnect and approve sending.
 
@@ -222,7 +227,7 @@ Problems covers emails not sent, bounced addresses, and "May have been sent — 
 ## Take over
 Take over lets you finish a stuck application from your phone. The Mac opens the job's page and streams it to you. You tap to click, drag to scroll and use the keyboard button to type.
 
-Use it when a job is in Needs answer or Failed on Naukri, Workday or LinkedIn, or for company-site jobs. Tap "Take over" on the job. Only one session runs at a time. Typed text is never saved or logged, and a session ends after 15 minutes without input.
+Use it when a job is in Needs you or Failed on Naukri, Workday or LinkedIn, or for company-site jobs. Tap "Take over" on the job. Only one session runs at a time. Typed text is never saved or logged, and a session ends after 15 minutes without input.
 
 ## Take over on Naukri, LinkedIn and Workday
 Start Take over from a job that needs an answer or failed. The stream starts as soon as the Mac is free. It stays on that portal's own website; if the page leaves it, the stream blanks and ignores your taps.
@@ -295,7 +300,7 @@ The app only asks when a portal needs an answer your Answer bank does not have. 
 If you expected a question, check the Answer bank for an existing entry. A needed answer that is blank counts as unknown and will be asked.
 
 ## Why is it still in Review?
-A job stays in Review until you act or auto-apply sends it. Reasons it is still there: auto-apply is off for that profile or portal (Workday starts off); it needs an answer (see Needs answer); it is a company-site job that you must apply to yourself; it came from a recruiter invite that wants a form or an email; or it was sent back from LinkedIn.
+A job stays in Review until you act or auto-apply sends it. Reasons it is still there: auto-apply is off for that profile or portal (Workday starts off); it needs an answer (see Needs you); it is a company-site job that you must apply to yourself; it came from a recruiter invite that wants a form or an email; or it was sent back from LinkedIn.
 
 Tap the card to see what it needs.
 

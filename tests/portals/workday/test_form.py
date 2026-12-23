@@ -4,6 +4,7 @@ The fake driver records every DOM action. It has no navigation method at all, mi
 driver: fill_step never clicks Next / Save and Continue / Submit (one `pageFooterNextButton`).
 """
 import itertools
+from dataclasses import replace
 
 import pytest
 
@@ -1118,7 +1119,8 @@ def test_require_fields_marks_only_the_named_optional_fields():
     from jobapp.portals.workday.form import require_fields
     a = FieldView("q1", "Are you located in US?", "choice", ("Yes", "No"), False, "")
     b = FieldView("q2", "Postal Code", "text", (), False, "")
-    c = FieldView("q3", "City", "text", (), True, "")
+    c = FieldView("q3", "City", "text", (), True, "Pune")
     step, found = require_fields(StepView("My Information", (a, b, c), False), ["are you located in US?", "City"])
-    assert found == 1
+    assert found == 1  # City is already required and filled
+    assert require_fields(StepView("My Information", (replace(c, value=""),), False), ["City"])[1] == 1  # still empty
     assert [f.required for f in step.fields] == [True, False, True]

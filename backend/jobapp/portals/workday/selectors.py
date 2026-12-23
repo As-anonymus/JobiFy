@@ -214,7 +214,8 @@ SUBMIT_TEXT = "Submit"  # pageFooterNextButton's text on Review only (§0, §9)
 # "page is loaded" and "successfully uploaded" (01, 04, 07, 12).
 ERROR_TEXT = ('[data-automation-id="errorMessage"], [data-automation-id="errorBanner"], '
               '[data-automation-id="errorHeading"], [data-automation-id="inputError"]')
-INVALID_FIELD = '[aria-invalid="true"]'  # UNOBSERVED as true; "false" is on every observed input (02)
+ERROR_ITEM = '[data-automation-id="errorHeading"] li button[aria-describedby]'  # observed: Walmart, 2026-12-23
+INVALID_FIELD = '[aria-invalid="true"]'  # observed as true on a refused dropdown (Walmart, 2026-12-23)
 # Where a tenant limit or page-level message may show (dialogs observed: 01 popup, 13 modal).
 MESSAGE_CONTAINERS = '[role="dialog"], [role="alert"], [role="alertdialog"]'
 

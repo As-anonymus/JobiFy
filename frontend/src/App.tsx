@@ -20,6 +20,7 @@ import ResumeVersions from "./screens/ResumeVersions";
 import ResumeCheck from "./screens/ResumeCheck";
 import MailTracker from "./screens/MailTracker";
 import Takeover from "./screens/Takeover";
+import WorkHistory from "./screens/WorkHistory";
 import WorkdayCompanies from "./screens/WorkdayCompanies";
 import GreenhouseCompanies from "./screens/GreenhouseCompanies";
 import CompanyPage from "./screens/CompanyPage";
@@ -98,6 +99,7 @@ function SignedIn() {
         <Route path="/profile/pacing" element={<Pacing />} />
         <Route path="/profile/answers" element={<AnswerBank />} />
         <Route path="/profile/resume" element={<ResumeVersions />} />
+        <Route path="/profile/history" element={<WorkHistory />} />
         <Route path="/profile/workday" element={<WorkdayCompanies />} />
         <Route path="/profile/greenhouse" element={<GreenhouseCompanies />} />
         {/* Old routes from before the Profile hub, kept for bookmarks. */}

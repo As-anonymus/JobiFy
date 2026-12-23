@@ -258,6 +258,21 @@ describe("Home Needs you", () => {
     expect(await screen.findByText("at /job/3")).toBeInTheDocument();
   });
 
+  test("a card without questions says why and applies again, like Review", async () => {
+    const card = { ...CARD_NEEDS_ANSWER, pending_questions: [], last_error: "Workday could not load the page" };
+    const calls = mockFetch({
+      "/api/me": { email: "a@b.c" }, "/api/home": { ...home(), needs_you: [card] },
+      "POST /api/applications/3/apply": { ...card, status: "queued" },
+    });
+    renderHome();
+    const strip = await screen.findByRole("region", { name: "Needs you" });
+    expect(within(strip).getByText("Workday could not load the page")).toBeInTheDocument();
+    expect(within(strip).queryByText("Needs answer")).toBeNull();
+    expect(within(strip).queryByRole("link", { name: "Answer" })).toBeNull();
+    await userEvent.click(within(strip).getByRole("button", { name: "Apply again to Senior Python Engineer" }));
+    await waitFor(() => expect(calls.some((c) => c[0] === "POST" && c[1] === "/api/applications/3/apply")).toBe(true));
+  });
+
   test("a failed card retries the apply and says it is queued", async () => {
     const calls = mockFetch({
       "/api/me": { email: "a@b.c" },
@@ -305,7 +320,7 @@ describe("Home Needs you", () => {
     });
     renderHome();
     const strip = await screen.findByRole("region", { name: "Needs you" });
-    expect(within(strip).getByRole("button", { name: "Skip all needing answers (1)" })).toBeInTheDocument();
+    expect(within(strip).getByRole("button", { name: "Skip all that need you (1)" })).toBeInTheDocument();
     const all = within(strip).getByRole("button", { name: "Skip all failed (14)" });
     await userEvent.click(all);
     expect(calls.some(([m, p]) => m === "POST" && p === "/api/applications/skip-all")).toBe(false);

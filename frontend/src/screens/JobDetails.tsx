@@ -1,4 +1,5 @@
 import { openChat } from "../components/ChatWidget";
+import { hasQuestions, needsLabel, needsWhy } from "../components/needs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Skeleton } from "../components/Skeleton";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -368,7 +369,9 @@ export default function JobDetails({ back, backLabel = "Back" }: {
     if (data.status === "needs_answer") {
       bar = (
         <>
-          <button type="button" className="btn pri" onClick={() => setAnswering(true)}>Answer questions</button>
+          {hasQuestions(data)
+            ? <button type="button" className="btn pri" onClick={() => setAnswering(true)}>Answer questions</button>
+            : <button type="button" className="btn pri" disabled={busy} onClick={applyOnce}>Apply again</button>}
           <TakeoverButton card={data} />
           <button type="button" className="btn sec" disabled={busy} onClick={() => markApplied.mutate()}>Mark applied</button>
           <button type="button" className="btn sec" disabled={busy} onClick={() => skip.mutate()}>Skip</button>
@@ -407,6 +410,12 @@ export default function JobDetails({ back, backLabel = "Back" }: {
       <button type="button" className="t-meta jd-ask" onClick={() => openChat(data.id)}>Ask about this job</button>
       {!TRACKED.includes(data.status) && <SaveButton card={data} variant="text" className="btn sec jd-save" />}
 
+      {data.status === "needs_answer" && kind !== "invite" && (
+        <section className="jd-sec" aria-label={needsLabel(data)}>
+          <span className="tag t-needs">{needsLabel(data)}</span>
+          <p>{needsWhy(data)}</p>
+        </section>
+      )}
       {inReview && kind === "invite" && (
         <section className="jd-sec" aria-label="Recruiter invite">
           <InviteActions card={data} onSkip={() => skip.mutate()} onMark={() => markApplied.mutate()} />

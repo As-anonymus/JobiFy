@@ -4,7 +4,7 @@ import { Skeleton } from "../components/Skeleton";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet, apiSend } from "../api/client";
-import { appliesHere, isChallengeFailure } from "../api/apply";
+import { appliesHere, applyKind, isChallengeFailure } from "../api/apply";
 import { SIGN_IN_PORTALS, SignInButton } from "../components/SignInButton";
 import { LINKEDIN_LOGIN_MESSAGE, formatLocal, isApplyPortal, linkLabel, relativeTime } from "../api/format";
 import { freshHome, queuedMessage } from "../api/queued";
@@ -18,6 +18,7 @@ import { RecommendedJobs } from "../components/RecommendedJobs";
 import { Carousel } from "../components/Carousel";
 import { SourceCard, loginText, portalName, statusOf, resumable } from "../components/SourceCard";
 import { postingUrl } from "../components/JobCard";
+import { hasQuestions, needsLabel, needsWhy } from "../components/needs";
 import { useCollapseExit } from "../components/useCollapseExit";
 import { useToast } from "../components/ToastHost";
 import { setupLeft, useSetupSteps } from "../api/setup";
@@ -98,8 +99,6 @@ function FailedAction({ card, retrying, onRetry, skipping, onSkip }: {
     </span>
   );
 }
-
-const questionsText = (n: number) => (n === 0 ? "Questions to answer" : n === 1 ? "1 question" : `${n} questions`);
 
 /** What a row in Needs you (or an email row) is about: its rail and tag colour. */
 type Tone = "needs" | "failed" | "reply" | "idle";
@@ -229,7 +228,7 @@ function NeedsBulk({ counts, busy, onSkipAll }: {
       )}
       {needs > 0 && (
         <button type="button" className="btn ter" disabled={busy} onClick={() => onSkipAll("needs_answer", needs)}>
-          Skip all needing answers ({needs})
+          Skip all that need you ({needs})
         </button>
       )}
     </div>
@@ -482,7 +481,7 @@ export default function Home() {
   });
   const confirmSkipAll = (status: "failed" | "needs_answer", n: number) => {
     const jobs = `job${n === 1 ? "" : "s"}`;
-    const what = status === "failed" ? `${n} failed ${jobs}` : `${n} ${jobs} waiting for your answers`;
+    const what = status === "failed" ? `${n} failed ${jobs}` : `${n} ${jobs} waiting for you`;
     if (window.confirm(`Skip all ${what}? They move to Skipped and are not applied to.`)) {
       skipAll.mutate(status);
     }
@@ -580,7 +579,7 @@ export default function Home() {
                 ))}
                 {needs_you.map((c) => (
                   <Link key={c.id} role="menuitem" className="bell-item" to={`/job/${c.id}`} onClick={() => setBellOpen(false)}>
-                    <span className={`tag ${c.status === "failed" ? "t-failed" : "t-needs"}`}>{c.status === "failed" ? "Failed" : "Needs answer"}</span>
+                    <span className={`tag ${c.status === "failed" ? "t-failed" : "t-needs"}`}>{c.status === "failed" ? "Failed" : needsLabel(c)}</span>
                     <span className="bell-t">{c.job.title}<span className="bell-s">{c.job.company}</span></span>
                   </Link>
                 ))}
@@ -670,13 +669,21 @@ export default function Home() {
               ) : (
                 <NeedCard
                   key={c.id}
-                  chip="Needs answer"
+                  chip={needsLabel(c)}
                   title={c.job.title}
                   sub={c.job.company}
-                  why={questionsText(c.pending_questions.length)}
+                  why={needsWhy(c)}
                   action={
                     <span className="need-acts">
-                      <Link className="btn pri" to={`/job/${c.id}`}>Answer</Link>
+                      {hasQuestions(c) || applyKind(c) === "invite" ? (
+                        <Link className="btn pri" to={`/job/${c.id}`}>{hasQuestions(c) ? "Answer" : "Open"}</Link>
+                      ) : (
+                        <>
+                          <button type="button" className="btn pri" aria-label={`Apply again to ${c.job.title}`}
+                            disabled={retry.isPending && retry.variables === c.id} onClick={() => retry.mutate(c.id)}>Apply again</button>
+                          <Link className="btn sec" to={`/job/${c.id}`}>Open</Link>
+                        </>
+                      )}
                       <button type="button" className="btn ter" aria-label={`Skip ${c.job.title}`}
                         disabled={skipFailed.isPending && skipFailed.variables === c.id} onClick={() => skipFailed.mutate(c.id)}>Skip</button>
                     </span>

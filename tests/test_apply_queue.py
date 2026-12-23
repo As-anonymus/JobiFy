@@ -403,7 +403,7 @@ async def test_bank_build_failure_fails_job(session, make_application, make_queu
     app = make_application(status="queued")
     adapter = FakeApplyAdapter()
 
-    def boom(entries):
+    def boom(*_):
         raise ValueError("bad alias data")
 
     monkeypatch.setattr(apply_queue, "AnswerBank", boom)
