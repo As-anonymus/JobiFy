@@ -32,7 +32,7 @@ from jobapp.portals.naukri.adapter import NaukriAdapter
 from jobapp.portals.linkedin.linkcheck import LinkChecker
 from jobapp.gmail import build_gmail_client
 from jobapp.inbox import InboxSorter
-from jobapp.api import backups as backups_api, inbox as inbox_api
+from jobapp.api import backups as backups_api, history as history_api, inbox as inbox_api
 from jobapp.backup import Backups
 from jobapp.mailer import MailWorker
 from jobapp.scanner import ScanScheduler
@@ -186,6 +186,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
     app.include_router(push_api.router)
     app.include_router(help_api.router)
     app.include_router(messages_api.router)
+    app.include_router(history_api.router)
 
     @app.get("/api/health")
     def health() -> dict:

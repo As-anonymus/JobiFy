@@ -101,6 +101,7 @@ def config() -> dict:
     cfg["formatters"]["app"] = {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"}
     cfg["handlers"]["app"] = {"class": "logging.StreamHandler", "formatter": "app", "stream": "ext://sys.stderr"}
     cfg["root"] = {"handlers": ["app"], "level": "WARNING"}
+    cfg["loggers"]["jobapp"] = {"level": "INFO"}  # what the app did, not only what went wrong
     return cfg
 
 

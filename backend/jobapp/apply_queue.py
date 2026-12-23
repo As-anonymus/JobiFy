@@ -14,7 +14,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import handoff_links, mailer, net, push
+from . import handoff_links, history, mailer, net, push
 from .answers import AnswerBank
 from .browser import BrowserManager
 from .host import MACHINE
@@ -554,7 +554,7 @@ class ApplyQueue:
         budget = asyncio.timeout(self._apply_timeout)
         try:
             job = session.get(Application, app_id).job
-            bank = AnswerBank(session.scalars(select(AnswerEntry)).all())
+            bank = AnswerBank(session.scalars(select(AnswerEntry)).all(), history.load(session))
             async with budget as deadline:
                 if takeover is None:
                     return await self._adapters[portal].apply(job, bank)
@@ -655,7 +655,7 @@ class ApplyQueue:
         elif kind == "applied":
             push.notify("applied", "Application sent", f"{app.job.company} - {app.job.title}", "/tracker")
         elif kind == "needs_answer" and not detail.endswith(SAVE_HINT):  # a refused password is told once
-            push.notify("needs_answer", "Needs your answer", f"{app.job.company} - {app.job.title}",
+            push.notify("needs_answer", "Needs your answer" if app.pending_questions else "Needs you", f"{app.job.company} - {app.job.title}",
                         "/review?seg=needs")
         elif kind == "failed" and detail == NOT_EASY_APPLY:
             push.notify("sent_back", "Sent back to Review",

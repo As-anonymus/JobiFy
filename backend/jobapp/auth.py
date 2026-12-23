@@ -62,6 +62,8 @@ def callback_base(request: Request) -> str:
 
 @router.get("/auth/login")
 async def login(request: Request):
+    if request.url.hostname == "localhost":  # the sign-in cookie must be set where Google comes back to
+        return RedirectResponse(str(request.url.replace(hostname="127.0.0.1")))
     redirect_uri = f"{callback_base(request)}/auth/callback"
     return await oauth.google.authorize_redirect(request, redirect_uri)
 

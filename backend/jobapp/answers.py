@@ -6,6 +6,7 @@ from rapidfuzz import fuzz, process
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .history import History
 from .models import AnswerEntry
 
 ALIAS_MIN_LEN = 3
@@ -99,7 +100,7 @@ def _digits(s: str) -> list[str]:
     return re.findall(r"\d+", s)
 
 
-def _map_option(answer: str, options: tuple[str, ...]) -> str | None:
+def map_option(answer: str, options: tuple[str, ...]) -> str | None:
     """Map a saved answer to one option, or None when unsure (ask the owner)."""
     a = norm(answer)
     if not a or not options:
@@ -156,8 +157,9 @@ def _aligned(a: frozenset[str], b: frozenset[str]) -> bool:
 
 
 class AnswerBank:
-    def __init__(self, entries: list[AnswerEntry]):
+    def __init__(self, entries: list[AnswerEntry], history: History | None = None):
         self._entries = list(entries)
+        self.history = history or History()  # the owner's jobs and schools (Workday's My Experience)
 
     def match_how(self, q: Question, include_blank: bool = False) -> tuple[AnswerEntry, str] | None:
         """Best entry and how it matched ("alias" or "fuzzy"); None when absent or ambiguous.
@@ -231,14 +233,14 @@ def value_for(e: AnswerEntry, q: Question) -> Resolved | None:
     answer = e.answer.strip()
     if q.kind == "multi":
         parts = [p.strip() for p in answer.split(",") if p.strip()]
-        mapped = [_map_option(p, q.options) for p in parts]
+        mapped = [map_option(p, q.options) for p in parts]
         if not parts or any(m is None for m in mapped):
             return None
         return Resolved(e.id, tuple(mapped))
     # A list answer for a type-in question (no options to match) is used as written (live Naukri
     # 2026-12-15: a question saved from a list, then asked as text, was re-asked forever).
     if q.kind == "choice" or (e.kind == "choice" and q.options):
-        opt = _map_option(answer, q.options)
+        opt = map_option(answer, q.options)
         return Resolved(e.id, opt) if opt else None
     if q.kind == "number" or e.kind == "number":
         return Resolved(e.id, answer) if _is_number(answer) else None

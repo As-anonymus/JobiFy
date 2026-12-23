@@ -17,6 +17,7 @@ from jobapp import gmail
 from jobapp.answers import AnswerBank
 from jobapp.models import AnswerEntry
 from jobapp.portals.base import supports_apply
+from jobapp.history import History, Work
 from jobapp.portals.workday import adapter as adapter_mod
 from jobapp.portals.workday import accounts
 from jobapp.portals.workday.adapter import WorkdayAdapter
@@ -582,10 +583,10 @@ async def test_submitted_without_confirmation(make):
 
 async def test_too_many_steps(make):
     store_password()
-    many = [(f"applyFlowExtra{i}Page", StepView(f"Extra {i}", (JOB_TITLE,), False)) for i in range(13)] + [REVIEW]
+    many = [(f"applyFlowExtra{i}Page", StepView(f"Extra {i}", (JOB_TITLE,), False)) for i in range(adapter_mod.MAX_STEPS + 1)] + [REVIEW]
     site = FakeSite(steps=many)
     r = await make(site).apply(job(), full_bank())
-    assert r.outcome == "failed" and "12" in r.reason
+    assert r.outcome == "failed" and str(adapter_mod.MAX_STEPS) in r.reason
     assert "submit" not in names(site)
 
 
@@ -874,7 +875,9 @@ async def test_required_errors_are_listed_by_field_name(make):
               "Error: The field Postal Code is required and must have a value.")
     site = FakeSite(stuck_at="My Information", field_error=errors)
     r = await make(site).apply(job(), full_bank())
-    assert r.outcome == "failed" and r.reason == f"{COMPANY} needs: How Did You Hear About Us?, Postal Code"
+    # One of them is on the step: filled once more, then asked. The other is still named.
+    assert r.outcome == "needs_answer" and r.reason == "Workday still asks for: How Did You Hear About Us?, Postal Code"
+    assert [q.text for q in r.questions] == ["How did you hear about us"]
 
 
 async def test_step_with_controls_but_no_fields_read_is_not_continued(make):
@@ -1184,6 +1187,89 @@ async def test_missed_required_field_is_filled_from_the_bank(make):
     assert r.outcome == "applied"
     assert ("choose", US_Q.automation_id, "No") in site.actions
     assert sum(1 for a in site.actions if a == ("next", "My Information")) == 2
+
+
+FOLLOW_UP = replace(US_Q, required=True)  # live Walmart 2026-12-23: shown only after another answer, already required
+
+
+class FollowUpSite(MissedSite):
+    """The required question appears once "How did you hear about us" is answered."""
+
+    async def read_step(self, company):
+        step = await super().read_step(company)
+        if step.title != "My Information":
+            return step
+        shown = any(a[:2] == ("choose", SOURCE.automation_id) for a in self.actions)
+        source = replace(SOURCE, value="Company Career Site") if shown else SOURCE
+        return replace(step, fields=(source, FOLLOW_UP) if shown else (source,))
+
+
+async def test_a_question_that_appears_after_another_answer_is_answered_or_asked(make):
+    store_password()
+    us = AnswerEntry(id=9, label="Are you located in US?", answer="No", aliases=[], kind="choice")
+    assert (await make(FollowUpSite()).apply(job(), full_bank(us))).outcome == "applied"
+    r = await make(FollowUpSite()).apply(job(), full_bank())
+    assert r.outcome == "needs_answer" and [q.text for q in r.questions] == ["Are you located in US?"]
+
+
+# --- Workday's own reading of the resume, refused by Workday ---
+
+TITLE_F = FieldView("workExperience-1--jobTitle", "Job Title", "text", (), True, "Enginer ???")
+COMPANY_F = FieldView("workExperience-1--companyName", "Company", "text", (), True, "Acme")
+WORK = History(work=(Work("Engineer", "Acme", start="2021-07"),))
+
+
+class RefusedSite(FakeSite):
+    """Save and Continue refuses the job title until `good` has been typed `times` times."""
+
+    def __init__(self, good="Engineer", fields=(TITLE_F, COMPANY_F)):
+        self.good = good
+        exp = ("applyFlowMyExpPage", StepView("My Experience", fields, False))
+        super().__init__(steps=[MY_INFO, exp, QUESTIONS, REVIEW], stuck_at="My Experience",
+                         field_error="Error - Job Title This value has invalid characters.")
+
+    async def state(self):
+        st = await super().state()
+        return replace(st, errors=(("Job Title", "This value has invalid characters."),)) if st.field_errors else st
+
+    async def click_next(self):
+        if self.stuck_at and self._step()[1].title == self.stuck_at and ("type", TITLE_F.automation_id, self.good) in self.actions:
+            self.stuck_at = None
+        await super().click_next()
+
+
+async def test_a_wrong_title_is_corrected_from_the_saved_job_before_continuing(make):
+    store_password()
+    site = RefusedSite()
+    r = await make(site).apply(job(), AnswerBank([HEAR, WORKED_A, CONSENT_A], WORK))
+    assert r.outcome == "applied" and sum(a == ("next", "My Experience") for a in site.actions) == 1
+
+
+async def test_a_value_workday_refuses_twice_is_asked_alone_with_its_message(make):
+    store_password()
+    site = RefusedSite(good="Software Engineer")
+    r = await make(site).apply(job(), AnswerBank([HEAR, WORKED_A, CONSENT_A], WORK))
+    assert r.outcome == "needs_answer" and len(r.questions) == 1
+    assert r.questions[0].text == "Work Experience — Job Title for Engineer, Acme (2021-07)"
+    assert r.reason == "Workday did not accept 'Job Title': This value has invalid characters."
+    assert sum(a == ("type", TITLE_F.automation_id, "Engineer") for a in site.actions) == 2  # corrected, then once more
+    answer = AnswerEntry(id=9, label=r.questions[0].text, answer="Software Engineer", aliases=[], kind="text")
+    r = await make(RefusedSite(good="Software Engineer")).apply(job(), AnswerBank([HEAR, WORKED_A, CONSENT_A, answer], WORK))
+    assert r.outcome == "applied"
+
+
+async def test_a_refused_value_without_saved_work_uses_the_answer_bank_or_asks(make):
+    store_password()
+    r = await make(RefusedSite()).apply(job(), full_bank())
+    assert r.outcome == "needs_answer" and [q.text for q in r.questions] == ["Work Experience — Job Title"]
+    title = AnswerEntry(id=9, label="Work Experience — Job Title", answer="Engineer", aliases=[], kind="text")
+    assert (await make(RefusedSite()).apply(job(), full_bank(title))).outcome == "applied"
+
+
+async def test_a_refusal_that_names_no_field_on_the_step_fails_with_workdays_text(make):
+    store_password()
+    r = await make(RefusedSite(fields=(COMPANY_F,))).apply(job(), full_bank())
+    assert r.outcome == "failed" and "invalid characters" in r.reason
 
 
 async def test_missed_field_not_on_the_step_still_fails_with_its_name(make):
