@@ -18,6 +18,7 @@ from jobapp.answers import AnswerBank
 from jobapp.models import AnswerEntry
 from jobapp.portals.base import supports_apply
 from jobapp.history import History, Work
+from jobapp.topics import Topics
 from jobapp.portals.workday import adapter as adapter_mod
 from jobapp.portals.workday import accounts
 from jobapp.portals.workday.adapter import WorkdayAdapter
@@ -1236,6 +1237,16 @@ class RefusedSite(FakeSite):
         if self.stuck_at and self._step()[1].title == self.stuck_at and ("type", TITLE_F.automation_id, self.good) in self.actions:
             self.stuck_at = None
         await super().click_next()
+
+
+async def test_a_confirmed_topic_answers_a_reworded_question(make):
+    store_password()
+    site = FakeSite()
+    bank = AnswerBank([HEAR, CONSENT_A], History(work=(Work("Engineer", "Acme"),)), Topics({"worked_here": "No"}, COMPANY))
+    r = await make(site).apply(job(), bank)
+    assert r.outcome == "applied" and ("choose", WORKED_Q.automation_id, "No") in site.actions
+    r = await make(FakeSite()).apply(job(), AnswerBank([HEAR, CONSENT_A], None, Topics({}, COMPANY)))
+    assert r.outcome == "needs_answer" and [q.text for q in r.questions] == [WORKED]
 
 
 async def test_a_wrong_title_is_corrected_from_the_saved_job_before_continuing(make):

@@ -26,7 +26,7 @@ class Question:
 
 @dataclass(frozen=True)
 class Resolved:
-    entry_id: int
+    entry_id: int | None  # None: a confirmed topic (topics.py), not a saved question
     value: str | tuple[str, ...]
 
 
@@ -157,9 +157,10 @@ def _aligned(a: frozenset[str], b: frozenset[str]) -> bool:
 
 
 class AnswerBank:
-    def __init__(self, entries: list[AnswerEntry], history: History | None = None):
+    def __init__(self, entries: list[AnswerEntry], history: History | None = None, topics=None):
         self._entries = list(entries)
         self.history = history or History()  # the owner's jobs and schools (Workday's My Experience)
+        self.topics = topics  # topics.Topics: the confirmed common answers and this job's company and place, or None
 
     def match_how(self, q: Question, include_blank: bool = False) -> tuple[AnswerEntry, str] | None:
         """Best entry and how it matched ("alias" or "fuzzy"); None when absent or ambiguous.

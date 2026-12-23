@@ -348,8 +348,12 @@ export interface AnswerSuggestion {
   entry_id?: number;
   label?: string;
   value?: string | string[];
-  how?: "wording" | "meaning";
+  how?: "wording" | "meaning" | "ai";
+  topic?: { key: string; label: string }; // a common question the owner can answer once for every wording
 }
+
+/** A common question (Answer bank): answered in any wording once confirmed; "" = asked each time. */
+export interface CommonAnswer { topic: string; label: string; answer: "" | "Yes" | "No" }
 
 export interface GreenhouseCompany {
   id: number;

@@ -14,7 +14,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from . import handoff_links, history, mailer, net, push
+from . import handoff_links, history, mailer, net, push, topics
 from .answers import AnswerBank
 from .browser import BrowserManager
 from .host import MACHINE
@@ -554,7 +554,7 @@ class ApplyQueue:
         budget = asyncio.timeout(self._apply_timeout)
         try:
             job = session.get(Application, app_id).job
-            bank = AnswerBank(session.scalars(select(AnswerEntry)).all(), history.load(session))
+            bank = AnswerBank(session.scalars(select(AnswerEntry)).all(), history.load(session), topics.load(session, job))
             async with budget as deadline:
                 if takeover is None:
                     return await self._adapters[portal].apply(job, bank)

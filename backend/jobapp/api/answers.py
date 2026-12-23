@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from jobapp.api.schemas import AnswerIn, AnswerOut
 from jobapp.auth import require_owner
 from jobapp.db import get_session
-from jobapp import wanted
+from jobapp import topics, wanted
 from jobapp.answers import Question, _is_number as is_number
 from jobapp.bank_similar import merge, similar_pairs, suggest
 from jobapp.models import AnswerEntry, AnswerPairDismissal
@@ -82,14 +82,39 @@ def not_same(body: PairIn, session: Session = Depends(get_session)) -> Response:
 
 @router.post("/suggest")
 async def suggest_answer(body: SuggestIn, request: Request, session: Session = Depends(get_session)) -> dict:
-    """A saved answer that probably fits a new question: {"entry_id", "label", "value", "how"} or {}."""
+    """A saved answer that probably fits a new question: {"entry_id", "label", "value", "how"} or {}. `topic`: a
+    common question the owner may answer once for every wording (topics.py), when it is not confirmed yet."""
     q = Question(body.text, body.kind, tuple(body.options))
     hit = await suggest(list(session.scalars(select(AnswerEntry))), q, _http(request))
+    topic = topics.for_question(session, q)
+    more = {"topic": {"key": topic, "label": topics.TOPICS[topic]}} if topic and topic not in topics.confirmed(session) else {}
     if hit is None:
-        return {}
+        return more
     entry, resolved, how = hit
     value = list(resolved.value) if isinstance(resolved.value, tuple) else resolved.value
-    return {"entry_id": entry.id, "label": entry.label, "value": value, "how": how}
+    return {"entry_id": entry.id, "label": entry.label, "value": value, "how": how, **more}
+
+
+class TopicIn(BaseModel):
+    topic: str
+    answer: str  # Yes | No | "" (ask me each time)
+
+
+@router.get("/topics")
+def list_topics(session: Session = Depends(get_session)) -> list[dict]:
+    """The common questions answered in any wording, with the owner's confirmed answer ("" when not confirmed)."""
+    said = topics.confirmed(session)
+    return [{"topic": k, "label": label, "answer": said.get(k, "")} for k, label in topics.TOPICS.items()]
+
+
+@router.put("/topics")
+def set_topic(body: TopicIn, session: Session = Depends(get_session)) -> list[dict]:
+    try:
+        topics.confirm(session, body.topic, body.answer)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    session.commit()
+    return list_topics(session)
 
 
 class MissingIn(BaseModel):

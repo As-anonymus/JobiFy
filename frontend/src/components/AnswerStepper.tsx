@@ -11,16 +11,19 @@ export interface QuestionAnswer {
   question: string;
   answer: AnswerValue;
   same_as?: number; // "Same as <saved answer>? Use it": the question joins that bank entry instead of a new one
+  always?: boolean; // a common question: use this answer for every wording of it
 }
 
 const sameValue = (a: AnswerValue | undefined, b: AnswerValue) => JSON.stringify(a ?? "") === JSON.stringify(b);
 
 /** A saved answer that probably means the same as this new question (by wording or, with the local
  * model, by meaning). Offered, never filled by itself: one tap uses it and the bank learns the wording. */
-function SameAs({ question, value, onUse }: {
+function SameAs({ question, value, onUse, always, onAlways }: {
   question: PendingQuestion;
   value: AnswerValue | undefined;
   onUse: (value: AnswerValue, entryId: number) => void;
+  always: boolean;
+  onAlways: (on: boolean) => void;
 }) {
   const [hint, setHint] = useState<AnswerSuggestion>({});
   useEffect(() => {
@@ -31,16 +34,25 @@ function SameAs({ question, value, onUse }: {
       .catch(() => {}); // no suggestion is fine: the owner just answers
     return () => { live = false; };
   }, [question.text, question.kind, question.options]);
-  if (hint.entry_id === undefined || hint.value === undefined) return null;
+  const topic = hint.topic && (
+    <label className="same-as xs always">
+      <input type="checkbox" checked={always} onChange={(e) => onAlways(e.target.checked)} />
+      <span>Use my answer whenever a form asks this: {hint.topic.label}</span>
+    </label>
+  );
+  if (hint.entry_id === undefined || hint.value === undefined) return topic ?? null;
   const v = hint.value;
   const used = sameValue(value, v);
   return (
+    <>
     <div className="same-as xs">
       <span className="muted">Same as “{hint.label}”?</span>{" "}
       <button type="button" className="link-btn" disabled={used} onClick={() => onUse(v, hint.entry_id as number)}>
         {used ? "Using it" : `Use ${Array.isArray(v) ? v.join(", ") : v}`}
       </button>
     </div>
+    {topic}
+    </>
   );
 }
 
@@ -67,6 +79,7 @@ export function AnswerStepper({ questions, answers: held, onAnswersChange, onSub
   });
   const [busy, setBusy] = useState(false);
   const [sameAs, setSameAs] = useState<Record<string, { id: number; value: AnswerValue }>>({});
+  const [always, setAlways] = useState<Record<string, boolean>>({});
   const inFlight = useRef(false); // set at once, so a double tap cannot send twice before a re-render
   const body = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
@@ -96,9 +109,11 @@ export function AnswerStepper({ questions, answers: held, onAnswersChange, onSub
     onSubmit(questions.map((x) => {
       const offered = sameAs[x.text];
       // Kept as offered: join that entry. Changed afterwards: saved as the owner's own answer.
-      return offered && sameValue(answers[x.text], offered.value)
-        ? { question: x.text, answer: answers[x.text], same_as: offered.id }
-        : { question: x.text, answer: answers[x.text] };
+      return {
+        question: x.text, answer: answers[x.text],
+        ...(offered && sameValue(answers[x.text], offered.value) ? { same_as: offered.id } : {}),
+        ...(always[x.text] ? { always: true } : {}),
+      };
     }))
       .catch(() => {}) // the caller reports the error; the answers stay for another try
       .finally(() => {
@@ -114,7 +129,8 @@ export function AnswerStepper({ questions, answers: held, onAnswersChange, onSub
         {q ? (
           <>
             <QuestionInput key={q.text} question={q} value={answers[q.text]} onChange={(v) => setAnswers({ ...answers, [q.text]: v })} />
-            <SameAs question={q} value={answers[q.text]} onUse={(v, id) => {
+            <SameAs question={q} value={answers[q.text]} always={always[q.text] ?? false}
+              onAlways={(on) => setAlways({ ...always, [q.text]: on })} onUse={(v, id) => {
               setAnswers({ ...answers, [q.text]: v });
               setSameAs({ ...sameAs, [q.text]: { id, value: v } });
             }} />
