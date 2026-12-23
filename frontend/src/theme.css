@@ -792,6 +792,9 @@ a.fr:hover { background: var(--surface2); }
 
 /* "Same as <saved answer>? Use it" under a Needs answer question */
 .same-as { margin-top: 8px; }
+.same-as.always { display: flex; align-items: center; gap: 10px; }
+.same-as.always input { flex: none; }
+.field.common-q { margin: 0; padding: 0 14px 12px; }
 
 
 .to-mac { margin: var(--space-2) 0 0; text-align: center; }

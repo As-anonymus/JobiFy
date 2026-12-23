@@ -137,3 +137,13 @@ test("same question: different answers ask which to keep, or Not the same", asyn
   await userEvent.click(screen.getByRole("button", { name: "Not the same" }));
   await waitFor(() => expect(calls).toContainEqual(["POST", "/api/answers/not-same", { keep_id: 40, drop_id: 41 }]));
 });
+
+test("a common question is confirmed once, and can go back to being asked", async () => {
+  const T = { topic: "adult", label: "Are you at least 18?", answer: "" };
+  const calls = mockFetch({ ...base, "/api/answers?q=": ANSWERS, "/api/answers/topics": [T], "PUT /api/answers/topics": [{ ...T, answer: "Yes" }] });
+  renderAt("/profile/answers");
+  await userEvent.click(await screen.findByRole("button", { name: /Common questions · 1 to confirm/ }));
+  await userEvent.selectOptions(screen.getByLabelText("Are you at least 18?"), "Yes");
+  await waitFor(() => expect(calls).toContainEqual(["PUT", "/api/answers/topics", { topic: "adult", answer: "Yes" }]));
+  expect(await screen.findByRole("button", { name: /Common questions(?! ·)/ })).toBeInTheDocument();
+});

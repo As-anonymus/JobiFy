@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiSend } from "../api/client";
-import type { AnswerEntry, AnswerInput, AnswerKind, SimilarPair } from "../api/types";
+import type { AnswerEntry, AnswerInput, AnswerKind, CommonAnswer, SimilarPair } from "../api/types";
 import { DateInput } from "../components/QuestionInput";
 import { MissingAnswers } from "../components/MissingAnswers";
 import { TagInput } from "../components/TagInput";
@@ -154,6 +154,41 @@ function SameQuestions() {
   );
 }
 
+/** Common yes/no questions, answered in any wording once the owner has picked an answer. */
+function CommonQuestions() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const list = useQuery({ queryKey: ["answer-topics"], queryFn: () => apiGet<CommonAnswer[]>("/api/answers/topics") });
+  const save = useMutation({
+    mutationFn: (body: { topic: string; answer: string }) => apiSend<CommonAnswer[]>("PUT", "/api/answers/topics", body),
+    onSuccess: (r) => { qc.setQueryData(["answer-topics"], r); toast("Saved"); },
+    onError: (e) => toast(e instanceof Error ? e.message : "Request failed"),
+  });
+  const topics = list.data ?? [];
+  if (topics.length === 0) return null;
+  const left = topics.filter((t) => !t.answer).length;
+  return (
+    <div className="same-q">
+      <button type="button" className="same-q-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="main"><span className="t">Common questions{left > 0 && ` · ${left} to confirm`}</span>
+          <span className="sub">Answer each once, and Workday forms get your answer however they word it.</span></span>
+        <span className="fold-act" aria-hidden="true">{open ? "Hide" : "Review"}</span>
+      </button>
+      {open && topics.map((t) => (
+        <label className="field common-q" key={t.topic}>
+          <span className="k">{t.label}</span>
+          <select value={t.answer} disabled={save.isPending} onChange={(e) => save.mutate({ topic: t.topic, answer: e.target.value })}>
+            <option value="">Ask me each time</option>
+            <option value="Yes">Yes</option>
+            <option value="No">No</option>
+          </select>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 export default function AnswerBank() {
   const [q, setQ] = useState("");
   const [revealed, setRevealed] = useState<Set<number>>(new Set());
@@ -172,6 +207,7 @@ export default function AnswerBank() {
         <button type="button" className="pill acc" onClick={() => setEditing("new")}>+ Add</button>
       </div>
       <MissingAnswers />
+      <CommonQuestions />
       <SameQuestions />
       <input className="search" type="search" aria-label="Search answers" placeholder="Search saved answers" value={q} onChange={(e) => setQ(e.target.value)} />
       {editing === "new" && <Editor key="new" entry={null} onClose={() => setEditing(null)} />}

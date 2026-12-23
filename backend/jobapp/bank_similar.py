@@ -7,6 +7,7 @@ running only the wording side is used. Meaning only ever SUGGESTS: "authorised t
 confirms every merge and every "Same as" (the robot itself still fills only exact and alias matches)."""
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 
@@ -14,6 +15,7 @@ import httpx
 from rapidfuzz import fuzz
 
 from .answers import AnswerBank, Question, Resolved, canon, content_tokens, value_for
+from .local_llm import chat_json
 from .models import AnswerEntry
 
 EMBED_URL = "http://127.0.0.1:11434/api/embed"
@@ -21,6 +23,9 @@ EMBED_MODEL = "hf.co/ggml-org/embeddinggemma-300M-GGUF:latest"
 PAIR_MIN = 0.86     # bank pairs by meaning (measured 2026-12-16: GEN AI~Generative AI 0.94, US~"the country" 0.84)
 SUGGEST_MIN = 0.85  # "Same as" for a new question
 WORDING_MIN = 80    # a near-miss by wording (the robot itself needs 90 and every content word)
+AI_CHOICES = 8      # saved questions the local AI picks among, nearest in meaning first
+_asking: set[asyncio.Task] = set()
+AI_TIMEOUT_S = 10   # after this the question is simply asked
 _cache: dict[str, list[float]] = {}
 
 
@@ -133,11 +138,13 @@ async def similar_pairs(entries: list[AnswerEntry], dismissed: set[tuple[int, in
 
 async def suggest(entries: list[AnswerEntry], q: Question,
                   http: httpx.AsyncClient | None = None) -> tuple[AnswerEntry, Resolved, str] | None:
-    """The saved answer most likely meant by a new question, if it fits the question's options."""
+    """The saved answer most likely meant by a new question, if it fits the question's options: by wording, by
+    meaning, else the local AI's pick."""
     # Hidden (sensitive) answers are never offered: "Use it" would show them on screen.
     pool = [e for e in entries if e.answer.strip() and not e.sensitive and not company_specific(e)]
     text = canon(q.text)
     best: tuple[float, AnswerEntry, str] | None = None
+    vectors = None
     for e in pool:  # a near-miss by wording first: cheap, and the clearest to the owner
         score = max(fuzz.token_sort_ratio(text, canon(n)) for n in _names(e))
         if score >= WORDING_MIN and content_tokens(q.text) & content_tokens(e.label) and (best is None or score > best[0]):
@@ -149,10 +156,48 @@ async def suggest(entries: list[AnswerEntry], q: Question,
                 score = cosine(vectors[q.text], vectors[e.label])
                 if score >= SUGGEST_MIN and not _different_subject(q.text, e.label) and (best is None or score > best[0]):
                     best = (score, e, "meaning")
+    if best is None and vectors is not None:
+        near = sorted(pool, key=lambda e: -cosine(vectors[q.text], vectors[e.label]))[:AI_CHOICES]
+        if (e := await _ai_pick(q, near, http)) is not None:
+            best = (0.0, e, "ai")
     if best is None:
         return None
     resolved = value_for(best[1], q)
     return (best[1], resolved, best[2]) if resolved is not None else None
+
+
+PICK = """You match a job application question to a question the applicant already answered. Reply with JSON {"pick": number}.
+Pick a saved question only if it asks for the same fact, so that its saved answer is a true and complete answer to the new
+question. Reply {"pick": 0} when none does. Different company, country, city, skill, time span or unit (days/weeks,
+monthly/yearly) means a different fact. A saved question about "this company" or "us" fits any company the new question asks
+about."""
+CHECK = """You check whether a saved answer can be reused. Reply with JSON {"same": true} or {"same": false}. same is true only if
+both questions ask for the same fact, so the saved answer is always also true for the new question. A different company,
+country, city, skill, time span or unit means false. "This company" or "us" fits any company named."""
+
+
+async def _ai_pick(q: Question, near: list[AnswerEntry], http: httpx.AsyncClient | None) -> AnswerEntry | None:
+    """The saved question the local AI finds the same, asked twice: alone, its first pick was wrong for 29 of 101
+    past questions; with the second look, for 3 (2026-12-23). So it only ever suggests. None when the AI is off,
+    missing, slow or answers something else: the question is then asked as usual."""
+    async def ask() -> AnswerEntry | None:
+        listed = "\n".join(f"{n}. {e.label[:300]} (answer: {e.answer[:80]})" for n, e in enumerate(near, 1))
+        reply = await chat_json(PICK, f"New question: {q.text[:500]}\n\nSaved questions:\n{listed}", http=http)
+        n = (reply or {}).get("pick")
+        if type(n) is not int or not 1 <= n <= len(near):
+            return None
+        e = near[n - 1]
+        reply = await chat_json(CHECK, f"New question: {q.text[:500]}\nSaved question: {e.label[:300]}\n"
+                                       f"Saved answer: {e.answer[:80]}", http=http)
+        return e if (reply or {}).get("same") is True else None
+
+    if not near:
+        return None
+    task = asyncio.create_task(ask())
+    _asking.add(task)  # kept until done: a first call that only loads the model is let finish, for the next question
+    task.add_done_callback(_asking.discard)
+    done, _ = await asyncio.wait({task}, timeout=AI_TIMEOUT_S)
+    return task.result() if done and task.exception() is None else None
 
 
 def merge(keep: AnswerEntry, drop: AnswerEntry) -> None:

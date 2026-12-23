@@ -146,6 +146,19 @@ describe("Same as a saved answer", () => {
     spy.mockRestore();
   });
 
+  test("a common question can be answered once for every wording", async () => {
+    const spy = withSuggestion({ topic: { key: "adult", label: "Are you at least 18?" } });
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<AnswerStepper questions={[{ text: "Are you 18 or older?", kind: "choice", options: ["Yes", "No"] }]} onSubmit={onSubmit} />);
+    const box = await screen.findByRole("checkbox", { name: /whenever a form asks this: Are you at least 18\?/ });
+    expect(box).not.toBeChecked();
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save & apply" }));
+    expect(onSubmit).toHaveBeenCalledWith([{ question: "Are you 18 or older?", answer: "Yes", always: true }]);
+    spy.mockRestore();
+  });
+
   test("no suggestion shows nothing", async () => {
     const spy = withSuggestion({});
     render(<AnswerStepper questions={Q} onSubmit={vi.fn()} />);
