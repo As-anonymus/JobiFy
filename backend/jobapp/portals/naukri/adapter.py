@@ -62,7 +62,24 @@ NEO_INTERVAL_S = 12 * 3600  # Neo's picks are read twice a day at most
 
 
 def _is_neo(response) -> bool:
-    return S.NEO_MARKER in response.url and response.request.method == "GET"
+    return (S.NEO_MARKER in response.url and urlparse(response.url).path.endswith(S.NEO_ANSWER)
+            and response.request.method == "GET")
+
+
+def _neo_message(data) -> dict:
+    """The agent message inside a Neo reply ({} when it has another shape)."""
+    message = data.get("data") if isinstance(data, dict) else None
+    return message if isinstance(message, dict) else {}
+
+
+def _neo_has_jobs(message: dict) -> bool:
+    inner = message.get("data")
+    return isinstance(inner, dict) and isinstance(inner.get("jobList"), list)
+
+
+def _neo_offers_missed(message: dict) -> bool:
+    actions = message.get("action")
+    return isinstance(actions, list) and S.NEO_MISSED_ACTION in actions
 
 
 def _is_reco(response) -> bool:
@@ -338,31 +355,63 @@ class NaukriAdapter:
         return list(found.values())
 
     async def _read_neo(self, ctx) -> list[JobPosting]:
-        """Neo's suggested jobs, read from the JSON its page loads. Opens the page and nothing else: no click,
-        no message. A login wall or challenge stops the portal as elsewhere; any other failure is logged and
-        skipped until the next scan."""
+        """Neo's suggested jobs, read from the JSON its page loads. When Neo has nothing new it offers the jobs
+        missed in the last few days: that one button is pressed, once. Nothing else is clicked and no message is
+        typed. A login wall or challenge stops the portal as elsewhere; any other failure is logged and skipped
+        until the next scan."""
         page = await open_page(ctx)
-        try:
+        answers: asyncio.Queue = asyncio.Queue()
+        page.on("response", lambda r: answers.put_nowait(r) if _is_neo(r) else None)
+
+        async def answer(wanted) -> tuple[int, dict]:
+            """The first reply `wanted` accepts, else the last one read. No reply at all is a TimeoutError."""
+            status, message = 0, {}
             try:
-                async with page.expect_response(_is_neo, timeout=TIMEOUT_MS) as info:
-                    await page.goto(S.NEO_URL, wait_until="domcontentloaded")
-                response = await info.value
-                status = response.status
-                data = json.loads(await response.text()) if status == 200 else None
-            except (PlaywrightError, ValueError) as exc:  # includes timeouts
+                async with asyncio.timeout(TIMEOUT_MS / 1000):
+                    while True:
+                        response = await answers.get()
+                        status = response.status
+                        if status != 200:
+                            return status, {}
+                        message = _neo_message(json.loads(await response.text()))
+                        if wanted(message):
+                            break
+            except TimeoutError:
+                if not status:
+                    raise
+            return status, message
+
+        try:
+            missed = False
+            try:
+                await page.goto(S.NEO_URL, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+                status, message = await answer(lambda m: _neo_has_jobs(m) or _neo_offers_missed(m))
+                if status == 200 and not _neo_has_jobs(message) and _neo_offers_missed(message):
+                    await asyncio.sleep(self._rng.uniform(*RECO_TAB_PAUSE_S))
+                    await page.get_by_text(S.NEO_MISSED_BUTTON, exact=True).last.click(timeout=CLICK_TIMEOUT_MS)
+                    missed = True
+                    status, message = await answer(_neo_has_jobs)
+            except (PlaywrightError, ValueError, TimeoutError) as exc:
                 log.debug("Naukri Neo read failed: %s at %s", exc, page.url)
                 if _is_login_wall(200, page.url):
                     raise PortalNeedsLogin("Naukri login required") from None
                 await self._raise_if_challenge(page)
-                log.warning("Naukri Neo: no jobs read (%s)", type(exc).__name__)
+                log.warning("Naukri Neo: no jobs read (%s%s)", type(exc).__name__,
+                            ", after asking for missed jobs" if missed else "")
                 return []
             if _is_login_wall(status, page.url):
                 raise PortalNeedsLogin("Naukri login required")
-            if not isinstance(data, dict):
+            if status != 200:
                 log.warning("Naukri Neo: unreadable response (HTTP %s)", status)
                 return []
             self._neo_next = time.monotonic() + NEO_INTERVAL_S
-            return [replace(p, found_via=S.NEO_FOUND_VIA) for p in parse_neo_response(data)]
+            source = "missed jobs" if missed else "new jobs"
+            if not _neo_has_jobs(message):
+                log.info("Naukri Neo: no job list (%s, step %s)", source, message.get("currentNode"))
+                return []
+            postings = parse_neo_response({"data": message})
+            log.info("Naukri Neo: %s listed, %s jobs to check (%s)", len(message["data"]["jobList"]), len(postings), source)
+            return [replace(p, found_via=S.NEO_FOUND_VIA) for p in postings]
         finally:
             await self._close(page)
 

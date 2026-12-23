@@ -108,7 +108,7 @@ If your Naukri login expires, Home shows "Logged out". Log in on the Mac, then t
 ## Naukri recommendations and Neo picks
 The app reads Naukri's Recommended Jobs tabs at most once every two hours. Each job shows where it came from: Search, Based on applies, Handpicked, Profile match, Preferences match, "You might like", Recommended, or Neo picks.
 
-Neo picks are read at most twice a day. A job found twice keeps its first source. These jobs go through the same filters and score as search results. A failed recommendation read never stops your normal search.
+Neo picks are read at most twice a day. When Neo has nothing new, the app presses its "Show missed jobs" button and reads those; it never presses "Apply to all" and never answers in Neo's chat. Jobs you approve are applied to on their own Naukri page. A job found twice keeps its first source. These jobs go through the same filters and score as search results. A failed recommendation read never stops your normal search.
 
 ## Naukri invites
 Recruiters can invite you on Naukri. The app reads your invites on each scan and filters them only by your hard rules: block words, skipped companies, location and minimum pay. The keyword score and posting age do not apply.
