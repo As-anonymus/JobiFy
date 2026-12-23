@@ -117,3 +117,65 @@ def test_meaning_never_pairs_a_swapped_subject_or_yes_no_with_a_number():
     assert not meaning_pairable(E("What is your notice period ?", "30"), E("Are you serving notice period?", "Yes"))
     assert meaning_pairable(E("Are you currently residing in Bengaluru or willing to relocate to Bengaluru?", "Yes"),
                             E("Are you currently residing in Bengaluru, Karnataka or willing to relocate to Bengaluru?", "Yes"))
+
+
+# --- The local AI's pick: the last resort, only ever a suggestion ---
+
+def _ollama(owner_client, chat):
+    """Embeddings as above; `chat(system, user)` answers the model's JSON (or raises)."""
+    import json
+
+    def handler(request):
+        body = json.loads(request.content)
+        if "input" in body:
+            return httpx.Response(200, json={"embeddings": [_vector(t) for t in body["input"]]})
+        system, user = (m["content"] for m in body["messages"])
+        return httpx.Response(200, json={"message": {"content": chat(system, user)}})
+    owner_client.app.state.ai_http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def _suggest(owner_client):
+    return owner_client.post("/api/answers/suggest", json={"text": "When could you join us?"}).json()
+
+
+def _pick(user, label):
+    line = next(x for x in user.splitlines() if label in x)
+    return line.split(".")[0]
+
+
+def test_the_ai_suggests_a_saved_answer_it_confirmed_twice(owner_client, session):
+    e = _add(session, "Earliest start date", "1 March")
+    _ollama(owner_client, lambda system, user: '{"same": true}' if "same" in system[:140]
+            else '{"pick": %s}' % _pick(user, "Earliest start date"))
+    assert _suggest(owner_client) == {"entry_id": e.id, "label": "Earliest start date", "value": "1 March", "how": "ai"}
+
+
+@pytest.mark.parametrize("pick,same", [('{"pick": 0}', '{"same": true}'), ('{"pick": 99}', '{"same": true}'), ('{"pick": "1"}', '{"same": true}'),
+                                       ('{"pick": 1}', '{"same": false}'), ("not json", ""), ('{"pick": 1}', "[]")])
+def test_a_doubtful_or_odd_ai_reply_suggests_nothing(owner_client, session, pick, same):
+    _add(session, "Earliest start date", "1 March")
+    _ollama(owner_client, lambda system, user: same if "same" in system[:140] else pick)
+    assert _suggest(owner_client) == {}
+
+
+def test_a_slow_or_missing_ai_leaves_the_question_as_before(owner_client, session, monkeypatch):
+    import asyncio
+    _add(session, "Earliest start date", "1 March")
+    _ollama(owner_client, lambda system, user: 1 / 0)
+    monkeypatch.setattr(bank_similar, "AI_TIMEOUT_S", 0.05)
+
+    async def slow(*a, **k):
+        await asyncio.sleep(0.3)
+        return {"pick": 1, "same": True}
+    monkeypatch.setattr(bank_similar, "chat_json", slow)
+    assert _suggest(owner_client) == {}
+
+    async def broken(*a, **k):
+        raise RuntimeError("odd")
+    monkeypatch.setattr(bank_similar, "chat_json", broken)
+    assert _suggest(owner_client) == {}
+
+    async def missing(*a, **k):
+        return None
+    monkeypatch.setattr(bank_similar, "chat_json", missing)
+    assert _suggest(owner_client) == {}

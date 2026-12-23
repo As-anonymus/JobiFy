@@ -309,6 +309,7 @@ class QuestionAnswerIn(BaseModel):
     question: str
     answer: str | list[str]
     same_as: int | None = None  # the owner tapped "Same as <entry>? Use it": the question joins that entry
+    always: bool = False  # a common question (topics.py): the owner wants this answer for every wording of it
 
 
 class AnswersIn(BaseModel):

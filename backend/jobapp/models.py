@@ -568,6 +568,14 @@ class HistoryEntry(Base):
     data: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
+class TopicAnswer(Base):
+    """The owner's confirmed answer to a common question in any wording (topics.py)."""
+    __tablename__ = "topic_answers"
+
+    topic: Mapped[str] = mapped_column(primary_key=True)
+    answer: Mapped[str]  # Yes | No
+
+
 class GreenhouseCompany(Base):
     """A Greenhouse job board (company token) whose public Job Board API is scanned."""
     __tablename__ = "greenhouse_companies"

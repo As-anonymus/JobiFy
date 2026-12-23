@@ -179,6 +179,10 @@ The Answer bank stores your answers to common application questions such as noti
 
 Sensitive answers stay hidden until you tap them. When a portal asks a new question, you answer it once on your phone and it is saved for next time. Edits only affect future applications.
 
+"Common questions" at the top of the Answer bank covers six questions nearly every Workday form asks in its own words: the right to work, visa sponsorship, having worked for the company before, relatives there, a non-compete and being at least 18. Pick Yes or No once and the app gives that answer however the form words it. You can also tick "Use my answer whenever a form asks this" while answering one. "Ask me each time" turns it off again. Work rights are answered only when the job is clearly in your own country (a job that says only "2 Locations" is asked), and "worked here before" only when your work is saved under "My work and education" and the company isn't in it.
+
+When a new question looks like one you have answered, the app offers "Same as ...?" with a button to use that answer. With the local AI installed it can also suggest a match in quite different words. It never fills a suggestion by itself, and without the AI, or when it is slow, you simply get the question.
+
 ## Pacing
 Pacing is under Profile → Settings → Pacing, with a switch for Naukri, Workday and LinkedIn. You can set how often it scans (a random time between your minimum and maximum, not for LinkedIn), the gap between applications, the daily apply cap, and active hours. Two things skip the gap: a job you have just answered questions for applies straight away, and so does a Take over. The daily cap, active hours and Pause still apply to both.
 
