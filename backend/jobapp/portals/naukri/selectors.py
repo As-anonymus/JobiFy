@@ -115,6 +115,10 @@ INVITE_APPLY_BUTTON = "section.card-details-container .action-panel button.apply
 # Nothing on the page is clicked and nothing is typed; "Apply to all" is never used.
 NEO_URL = "https://www.naukri.com/job-apply-agent?navBarVisibility=false"
 NEO_MARKER = "/jobseeker-agent-aggregator-services/"
+# The page first loads Neo's settings and history from the same service; only this reply can hold jobs.
+NEO_ANSWER = "/agent-response"
+NEO_MISSED_ACTION = "showMissedJobs"
+NEO_MISSED_BUTTON = "Show missed jobs"  # the one thing the app ever presses on Neo's page
 NEO_FOUND_VIA = "reco_neo"
 
 # --- Recommended Jobs page (observed live 2026-12-10, docs/superpowers/specs/2026-12-10-naukri-recommended-jobs-design.md) ---

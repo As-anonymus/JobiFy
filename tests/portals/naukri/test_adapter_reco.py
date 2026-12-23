@@ -24,11 +24,21 @@ PREFIX = {None: "10", "apply": "10", "RecoCID_recommended": "20", "profile": "30
 PAGE_HTML = (FIXTURES / "naukri" / "reco_page.html").read_text()
 BODY = json.loads((FIXTURES / "naukri" / "recom_jobs_profile.json").read_text())
 NEO_BODY = json.loads((FIXTURES / "naukri" / "neo_agent_response.json").read_text())
-NEO_API = "https://www.naukri.com/cloudgateway-mynaukri/jobseeker-agent-aggregator-services/v0/users/self/v2/agent-response"
-# A stand-in Neo page: like the real one, it GETs the agent response as it loads. Clicks are logged.
-NEO_HTML = ("<html><body><div class='chip'>Apply to all</div><script>"
-            "document.addEventListener('click', e => (window.__clicks = window.__clicks || []).push('neo:' + e.target.textContent));"
-            f"fetch('{NEO_API}', {{credentials: 'include'}});</script></body></html>")
+NEO_BASE = "https://www.naukri.com/cloudgateway-mynaukri/jobseeker-agent-aggregator-services/v0/users/self/"
+NEO_API = NEO_BASE + "v2/agent-response"
+NEO_CONFIG = {"statusCode": "0", "message": "Successful", "data": {"appliedToday": 0, "isPaidUser": False}}
+NEO_NONE = {"statusCode": "0", "message": "Successful", "data": {
+    "status": "SUCCESS", "data": {"nodeText": {"templateCode": "textNode_18", "templateData": None}},
+    "currentNode": "recoOldJobsConsent", "action": ["showMissedJobs"]}}
+# A stand-in Neo page: like the real one, it GETs its settings and history first and the agent response last.
+# "Show missed jobs" asks for the agent response again. Clicks are logged.
+NEO_HTML = ("<html><body><div class='chip'>Apply to all</div><div class='chip' id='missed'>Show missed jobs</div><script>"
+            "window.__clicks = [];"
+            "document.addEventListener('click', e => window.__clicks.push('neo:' + e.target.textContent));"
+            f"const get = u => fetch('{NEO_BASE}' + u, {{credentials: 'include'}});"
+            "document.getElementById('missed').onclick = () => get('v2/agent-response');"
+            "get('agent-config').then(() => get('agent-history')).then(() => get('v2/agent-response'));"
+            "</script></body></html>")
 
 
 def body_for(cluster) -> dict:
@@ -47,7 +57,7 @@ class FakeReco:
 
     def __init__(self, page_html=PAGE_HTML, abort=(), garbage=(), neo="ok"):
         self.page_html = page_html
-        self.neo = neo  # "ok" | "abort" | "login"
+        self.neo = neo  # "ok" | "abort" | "login" | "missed" (jobs only after the button) | "none" | "denied"
         self.neo_reads = 0
         self.abort = set(abort)
         self.garbage = set(garbage)
@@ -67,8 +77,13 @@ class FakeReco:
             else:
                 await route.fulfill(content_type="text/html", body=NEO_HTML)
         elif S.NEO_MARKER in url:
+            if url != NEO_API:
+                await route.fulfill(content_type="application/json", body=json.dumps(NEO_CONFIG))
+                return
             self.neo_reads += 1
-            await route.fulfill(content_type="application/json", body=json.dumps(NEO_BODY))
+            empty = self.neo == "none" or (self.neo == "missed" and self.neo_reads == 1)
+            await route.fulfill(status=403 if self.neo == "denied" else 200, content_type="application/json",
+                                body=json.dumps(NEO_NONE if empty else NEO_BODY))
         elif url == S.RECO_URL:
             await route.fulfill(content_type="text/html", body=self.page_html)
         elif url == LOGIN_URL:
@@ -91,6 +106,21 @@ class FakeReco:
 def fast(monkeypatch):
     monkeypatch.setattr(adapter_mod, "TIMEOUT_MS", 3_000)
     monkeypatch.setattr(adapter_mod, "RECO_TAB_PAUSE_S", (0, 0))
+
+
+NEO_PICKS = [("071025028622", "reco_neo"), ("101226014861", "reco_neo")]
+
+
+def log_clicks(a) -> list[str]:
+    """What the adapter clicks on the pages it closes."""
+    clicks, orig = [], a._close
+
+    async def close(page):
+        clicks.extend(await page.evaluate("window.__clicks || []"))
+        await orig(page)
+
+    a._close = close
+    return clicks
 
 
 async def read(context, site, recorded=None):
@@ -181,9 +211,41 @@ async def test_neo_picks_are_read_without_clicking_and_applied_ones_skipped(cont
     site = FakeReco()
     await site.install(context)
     a = NaukriAdapter(OneContext(context))
+    clicks = log_clicks(a)
     neo = await a._read_neo(context)
-    assert [(p.portal_job_id, p.found_via) for p in neo] == [("071025028622", "reco_neo"), ("101226014861", "reco_neo")]
-    assert site.neo_reads == 1 and open_pages(context) == []
+    assert [(p.portal_job_id, p.found_via) for p in neo] == NEO_PICKS
+    assert site.neo_reads == 1 and open_pages(context) == [] and clicks == []
+
+
+async def test_neo_with_nothing_new_shows_the_missed_jobs(context, caplog):
+    caplog.set_level("INFO")
+    site = FakeReco(neo="missed")
+    await site.install(context)
+    a = NaukriAdapter(OneContext(context))
+    clicks = log_clicks(a)
+    neo = await a._read_neo(context)
+    assert [(p.portal_job_id, p.found_via) for p in neo] == NEO_PICKS
+    assert clicks == ["neo:Show missed jobs"] and open_pages(context) == []
+    assert "2 jobs to check" in caplog.text and "missed jobs" in caplog.text
+
+
+async def test_neo_with_no_jobs_at_all_presses_once_and_says_so(context, caplog):
+    caplog.set_level("INFO")
+    site = FakeReco(neo="none")
+    await site.install(context)
+    a = NaukriAdapter(OneContext(context))
+    clicks = log_clicks(a)
+    assert await a._read_neo(context) == []
+    assert clicks == ["neo:Show missed jobs"] and open_pages(context) == []
+    assert "no job list" in caplog.text and "recoOldJobsConsent" in caplog.text
+
+
+async def test_neo_refusing_the_sign_in_needs_login(context):
+    site = FakeReco(neo="denied")
+    await site.install(context)
+    with pytest.raises(PortalNeedsLogin):
+        await NaukriAdapter(OneContext(context))._read_neo(context)
+    assert open_pages(context) == []
 
 
 async def test_neo_is_read_at_most_twice_a_day(context):

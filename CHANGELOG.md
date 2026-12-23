@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.25.1] - 2026-12-23
+
+### Fixed
+- **Neo picks never arrived**: the app read the first reply of Naukri Neo's page (its settings) instead of the one with
+  the jobs. It now reads the job list, and the log says each time what Neo returned.
+
+### Changed
+- When Neo has nothing new, the app presses its "Show missed jobs" button and reads those jobs. It still never presses
+  "Apply to all" and never answers in Neo's chat.
+
 ## [1.25.0] - 2026-12-22
 
 ### Added
