@@ -11,10 +11,10 @@ from jobapp.api.schemas import (
     AnswersIn, ApplicationCard, ApplicationDetail, InterviewIn, QueueLine, ReviewOut, SavedIn, SkipAllIn, StatusIn, TrackerOut,
 )
 from jobapp.apply_queue import queue_lines
-from jobapp.answers import Question, canon, date_kind, record_answer, valid_date_answer, value_for
+from jobapp.answers import Question, canon, date_kind, norm, record_answer, valid_date_answer, value_for
 from jobapp.auth import require_owner
 from jobapp.api.mail import mail_out
-from jobapp import effort, fit
+from jobapp import effort, fit, topics
 from jobapp.chips import chips_for
 from jobapp.companies import company_summary
 from jobapp.db import get_session
@@ -340,10 +340,12 @@ def answer(app_id: int, body: AnswersIn, request: Request, session: Session = De
         if question.kind == "date" and not valid_date_answer(question, value):
             shape = {"date": "YYYY-MM-DD", "month": "YYYY-MM", "year": "YYYY"}[date_kind(question)]
             raise HTTPException(status_code=422, detail=f"'{q['text']}' needs a date as {shape}")
-        items.append((question, value, item.same_as))
-    for q, value, same_as in items:
-        if not _join_entry(session, q, value, same_as):
+        items.append((question, value, item))
+    for q, value, item in items:
+        if not _join_entry(session, q, value, item.same_as):
             record_answer(session, q, value)
+        if item.always and norm(value) in ("yes", "no") and (topic := topics.for_question(session, q)):
+            topics.confirm(session, topic, value)
 
     def requeue(a: Application) -> None:
         a.pending_questions = []

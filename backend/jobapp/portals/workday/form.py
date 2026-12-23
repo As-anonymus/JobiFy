@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import random
 import re
 from dataclasses import dataclass, replace
@@ -48,6 +49,7 @@ from rapidfuzz import fuzz
 from jobapp.answers import AnswerBank, Question, Resolved, map_option, norm
 from jobapp.models import AnswerEntry
 from jobapp.portals.naukri.chatbot import ACTION_TIMEOUT_MS, POLL_SECONDS, TYPE_DELAY_MS, Delay
+from jobapp import topics
 from jobapp.portals.workday import experience, selectors as S
 
 # "unsupported": a field read_step cannot use (e.g. a radio group); fill_step refuses it when required.
@@ -60,6 +62,7 @@ LATE_CONTENT_TIMEOUT_S = 15.0  # Education skeleton, empty questions container (
 CLOSE_TIMEOUT_S = 2.0
 READ_PAUSE_SECONDS = (0.3, 0.8)  # read_step: between opening dropdowns
 CONSENT_TEXT_MAX = 1500
+log = logging.getLogger(__name__)
 YES_NO = ("Yes", "No")
 PASTE_OVER = 300  # characters
 
@@ -424,6 +427,8 @@ def _resolve(bank: AnswerBank, q: Question, exact: bool) -> Resolved | None:
     if r is None and q.kind == "text":  # e.g. a choice-kind seed ("State") answering a text input
         e = _saved(bank, q.text, exact)
         return Resolved(e.id, e.answer.strip()) if e else None
+    if r is None and not exact and (r := topics.resolve(bank, q)) is not None:
+        log.info("answered from a confirmed topic: %s -> %s", q.text[:120], r.value)
     return r
 
 

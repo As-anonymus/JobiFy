@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-23
+
+### Added
+- **Common questions** (Answer bank): the right to work, visa sponsorship, having worked for the company before,
+  relatives there, a non-compete and being over 18 are recognised in any wording on Workday forms. Confirm each answer
+  once, there or while answering a question. Work rights are answered only for jobs clearly in your own country, and
+  "worked here before" only after checking your saved work; anything unclear is asked as before.
+- When no saved answer looks like a new question, the AI on this computer may suggest one ("Same as ...?"). It only
+  suggests, looks twice, and never fills. Without it, or when it takes over 10 seconds, the question is simply asked.
+
 ## [1.26.0] - 2026-12-23
 
 ### Added
