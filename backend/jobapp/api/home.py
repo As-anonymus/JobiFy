@@ -83,7 +83,8 @@ def home(request: Request, session: Session = Depends(get_session)):
     start, end = local_day_bounds(now)
 
     def today_count(kind: str) -> int:
-        return session.scalar(select(func.count()).select_from(ApplicationEvent).where(
+        what = func.count(func.distinct(ApplicationEvent.application_id)) if kind == "applied" else func.count()
+        return session.scalar(select(what).select_from(ApplicationEvent).where(
             ApplicationEvent.kind == kind, ApplicationEvent.at >= start, ApplicationEvent.at < end))
 
     needs_review = session.scalar(

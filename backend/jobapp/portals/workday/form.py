@@ -141,6 +141,8 @@ OPTIONAL_FILL_KEYS = frozenset({"linkedInAccount", "degree", "fieldOfStudy", "so
 NAME_LABEL_QUESTION = {"given name s": "First name", "given names": "First name", "given name": "First name",
                        "first name": "First name", "family name": "Last name", "last name": "Last name",
                        "surname": "Last name"}
+LIST_SCROLLS = 40   # screens of a long option list read at most
+LIST_DRAW_S = 0.25  # a scrolled list draws its new rows
 SOURCE_KEY = "source"
 SOURCE_LABEL = "how did you hear about us"
 # Owner decision B (round 3): "How did you hear about us?" takes the first option of the first group
@@ -328,11 +330,15 @@ def pick_source(options) -> str | None:
 
 
 _OTHER = re.compile(r"^others?\b", re.I)
+_COMMON_SOURCES = tuple(re.compile(p, re.I) for p in (
+    r"^indeed\b", r"^glassdoor\b", r"^google\b", r"^(?:internet|online|web) ?(?:search)?$", r"^social (?:media|network\w*)\b"))
 
 
 def source_leaf(options) -> str | None:
-    """B1: the choice inside a "How did you hear about us?" group: owner decision B, else "Other"."""
-    return pick_source(options) or next((o for o in options if _OTHER.search(o.strip())), None)
+    """B1: the choice inside a "How did you hear about us?" group: owner decision B, else "Other", else a common
+    site (owner, 2026-12-24). Never one that claims a person, an event or an agency."""
+    return (pick_source(options) or next((o for o in options if _OTHER.search(o.strip())), None)
+            or next((o for p in _COMMON_SOURCES for o in options if p.search(o)), None))
 
 
 def company_names(company: str, tenant: str = "") -> list[str]:
@@ -1361,14 +1367,31 @@ class PlaywrightStepDriver:
         title = popup.locator(S.PROMPT_TITLE)
         return await title.count() > 0 and (await title.first.inner_text()).strip() == label
 
+    @staticmethod
+    async def _read_list(popup, until: str | None = None) -> tuple[str, ...]:
+        """Every option of the open list, top to bottom: a long one keeps only the rows in view in the page
+        (Salesforce: 14 of 30), so it is scrolled. With `until`, stops where that option is in the page."""
+        box = popup.locator(S.PROMPT_LIST).first
+        seen: dict[str, None] = {}
+        await box.evaluate("el => { el.scrollTop = 0; }")
+        for _ in range(LIST_SCROLLS):
+            await asyncio.sleep(LIST_DRAW_S)
+            rows = await popup.locator(S.PROMPT_OPTION).evaluate_all(
+                "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())")
+            seen.update(dict.fromkeys(x for x in rows if x))
+            if until in rows or not await box.evaluate(
+                    "el => { const y = el.scrollTop; el.scrollTop = y + el.clientHeight * 0.8; return el.scrollTop > y; }"):
+                break
+        return tuple(seen)
+
     async def _choose_leaf(self, f: FieldView, container, popup, group: str) -> None:
         """B1: "How did you hear about us?" option `group` opened a list of its own (dentsu: Job Board →
         Job Sites → LinkedIn, Indeed, …): choose in it by owner decision B, else its "Other"."""
-        leaves = tuple(x for x in await popup.locator(S.PROMPT_OPTION).evaluate_all(
-            "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())") if x)
+        leaves = await self._read_list(popup)
         leaf = source_leaf(leaves)
         if leaf is None:
             raise FillError(f"'{group}' in '{f.label}' lists nothing to choose: {', '.join(leaves[:6])}")
+        await self._read_list(popup, leaf)
         await popup.locator(f"{S.PROMPT_OPTION}[data-automation-label={_q(leaf)}]").first.click(
             timeout=ACTION_TIMEOUT_MS)
 
