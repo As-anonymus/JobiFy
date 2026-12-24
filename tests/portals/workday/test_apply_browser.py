@@ -295,6 +295,13 @@ async def consent_entry(context) -> AnswerEntry:
     return AnswerEntry(id=50, label=text, answer="Yes", aliases=[], kind="choice")
 
 
+def steps(site) -> list[str]:
+    """The pages up to Submit, which was pressed once. The home page after it may load only once apply is done."""
+    [finals] = [b for path, b in site.posts.items() if path.endswith("/finalize")]
+    assert finals == [b"{}"]
+    return [x for x in site.served if x != "/flow/home"]
+
+
 async def test_resume_uploaded_byte_for_byte(adapter, context, resume):
     site = FakeWorkday(after_autofill="/flow/myinfo")
     await context.route("**/*", site.handle)
@@ -325,7 +332,7 @@ async def test_review_step_submits_and_sees_confirmation(adapter, context):
     r = await adapter.apply(job(), AnswerBank([await consent_entry(context)]))
     assert r.outcome == "applied", r.reason
     assert site.posts["/wday/cxs/expedia/jobapplication/app-1/finalize"] == [b"{}"]
-    assert site.served[-2:] == ["/flow/review", "/flow/home"]
+    assert steps(site)[-1] == "/flow/review"
 
 
 async def test_sign_in_failure_reports_without_the_password(adapter, context, caplog):
@@ -463,7 +470,7 @@ async def test_waits_for_late_fields_then_fills_and_continues(adapter, context):
     assert r.outcome == "applied", r.reason
     [saved] = [json.loads(b) for b in site.posts["/test/myinfo"]]  # what My Information held at Save and Continue
     assert saved == {"first": "Jane", "last": "Doe", "phone": "9876543210", "source": "Company Career Site"}
-    assert site.served[-3:] == ["/flow/myinfo", "/flow/review", "/flow/home"]
+    assert steps(site)[-2:] == ["/flow/myinfo", "/flow/review"]
 
 
 async def test_fields_that_never_render_fail_without_next(adapter, context, monkeypatch):
@@ -500,8 +507,7 @@ async def test_draft_continue_application_resumes_mid_flow_and_reaches_review(ad
                                                  aliases=["phone number"])])
     r = await adapter.apply(cisco_job(), bank)
     assert r.outcome == "applied", r.reason
-    assert site.served == [CISCO_JOB_URL[len(HOST):], CISCO_JOB_URL[len(HOST):] + "/apply", "/flow/review",
-                           "/flow/home"]
+    assert steps(site) == [CISCO_JOB_URL[len(HOST):], CISCO_JOB_URL[len(HOST):] + "/apply", "/flow/review"]
     [saved] = [json.loads(b) for b in site.posts["/test/myinfo"]]
     assert saved["first"] == "Jane" and saved["phone"] == "9876543210"
     assert "/test/upload" not in site.posts and "/test/CreateAccount" not in site.posts
