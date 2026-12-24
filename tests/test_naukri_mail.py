@@ -3,9 +3,10 @@ import asyncio
 from datetime import datetime, timezone
 
 import httpx
+import pytest
 from sqlalchemy.orm import Session
 
-from jobapp import naukri_mail
+from jobapp import db, naukri_mail
 from jobapp.inbox import InboxSorter
 from jobapp.models import MailSignal, PortalMessage
 from jobapp.portals.text import html_text
@@ -22,6 +23,15 @@ To proceed with your application, please complete the form linked below with add
 <tr><td><a href="https://www.naukri.com/unsub">Unsubscribe</a> | Report a problem. Visit https://www.naukri.com/terms</td></tr>
 </table></body></html>"""
 SUBJECT = "Your application for Sr.  ML Engineer at Acme Health"
+
+
+@pytest.fixture
+def engine(tmp_path):
+    """A file, as live: the shared in-memory connection lets the app's own start undo a save halfway (1 run in 40)."""
+    eng = db.make_engine(f"sqlite:///{tmp_path / 'mail.db'}")
+    db.init_db(eng)
+    yield eng
+    eng.dispose()
 
 
 class FakeGmail:

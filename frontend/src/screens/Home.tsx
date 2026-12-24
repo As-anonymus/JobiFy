@@ -165,6 +165,9 @@ function siteDot(p: PortalHealth, paused: boolean): string {
   return "warn";
 }
 
+/** Jobs sent today on this site: JobiFy's own (the daily cap counts only those) and the ones the owner marked as applied. */
+const sentToday = (p: PortalHealth) => p.applied_today + (p.applied_by_owner ?? 0);
+
 /** The dispatch board: one line per job site with its state, today's count against the daily cap and a thin bar for
  * it; the finders (no applies) say how many new jobs they found. The bars grow in once when Home opens. */
 function DispatchBoard({ portals, cards, paused, labelledBy }: { portals: PortalHealth[]; cards: ApplicationCard[]; paused: boolean; labelledBy: string }) {
@@ -186,10 +189,10 @@ function DispatchBoard({ portals, cards, paused, labelledBy }: { portals: Portal
               <span className={`bd-dot ${dot}`} aria-hidden="true" />
               <span className="bd-site">{name}</span>
               <span className={`bd-st ${st.tone}`}>{st.text}</span>
-              <span className="bd-n" aria-hidden="true">{p.applied_today}/{p.daily_apply_cap}</span>
+              <span className="bd-n" aria-hidden="true">{sentToday(p)}/{p.daily_apply_cap}</span>
               <span className={`bd-bar ${dot.split(" ")[0]}`} aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
               <span className="sr-only">
-                {`${name}: ${p.applied_today} sent${stop ? `, ${stop} failed` : ""}${sig ? `, ${sig} waiting for you` : ""}, cap ${p.daily_apply_cap} a day.`}
+                {`${name}: ${sentToday(p)} sent${p.applied_by_owner ? ` (${p.applied_by_owner} by you)` : ""}${stop ? `, ${stop} failed` : ""}${sig ? `, ${sig} waiting for you` : ""}, cap ${p.daily_apply_cap} a day.`}
               </span>
             </li>
           );
@@ -202,7 +205,7 @@ function DispatchBoard({ portals, cards, paused, labelledBy }: { portals: Portal
               <span className={`bd-dot ${siteDot(p, paused)}`} aria-hidden="true" />
               <span className="bd-site">{portalName(p.portal)}</span>
               <span className={`bd-st ${st.tone}`}>{st.text}</span>
-              <span className="bd-find">{`${found} new today`}</span>
+              <span className="bd-find">{`${found} new today${p.applied_by_owner ? ` · ${p.applied_by_owner} applied` : ""}`}</span>
             </li>
           );
         })}
@@ -516,7 +519,8 @@ export default function Home() {
   const upcoming = data.upcoming ?? [];
   // Every source gets a card. The cap counts the apply portals only; LinkedIn is both scanned by Apify and applied by Easy Apply.
   const applyPortals = worker.portals.filter((p) => isApplyPortal(p.portal));
-  // JobiFy's own, as the caps count them; today.applied also has the jobs the owner marked as applied.
+  const sent = worker.portals.reduce((n, p) => n + sentToday(p), 0); // the sum of the sites' rows
+  // JobiFy's own, as the caps count them
   const appliedToday = applyPortals.reduce((n, p) => n + p.applied_today, 0);
   const dailyCap = applyPortals.reduce((n, p) => n + p.daily_apply_cap, 0);
   const readyToSend = applyPortals.reduce((n, p) => n + (p.queued || 0), 0); // real jobs waiting, not room under the caps
@@ -596,9 +600,9 @@ export default function Home() {
             {worker.paused ? "Resume" : "Pause"}
           </button>
         </div>
-        <p className="bd-head" id={boardId}><span>{today.applied} sent today.</span> <span className="muted">{needLine}</span></p>
+        <p className="bd-head" id={boardId}><span>{sent} sent today.</span> <span className="muted">{needLine}</span></p>
         <ul className="tele" aria-label="Today">
-          <li><b>{today.applied}</b><span>Sent</span>
+          <li><b>{sent}</b><span>Sent</span>
             <small>{data.today.matched != null ? `of ${data.today.matched} matched` : "today"}</small></li>
           <li className="acc"><b>{readyToSend}</b><span>Ready</span><small>queued to send</small></li>
           <li className="ok"><b>{data.today.replies}</b><span>Replies</span><small>today</small></li>
