@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.27.1] - 2026-12-24
+
+### Fixed
+- "How did you hear about us?" on Workday: a long list of sources (Salesforce) is read to its end, and a common site such
+  as Indeed or Glassdoor is chosen when it has no career site, job board, LinkedIn, Naukri or "Other".
+- Home's "sent today" includes the jobs you marked as applied yourself, each job once. The daily caps still count only
+  what the app sent.
+
 ## [1.27.0] - 2026-12-23
 
 ### Added

@@ -13,6 +13,14 @@ def test_home_counts_today_in_kolkata(owner_client, make_application, time_machi
     assert h["worker"]["paused"] is False and h["worker"]["portals"][0]["applied_today"] == 1
 
 
+def test_home_counts_each_job_applied_today_once_the_owners_own_included(owner_client, make_application, time_machine):
+    now = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
+    time_machine.move_to(now)
+    make_application(status="applied", events=[("applied", now)])
+    make_application(status="applied", events=[("applied", now - timedelta(hours=1)), ("applied", now)])  # undone and marked again
+    assert owner_client.get("/api/home").json()["today"]["applied"] == 2
+
+
 def test_home_mail_replies_and_needs_you(owner_client, make_application, time_machine):
     now = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
     time_machine.move_to(now)
