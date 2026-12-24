@@ -1,7 +1,8 @@
+from collections import Counter
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from jobapp.api.applications import REPLY_KINDS, card, ready_to_queue, with_relations
@@ -12,6 +13,7 @@ from jobapp.funnel import funnel, stuck_text
 from jobapp.db import get_session
 from jobapp.models import (PORTALS, Job, SOURCE_PORTALS, AppSettings, Application, ApplicationEvent, PortalSettings,
                            PortalState, Profile, ScanLog)
+from jobapp.portals.base import SUBMIT_UNCONFIRMED, apply_portal
 from jobapp.timeutil import local_date, local_day_bounds, local_midnight_utc, now_utc
 
 PIPELINE_STATUSES = ("applied", "interview", "offer", "rejected")
@@ -100,6 +102,20 @@ def home(request: Request, session: Session = Depends(get_session)):
     replies_7d = session.scalar(select(func.count()).select_from(ApplicationEvent).where(
         ApplicationEvent.kind.in_(REPLY_KINDS), ApplicationEvent.at >= now - timedelta(days=7)))
 
+    # Under the site that sends such a job. One the app also sent (or may have) today is in applied_today already.
+    mine: Counter[str] = Counter()
+    for app_id, job in session.execute(
+            select(Application.id, Job).join(Job, Job.id == Application.job_id).where(Application.id.in_(
+                select(ApplicationEvent.application_id).where(
+                    ApplicationEvent.kind == "applied", ApplicationEvent.source == "manual",
+                    ApplicationEvent.at >= start, ApplicationEvent.at < end)))):
+        site = apply_portal(job)
+        if not session.scalar(select(ApplicationEvent.id).where(
+                ApplicationEvent.application_id == app_id, ApplicationEvent.source == site,
+                ApplicationEvent.at >= start, ApplicationEvent.at < end,
+                or_(ApplicationEvent.kind == "applied", ApplicationEvent.detail == SUBMIT_UNCONFIRMED)).limit(1)):
+            mine[site] += 1
+
     registered = set(request.app.state.portals)
     scheduler, queue = request.app.state.scheduler, request.app.state.apply_queue
     portals = []
@@ -115,6 +131,7 @@ def home(request: Request, session: Session = Depends(get_session)):
             "last_scan_at": state.last_scan_at if state else None,
             # automated applies only, the same count the daily cap uses
             "applied_today": applied_today(session, name, now),
+            "applied_by_owner": mine[name],
             "daily_apply_cap": cfg.daily_apply_cap if cfg else 25,
             "scanning": bool(scheduler and scheduler.is_scanning(name)),
             "applying": bool(queue and queue.is_applying(name)),

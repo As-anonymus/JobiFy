@@ -21,6 +21,27 @@ def test_home_counts_each_job_applied_today_once_the_owners_own_included(owner_c
     assert owner_client.get("/api/home").json()["today"]["applied"] == 2
 
 
+def test_a_job_marked_as_applied_counts_under_its_own_site(owner_client, session, make_application, time_machine):
+    from jobapp.models import Application, ApplicationEvent
+    from jobapp.portals.base import SUBMIT_UNCONFIRMED
+    now = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
+    time_machine.move_to(now)
+
+    def add(portal, *events, handoff=None):
+        app = session.get(Application, make_application(status="applied").id)
+        app.job.portal, app.job.external_kind = portal, handoff
+        session.add_all(ApplicationEvent(application_id=app.id, kind=k, source=s, detail=d, at=now) for k, s, d in events)
+        session.commit()
+    manual = ("applied", "manual", "")
+    add("naukri", manual)
+    add("indeed", manual)
+    add("linkedin", manual, handoff="greenhouse")  # Greenhouse is the site that would have sent it
+    add("linkedin", ("failed", "linkedin", SUBMIT_UNCONFIRMED), manual)  # counted once, as LinkedIn's own
+    portals = {p["portal"]: (p["applied_today"], p["applied_by_owner"]) for p in owner_client.get("/api/home").json()["worker"]["portals"]}
+    assert portals["naukri"] == (0, 1) and portals["indeed"] == (0, 1) and portals["greenhouse"] == (0, 1)
+    assert portals["linkedin"] == (1, 0)
+
+
 def test_home_mail_replies_and_needs_you(owner_client, make_application, time_machine):
     now = datetime(2026, 12, 4, 10, 0, tzinfo=timezone.utc)
     time_machine.move_to(now)

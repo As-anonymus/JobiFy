@@ -732,9 +732,12 @@ describe("Home dashboard", () => {
   });
 
   test("jobs the owner marked as applied count in the headline, not toward the caps", async () => {
-    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...full, today: { ...full.today, applied: NAUKRI_PORTAL.applied_today + 2 } } });
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...full, worker: { paused: false, portals: [
+      { ...NAUKRI_PORTAL, applied_by_owner: 1 }, { ...NAUKRI_PORTAL, portal: "indeed", applied_today: 0, applied_by_owner: 1, last_new: 3, funnel: null }] } } });
     renderAt("/");
     expect(await screen.findByText(`${NAUKRI_PORTAL.applied_today + 2} sent today.`)).toBeInTheDocument();
+    expect(screen.getByText(`${NAUKRI_PORTAL.applied_today + 1}/${NAUKRI_PORTAL.daily_apply_cap}`)).toBeInTheDocument();
+    expect(screen.getByText("3 new today · 1 applied")).toBeInTheDocument();
     expect((await screen.findByText("Sent by JobiFy today")).previousSibling).toHaveTextContent(new RegExp(`^${NAUKRI_PORTAL.applied_today} /`));
   });
 
