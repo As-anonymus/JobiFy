@@ -234,6 +234,7 @@ export interface PortalHealth {
   next_scan_at: string | null;
   last_scan_at: string | null;
   applied_today: number;
+  applied_by_owner?: number; // marked as applied by the owner today; not in applied_today or the cap
   daily_apply_cap: number;
   scanning: boolean;
   applying: boolean;

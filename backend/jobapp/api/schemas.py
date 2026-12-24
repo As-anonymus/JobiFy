@@ -397,6 +397,7 @@ class PortalHealthOut(BaseModel):
     next_scan_at: datetime | None
     last_scan_at: datetime | None
     applied_today: int
+    applied_by_owner: int = 0  # marked as applied by the owner today; not in applied_today or the cap
     daily_apply_cap: int
     scanning: bool
     applying: bool

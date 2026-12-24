@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.27.2] - 2026-12-24
+
+### Fixed
+- Home counts a job you marked as applied under its own site, so the sites add up to "sent today". The daily limits still
+  count only what the app sent.
+
 ## [1.27.1] - 2026-12-24
 
 ### Fixed
