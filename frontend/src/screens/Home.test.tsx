@@ -458,7 +458,7 @@ describe("Home today and pipeline", () => {
     mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": full });
     renderAt("/");
     const auto = await screen.findByRole("region", { name: "Automation" });
-    expect(within(auto).getByText("Applied today").parentElement).toHaveTextContent("15 / 35");
+    expect(within(auto).getByText("Sent by JobiFy today").parentElement).toHaveTextContent("15 / 35");
     expect(within(auto).queryByText(/Need review/)).toBeNull();
   });
 
@@ -729,6 +729,13 @@ describe("Home dashboard", () => {
     await userEvent.click(bell);
     await userEvent.click(within(screen.getByRole("menu")).getAllByRole("menuitem")[0]);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  test("jobs the owner marked as applied count in the headline, not toward the caps", async () => {
+    mockFetch({ "/api/me": { email: "a@b.c" }, "/api/home": { ...full, today: { ...full.today, applied: NAUKRI_PORTAL.applied_today + 2 } } });
+    renderAt("/");
+    expect(await screen.findByText(`${NAUKRI_PORTAL.applied_today + 2} sent today.`)).toBeInTheDocument();
+    expect((await screen.findByText("Sent by JobiFy today")).previousSibling).toHaveTextContent(new RegExp(`^${NAUKRI_PORTAL.applied_today} /`));
   });
 
   test("the header shows today's headline, the scanning state and when it last synced", async () => {

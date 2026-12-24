@@ -1112,7 +1112,10 @@ def test_source_leaf_follows_decision_b_then_other():
     from jobapp.portals.workday.form import source_leaf
     assert source_leaf(("Career Builder", "LinkedIn corporate page", "Other")) == "LinkedIn corporate page"
     assert source_leaf(("Career Builder", "Others (please specify)")) == "Others (please specify)"
-    assert source_leaf(("Career Builder", "Twitter")) is None
+    assert source_leaf(("Alumni Network", "Glassdoor", "Indeed", "Twitter")) == "Indeed"  # Salesforce: a common job site
+    assert source_leaf(("Alumni Network", "Social Media")) == "Social Media"
+    # never one that claims a person, an event or an agency
+    assert source_leaf(("Employee Referral", "Invited by a Salesforce Recruiter", "Equality Event", "Twitter")) is None
 
 
 def test_require_fields_marks_only_the_named_optional_fields():

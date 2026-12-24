@@ -1141,6 +1141,35 @@ async def test_source_group_falls_back_to_other(page):
     assert await source_pills(page) == ["Other"]
 
 
+# Live Salesforce 2026-12-24: 30 sources, of which only the rows in view are in the page.
+VIRTUAL_LIST = """new MutationObserver(() => document.querySelectorAll('[data-automation-id="activeListContainer"]').forEach(list => {
+  const rows = [...list.children];
+  if (list.dataset.virtual || rows.length < 10) return;
+  list.dataset.virtual = '1';
+  Object.assign(list.style, {height: '160px', overflow: 'auto', position: 'relative'});
+  const inner = document.createElement('div');
+  Object.assign(inner.style, {height: rows.length * 32 + 'px', position: 'relative'});
+  rows.forEach((r, i) => Object.assign(r.style, {position: 'absolute', top: i * 32 + 'px', height: '32px'}));
+  const draw = () => inner.replaceChildren(...rows.filter((r, i) => i * 32 > list.scrollTop - 64 && i * 32 < list.scrollTop + 224));
+  list.replaceChildren(inner);
+  list.addEventListener('scroll', () => setTimeout(draw, 30));
+  draw();
+})).observe(document.body, {childList: true, subtree: true});"""
+SALESFORCE = ["Alumni Network", "Anthropic", "Award Announcement - Employer Recognition", "ClearanceJobs", "Equality Event",
+              "Facebook", "First Source", "Gemini", "Glassdoor", "Handshake", "Indeed", "Instagram",
+              "Invited by a Salesforce Recruiter", "jobactive Australia"]
+
+
+@pytest.mark.parametrize("below,chosen", [(["LinkedIn", "Twitter"], "LinkedIn"), (["Twitter", "University"], "Indeed")])
+async def test_a_long_source_group_is_read_to_its_end_before_choosing(page, below, chosen):
+    await haleon(page, GROUPED + "window.__GROUPS = {'Job Sites': %s};" % json.dumps([*SALESFORCE, *below]) + VIRTUAL_LIST)
+    step = await read(page, company="Haleon")
+    prev = E(70, "Previously worked for this company", "No", ["previously worked for this company"], "choice")
+    out = await fill_step(page, step, AnswerBank([*NAMES, prev]), no_sleep, company="Haleon")
+    assert out.unsupported is None, out
+    assert await source_pills(page) == [chosen]
+
+
 async def test_source_group_with_nothing_usable_stops_the_step(page):
     await haleon(page, GROUPED + "window.__GROUPS = {'Job Sites': ['Career Builder', 'Twitter']};")
     step = await read(page, company="Haleon")

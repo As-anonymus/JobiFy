@@ -24,7 +24,7 @@ export function AutomationOverview({ status, scanned, matched, applied, cap, mai
     ["Status", status],
     ["Scanned today", scanned == null ? "—" : String(scanned)],
     ["Matched today", matched == null ? "—" : String(matched)],
-    ["Applied today", `${applied} / ${cap}`],
+    ["Sent by JobiFy today", `${applied} / ${cap}`],
     ["Mails sent today", mailsSent == null ? "—" : String(mailsSent)],
     ["Next scan", nextScan],
     ["Last successful scan", lastSynced ? `${relativeTime(lastSynced)} ago` : "—"],

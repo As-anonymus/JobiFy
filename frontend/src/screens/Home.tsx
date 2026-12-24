@@ -514,6 +514,7 @@ export default function Home() {
   const upcoming = data.upcoming ?? [];
   // Every source gets a card. The cap counts the apply portals only; LinkedIn is both scanned by Apify and applied by Easy Apply.
   const applyPortals = worker.portals.filter((p) => isApplyPortal(p.portal));
+  // JobiFy's own, as the caps count them; today.applied also has the jobs the owner marked as applied.
   const appliedToday = applyPortals.reduce((n, p) => n + p.applied_today, 0);
   const dailyCap = applyPortals.reduce((n, p) => n + p.daily_apply_cap, 0);
   const readyToSend = applyPortals.reduce((n, p) => n + (p.queued || 0), 0); // real jobs waiting, not room under the caps
@@ -587,9 +588,9 @@ export default function Home() {
             {worker.paused ? "Resume" : "Pause"}
           </button>
         </div>
-        <p className="bd-head" id={boardId}><span>{appliedToday} sent today.</span> <span className="muted">{needLine}</span></p>
+        <p className="bd-head" id={boardId}><span>{today.applied} sent today.</span> <span className="muted">{needLine}</span></p>
         <ul className="tele" aria-label="Today">
-          <li><b>{appliedToday}</b><span>Sent</span>
+          <li><b>{today.applied}</b><span>Sent</span>
             <small>{data.today.matched != null ? `of ${data.today.matched} matched` : "today"}</small></li>
           <li className="acc"><b>{readyToSend}</b><span>Ready</span><small>queued to send</small></li>
           <li className="ok"><b>{data.today.replies}</b><span>Replies</span><small>today</small></li>
