@@ -1,6 +1,6 @@
 [project]
 name = "jobapp"
-version = "1.27.2"
+version = "1.28.0"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi",

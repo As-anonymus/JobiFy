@@ -196,7 +196,9 @@ These limits keep activity looking like a person and protect your accounts. When
 ## Resume versions and tailoring
 Job details has a "Tailor resume" button. The AI rewrites your resume for that job, never inventing experience, and you see a preview, a list of changed bullets and any warnings under "Check these". Choose "Save as version" or Discard. It usually takes 10 to 40 seconds.
 
-Saved versions appear in Profile → Resume, with a default prompt you can edit and a default version you can choose. The tailored resume is used for Workday, LinkedIn, recruiter emails and company-site Take over.
+To change your resume, open Profile → Resume and tap "Upload new resume", on your phone or your computer. The PDF is kept exactly as it is, as a new version, and JobiFy uses it from the next application. Companies see your file name with the version number, such as "My Resume_v2.pdf". Earlier versions stay: tap "Use this one" to go back to any of them. If an AI-written version is in use, tailoring still starts from your latest upload. Naukri and Instahyre use the resume on your profile there, so change it on those sites too.
+
+Saved versions appear in the same list, with a default prompt you can edit. The version marked "In use" is sent unless you tailored one for that job. The tailored resume is used for Workday, LinkedIn, recruiter emails and company-site Take over.
 
 ## AI connection
 Ask and resume tailoring use an AI provider, set under Profile → Email & AI. You can use Google Gemini (it has a free tier), OpenAI or xAI. Choose the provider, paste your key, tap "Load models", pick a model and tap Test.

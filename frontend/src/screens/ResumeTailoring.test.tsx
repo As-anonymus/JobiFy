@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { ApplicationDetail } from "../api/types";
 import { CARD_92, HOME_FIXTURE } from "../test/fixtures";
 import { mockFetch, renderAt } from "../test/setup";
@@ -107,8 +107,8 @@ test("Tailor flow: generate, preview, save, then the versions list shows the new
   mockFetch({ ...BASE, "/api/resume/versions": [V1, V2], "/api/resume/prompt": { prompt: "Tailor it", is_default: true } });
   renderAt("/profile/resume");
   expect(await screen.findByText(/v2 · Senior Python Engineer · Zeta/)).toBeInTheDocument();
-  expect(screen.getByText("Default")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Make v2 default" })).toBeInTheDocument();
+  expect(screen.getByText("In use")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Use v2" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Delete v1" })).toBeNull();
 });
 
@@ -146,4 +146,35 @@ test("an applied job does not offer Tailor resume", async () => {
   renderAt("/job/1");
   await screen.findByText(DETAIL.job.title);
   expect(screen.queryByRole("button", { name: "Tailor resume" })).not.toBeInTheDocument();
+});
+
+test("a new resume is uploaded as it is and shown as the one in use", async () => {
+  const routes: Record<string, unknown> = { ...BASE, "/api/resume/versions": [V1], "/api/resume/prompt": { prompt: "P", is_default: true } };
+  mockFetch(routes);
+  const fetched = globalThis.fetch;
+  const post = vi.fn();
+  globalThis.fetch = ((url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method !== "POST") return fetched(url, init);
+    post(String(url), init);
+    routes["/api/resume/versions"] = [{ ...V1, is_default: false }, { ...V1, number: 2, label: "CV é", is_default: true }];
+    return Promise.resolve(new Response(JSON.stringify({ number: 2, readable: true }), { status: 201 }));
+  }) as typeof fetch;
+  renderAt("/profile/resume");
+  await screen.findByText(/^v1 ·/);
+  const file = new File(["%PDF-1.4"], "CV é.pdf", { type: "application/pdf" });
+  await userEvent.upload(screen.getByLabelText("Upload new resume"), file);
+  expect(await screen.findByText("Uploaded as v2. JobiFy uses it from the next application.")).toBeInTheDocument();
+  expect(post).toHaveBeenCalledWith("/api/resume/versions", expect.objectContaining({
+    body: file, headers: { "Content-Type": "application/pdf", "X-File-Name": "CV%20%C3%A9.pdf" } }));
+  expect(await screen.findByText("v2 · CV é")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Use v1" })).toBeInTheDocument();
+});
+
+test("a refused resume says why", async () => {
+  mockFetch({ ...BASE, "/api/resume/versions": [V1], "/api/resume/prompt": { prompt: "P", is_default: true },
+    "POST /api/resume/versions": [400, { detail: "That isn't a PDF JobiFy can open." }] });
+  renderAt("/profile/resume");
+  await screen.findByText(/^v1 ·/);
+  await userEvent.upload(screen.getByLabelText("Upload new resume"), new File(["x"], "x.pdf", { type: "application/pdf" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("That isn't a PDF JobiFy can open.");
 });
