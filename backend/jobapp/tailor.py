@@ -47,11 +47,51 @@ class ResumeDoc(BaseModel):
     sections: list[Section] = Field(default_factory=list)
 
 
+# A profile address in a link, by the word resumes put it behind. The path is kept to plain letters.
+_PROFILE_LINKS = {
+    "LinkedIn": re.compile(r"https?://(?:[a-z]+\.)?(linkedin\.com/(?:in|pub)/[\w%.-]+)/?(?:[?#].*)?", re.I),
+    "GitHub": re.compile(r"https?://(?:www\.)?(github\.com/[\w-]+)/?(?:[?#].*)?", re.I),
+}
+_HEADER_LINES = 8
+
+
+def _link_urls(reader) -> list[str]:
+    """The web addresses behind the PDF's links."""
+    urls = []
+    for page in reader.pages:
+        try:
+            for ref in page.get("/Annots") or []:
+                action = ref.get_object().get("/A")
+                uri = action.get_object().get("/URI") if action is not None else None
+                if uri is not None:
+                    urls.append(str(uri).strip())
+        except Exception:  # a damaged link never hides the resume's text
+            continue
+    return urls
+
+
+def _with_profile_links(text: str, urls: list[str]) -> str:
+    """The text with LinkedIn and GitHub addresses that are only behind a word or an icon written out."""
+    lines = text.split("\n")
+    for word, pattern in _PROFILE_LINKS.items():
+        address = next((m[1] for url in urls if (m := pattern.fullmatch(url))), None)
+        if address is None or address.split("/")[0].lower() + "/" in text.lower():
+            continue
+        for i, line in enumerate(lines[:_HEADER_LINES]):
+            if re.search(rf"\b{word}\b", line, re.I):
+                lines[i] = re.sub(rf"\b{word}\b", lambda m: f"{m[0]}: {address}", line, count=1, flags=re.I)
+                break
+        else:
+            lines.insert(1, f"{word}: {address}")
+    return "\n".join(lines)
+
+
 def extract_text(pdf: Path | bytes) -> str:
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(pdf) if isinstance(pdf, bytes) else str(pdf))
-    return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    text = "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+    return _with_profile_links(text, _link_urls(reader)) if text else text
 
 
 def page_count(pdf: bytes) -> int:

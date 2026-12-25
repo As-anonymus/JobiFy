@@ -1,6 +1,6 @@
 # JobiFy
 
-**Version 1.28.0** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
+**Version 1.28.1** · [Changelog](CHANGELOG.md) · [Releases](https://github.com/As-anonymus/JobiFy/releases)
 
 **[Download JobiFy for Mac or Windows](https://github.com/As-anonymus/JobiFy/releases/tag/installer)**
 

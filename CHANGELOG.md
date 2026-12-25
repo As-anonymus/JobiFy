@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.28.1] - 2026-12-25
+
+### Fixed
+- Resume check: a LinkedIn or GitHub link behind a word such as "LinkedIn", or behind an icon, is read from the PDF, so it
+  is no longer suggested as missing and the AI keeps the address when it edits the resume.
+
 ## [1.28.0] - 2026-12-25
 
 ### Added
