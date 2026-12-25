@@ -26,7 +26,7 @@ export function mockFetch(routes: Record<string, Route>): Call[] {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const method = (init?.method ?? "GET").toUpperCase();
       const path = String(input);
-      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      const body = init?.body instanceof Blob ? init.body : init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push(body === undefined ? [method, path] : [method, path, body]);
       const key = method === "GET" && path in routes ? path : `${method} ${path}`;
       if (!(key in routes)) return new Response("{}", { status: 404 });

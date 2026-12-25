@@ -81,6 +81,10 @@
 .co-row > input[type=checkbox] { margin-top: 4px; }
 .lede { max-width: 60ch; margin: -8px 0 var(--space-3); line-height: 1.45; }
 .ver .t { font-weight: 600; }
+.ver-upload { margin: 12px 0 16px; }
+.ver-upload .btn { cursor: pointer; }
+.ver-upload .btn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ver-upload .xs { margin-top: 8px; }
 .ver-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .tag.t-on { background: var(--text); color: var(--bg); }
 .ver-list { margin-bottom: var(--space-4); }
