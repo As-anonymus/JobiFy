@@ -21,7 +21,7 @@ from jobapp.api.connections import CONNECT_AI_HINT
 from jobapp.auth import require_owner
 from jobapp.db import get_session
 from jobapp.models import Application, AppSettings, ResumeVersion
-from jobapp.resume_versions import next_number, versions_dir
+from jobapp.resume_versions import base_resume, next_number, versions_dir
 from jobapp.tailor import DEFAULT_TAILOR_PROMPT, LONGER_THAN_ONE_PAGE, TailorError, ResumeDoc
 
 log = logging.getLogger(__name__)
@@ -99,8 +99,7 @@ def put_prompt(body: PromptIn, session: Session = Depends(get_session)) -> Respo
     return Response(status_code=204)
 
 
-def _original_text(request: Request) -> str:
-    path: Path | None = request.app.state.settings.resume_path
+def _original_text(request: Request, path: Path | None) -> str:
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="Resume not found")
     stamp = (str(path), path.stat().st_mtime_ns)
@@ -130,7 +129,7 @@ async def generate(app_id: int, request: Request, body: TailorIn | None = None,
     prompt = ((body.prompt if body else None) or _app_settings(session).tailor_prompt or DEFAULT_TAILOR_PROMPT).strip()
     if len(prompt) > MAX_PROMPT_CHARS:
         raise HTTPException(status_code=422, detail=f"Prompt must be at most {MAX_PROMPT_CHARS} characters")
-    original = await asyncio.to_thread(_original_text, request)
+    original = await asyncio.to_thread(_original_text, request, base_resume(session, request.app.state.settings))
     system, user = tailor.build_messages(prompt, original, job)
     try:
         reply = await client.complete(system, user)

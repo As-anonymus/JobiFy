@@ -1,12 +1,16 @@
+import asyncio
+from urllib.parse import unquote
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from jobapp import resume_versions, tailor
 from jobapp.auth import require_owner
 from jobapp.db import get_session
 from jobapp.models import Job, ResumeVersion
-from jobapp.resume_versions import VersionError, delete_version, set_default
+from jobapp.resume_versions import VersionError, add_upload, delete_version, is_readable_pdf, set_default
 
 router = APIRouter(prefix="/api/resume/versions", tags=["resume"], dependencies=[Depends(require_owner)])
 
@@ -26,6 +30,34 @@ def list_versions(session: Session = Depends(get_session)) -> list[dict]:
              "job_title": job.title if job else None, "company": job.company if job else None,
              "created_at": v.created_at, "is_default": v.is_default, "provider": v.provider, "model": v.model}
             for v, job in rows]
+
+
+def _has_text(data: bytes) -> bool:
+    try:
+        return bool(tailor.extract_text(data))
+    except Exception:
+        return False
+
+
+async def read_resume(request: Request) -> bytes:
+    """The PDF in the request's body, checked but unchanged."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > resume_versions.MAX_RESUME_BYTES:
+            raise HTTPException(status_code=413, detail="The resume must be smaller than 10 MB")
+    if not await asyncio.to_thread(is_readable_pdf, bytes(data)):
+        raise HTTPException(status_code=400, detail="That isn't a PDF JobiFy can open. Save your resume as PDF, "
+                            "without a password, and choose it again.")
+    return bytes(data)
+
+
+@router.post("", status_code=201)
+async def upload(request: Request, session: Session = Depends(get_session)) -> dict:
+    """A new resume from the owner's phone or computer. `readable` is False for a scan: a PDF without text."""
+    data = await read_resume(request)
+    number = add_upload(session, request.app.state.settings, data, unquote(request.headers.get("x-file-name", "")))
+    return {"number": number, "readable": await asyncio.to_thread(_has_text, data)}
 
 
 @router.get("/{number}/pdf")

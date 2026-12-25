@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiGet, apiSend } from "./client";
+import { ApiError, apiGet, apiSend, detailMessage } from "./client";
 
 export type AiProvider = "openai" | "gemini" | "xai";
 
@@ -54,9 +54,27 @@ export function useSavePrompt() {
   });
 }
 
+/** The PDF goes up exactly as it is; its name travels encoded, because a header holds plain letters only. */
+async function uploadResume(file: File): Promise<{ number: number; readable: boolean }> {
+  const res = await fetch("/api/resume/versions", {
+    method: "POST", credentials: "include", headers: { "Content-Type": "application/pdf", "X-File-Name": encodeURIComponent(file.name) }, body: file,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, detailMessage(data?.detail) ?? "The upload failed. Try again.");
+  return data;
+}
+
+export function useUploadResume() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: uploadResume,
+    onSuccess: () => Promise.all([versionsKey, ["resume"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+  });
+}
+
 export function useVersionActions() {
   const qc = useQueryClient();
-  const done = () => qc.invalidateQueries({ queryKey: versionsKey });
+  const done = () => Promise.all([versionsKey, ["resume"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
   return {
     makeDefault: useMutation({ mutationFn: (n: number) => apiSend<void>("POST", `/api/resume/versions/${n}/default`), onSuccess: done }),
     remove: useMutation({ mutationFn: (n: number) => apiSend<void>("DELETE", `/api/resume/versions/${n}`), onSuccess: done }),
