@@ -15,7 +15,7 @@ export const setupLeft = (s: SetupSteps) => [s.chrome, s.resume, s.name, s.searc
 /** The PDF goes up exactly as it is. */
 export async function uploadResume(file: File): Promise<void> {
   const res = await fetch("/api/setup/resume", {
-    method: "PUT", credentials: "include", headers: { "Content-Type": "application/pdf" }, body: file,
+    method: "PUT", credentials: "include", headers: { "Content-Type": "application/pdf", "X-File-Name": encodeURIComponent(file.name) }, body: file,
   });
   if (res.ok) return;
   const data = await res.json().catch(() => null);

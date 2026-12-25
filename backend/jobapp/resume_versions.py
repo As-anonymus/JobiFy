@@ -1,6 +1,11 @@
-"""Numbered resume versions. v1 is the uploaded original and is never modified or deleted."""
+"""Numbered resume versions. v1 is the first uploaded resume and is never modified or deleted; later uploads and
+AI-written resumes get their own numbers, and one version is the default: the one JobiFy uses."""
 from __future__ import annotations
 
+import io
+import os
+import re
+import threading
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -8,6 +13,10 @@ from sqlalchemy.orm import Session
 
 from .config import Settings, get_settings
 from .models import AppSettings, ResumeVersion
+
+
+MAX_RESUME_BYTES = 10 * 1024 * 1024
+_upload_lock = threading.Lock()
 
 
 class VersionError(Exception):
@@ -64,6 +73,67 @@ def resume_for(session: Session, job_id: int | None, settings: Settings | None =
     return Path(settings.resume_path or settings.data_dir / "resume" / "resume.pdf")
 
 
+def base_resume(session: Session, settings: Settings) -> Path | None:
+    """The owner's own resume that tailoring starts from: the one in use, or their latest upload while an
+    AI-written version is in use."""
+    own = [v for v in session.scalars(select(ResumeVersion).order_by(ResumeVersion.is_default.desc(),
+                                                                     ResumeVersion.number.desc()))
+           if v.content_json is None and v.job_id is None]
+    return next((path for v in own if (path := _usable(v)) is not None), settings.resume_path)
+
+
+def is_readable_pdf(data: bytes) -> bool:
+    from pypdf import PdfReader
+
+    if not data.startswith(b"%PDF-"):
+        return False
+    try:
+        return len(PdfReader(io.BytesIO(data)).pages) > 0
+    except Exception:  # damaged, or locked with a password
+        return False
+
+
+def _clean_name(file_name: str) -> str:
+    """The uploaded file's own name without its folder, ".pdf" or an earlier "_v2"."""
+    name = re.split(r"[\\/]", file_name)[-1]
+    name = re.sub(r"\.pdf$", "", name, flags=re.I)
+    name = re.sub(r"[^\w .()-]", "", name)
+    return re.sub(r"_v\d+$", "", name).strip(" .")[:50].strip(" .") or "Resume"
+
+
+def _write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def add_upload(session: Session, settings: Settings, data: bytes, file_name: str = "") -> int:
+    """Keep an uploaded PDF exactly as it is and use it from now on; earlier versions stay. The first is v1."""
+    with _upload_lock:
+        if not settings.resume_path.is_file():
+            _write(settings.resume_path, data)
+            seed_v1(session, settings)
+            v1 = session.scalar(select(ResumeVersion).where(ResumeVersion.number == 1))
+            v1.pdf_path = str(settings.resume_path)
+            set_default(session, 1)
+            return 1
+        number, name = next_number(session), _clean_name(file_name)
+        # The number keeps file names apart: LinkedIn offers earlier uploads by name, so a repeated one would send
+        # the old resume.
+        path = versions_dir(settings) / f"{name}_v{number}.pdf"
+        _write(path, data)
+        try:
+            session.add(ResumeVersion(number=number, label=name, pdf_path=str(path)))
+            session.flush()
+            set_default(session, number)  # commits
+        except Exception:
+            session.rollback()
+            path.unlink(missing_ok=True)
+            raise
+        return number
+
+
 def set_default(session: Session, number: int) -> None:
     version = session.scalar(select(ResumeVersion).where(ResumeVersion.number == number))
     if version is None:
@@ -75,7 +145,7 @@ def set_default(session: Session, number: int) -> None:
 
 
 def delete_version(session: Session, number: int, settings: Settings) -> None:
-    """Delete a tailored version; if it was the default, v1 becomes the default again."""
+    """Delete a version; if it was the default, the latest uploaded resume (v1 at the earliest) takes its place."""
     if number == 1:
         raise VersionError("The original resume can't be deleted")
     version = session.scalar(select(ResumeVersion).where(ResumeVersion.number == number))
@@ -86,11 +156,12 @@ def delete_version(session: Session, number: int, settings: Settings) -> None:
     session.delete(version)
     session.flush()
     if was_default:
-        v1 = session.scalar(select(ResumeVersion).where(ResumeVersion.number == 1))
-        if v1 is not None:
-            v1.is_default = True
+        own = [v for v in session.scalars(select(ResumeVersion).order_by(ResumeVersion.number.desc()))
+               if v.number == 1 or (v.content_json is None and v.job_id is None)]
+        if (latest := next((v for v in own if _usable(v)), own[-1] if own else None)) is not None:
+            latest.is_default = True
     session.commit()
-    # Only ever remove files we rendered ourselves, never the uploaded original.
+    # Only ever remove files in our own versions folder, never the first resume.
     try:
         if path.is_file() and path.resolve().parent == versions_dir(settings).resolve():
             path.unlink()

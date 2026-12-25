@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.28.0] - 2026-12-25
+
+### Added
+- Profile → Resume: "Upload new resume", from a phone or a computer. The PDF is kept exactly as it is as a new version and
+  is used from the next application; "Use this one" goes back to any earlier version.
+
+### Changed
+- Tailoring starts from the uploaded resume in use, and Profile and job pages show that resume, not always the first one.
+- Deleting the version in use goes back to the latest uploaded resume, not to version 1.
+
 ## [1.27.2] - 2026-12-24
 
 ### Fixed

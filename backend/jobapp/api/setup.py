@@ -1,11 +1,11 @@
 """First start of the installed app: the PIN, then what is still missing (resume, search, sites, Gmail)."""
 from __future__ import annotations
 
-import io
 import os
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
@@ -14,16 +14,15 @@ from sqlalchemy.orm import Session
 
 from jobapp.account import Account, AccountError, Locked
 from jobapp.answers import get_owner_name
+from jobapp.api.resume_versions import read_resume
 from jobapp.auth import LOCAL_HOSTS, require_owner
 from jobapp.db import get_session
 from jobapp.gmail import gmail_connected
 from jobapp.host import MACHINE
-from jobapp.models import AnswerEntry, Application, AppSettings, Profile, ResumeVersion
-from jobapp.resume_versions import next_number, seed_v1, set_default, versions_dir
-from jobapp.timeutil import now_utc
+from jobapp.models import AnswerEntry, Application, AppSettings, Profile
+from jobapp.resume_versions import add_upload
 
 router = APIRouter(tags=["setup"])
-MAX_RESUME_BYTES = 10 * 1024 * 1024
 
 
 class SetupIn(BaseModel):
@@ -148,37 +147,7 @@ def quit_app(request: Request, background: BackgroundTasks, session: Session = D
 async def upload_resume(request: Request, session: Session = Depends(get_session)) -> Response:
     """The PDF exactly as it is. The first one is the original (version 1); a later one becomes a new version, the
     one JobiFy uses, and the earlier ones stay."""
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_RESUME_BYTES:
-            raise HTTPException(status_code=413, detail="The resume must be smaller than 10 MB")
-    if not _readable_pdf(bytes(data)):
-        raise HTTPException(status_code=400, detail="That isn't a PDF JobiFy can open. Save your resume as PDF, "
-                            "without a password, and choose it again.")
-    settings = request.app.state.settings
-    first = not settings.resume_path.is_file()
-    number = 1 if first else next_number(session)
-    path = settings.resume_path if first else versions_dir(settings) / f"resume-v{number}.pdf"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
-    if first:
-        seed_v1(session, settings)
-    else:
-        session.add(ResumeVersion(number=number, label=f"Uploaded {now_utc():%d %b %Y}", pdf_path=str(path)))
-        session.flush()
-        set_default(session, number)
+    data = await read_resume(request)
+    add_upload(session, request.app.state.settings, data, unquote(request.headers.get("x-file-name", "")))
     return Response(status_code=204)
 
-
-def _readable_pdf(data: bytes) -> bool:
-    from pypdf import PdfReader
-
-    if not data.startswith(b"%PDF-"):
-        return False
-    try:
-        return len(PdfReader(io.BytesIO(data)).pages) > 0
-    except Exception:
-        return False
