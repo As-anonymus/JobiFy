@@ -1229,3 +1229,27 @@ async def test_the_error_panel_is_read_item_by_item(page):
     assert st.errors == (("Job Title", "This value has invalid characters."),
                          ("Country", "The field Country is required and must have a value."))
     assert st.invalid_ids == ("workExperience-2--jobTitle",)
+
+
+# A prompt that takes one value covers its search box while it holds one (live TIAA, PwC, Philips).
+COVER_SEARCH_WHEN_FILLED = """
+document.head.appendChild(Object.assign(document.createElement('style'), {textContent:
+  '[data-automation-id="formField-fieldOfStudy"] [data-automation-id="multiselectInputContainer"] { position: relative }' +
+  '[data-automation-id="formField-fieldOfStudy"] [data-automation-id="selectedItemList"]:has([data-automation-id="selectedItem"]) { position: absolute; inset: 0; margin: 0; z-index: 1 }'}));
+"""
+
+
+@pytest.mark.parametrize("saved, shown", [("Chemistry", "Chemistry"), ("Biology and Life", "Biology")])
+async def test_a_filled_field_of_study_is_corrected_or_kept(page, saved, shown):
+    """The saved value replaces the wrong one; one the list lacks leaves the close value in place."""
+    await load(page, "07_my_experience.html", COVER_SEARCH_WHEN_FILLED)
+    f = by_key(await read(page))["fieldOfStudy"]
+    await form.PlaywrightStepDriver(page).choose_prompt(f, "Biology", "Biology")
+    bank = AnswerBank([E(1, "Degree", "Bachelors", ["degree"], "choice")],
+                      History(education=(Education("Example Institute", "B.Tech", saved),)))
+    step = await read(page)
+    assert by_key(step)["fieldOfStudy"].value == "Biology"
+    out = await fill_step(page, step, bank, no_sleep)
+    assert out.unsupported is None and out.unknown == ()
+    pills = page.locator('[data-automation-id="formField-fieldOfStudy"] [data-automation-id="selectedItem"]')
+    assert await pills.all_inner_texts() == [shown]

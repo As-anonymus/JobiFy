@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.28.2] - 2026-12-29
+
+### Fixed
+- Workday: a School or Field of Study that Workday already filled no longer stops the application ("Could not search the options"). The old value is cleared before yours is searched; when the company's list lacks yours, a close value stays and a different one is asked.
+- Workday: the school name saved in Profile counts as right even when another company needed a different name for it.
+
 ## [1.28.1] - 2026-12-25
 
 ### Fixed

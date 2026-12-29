@@ -60,7 +60,7 @@ def same_text(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
-def _close(a: str, b: str) -> bool:
+def close(a: str, b: str) -> bool:
     a, b = norm(a), norm(b)
     return bool(a and b) and (a == b or (min(len(a), len(b)) > 3 and fuzz.token_set_ratio(a, b) >= CLOSE))
 
@@ -77,11 +77,11 @@ def _score(section: str, got: dict[str, str], item) -> int:
     """How much an entry looks like a saved item. Names count most; a date alone is weak evidence."""
     if section == "workExperience":
         # Workday often swaps the title and the company, or puts both in one box.
-        names = 3 * (_close(got.get("company", ""), item.company) or _close(got.get("title", ""), item.company)) \
-            + 2 * (_close(got.get("title", ""), item.title) or _close(got.get("company", ""), item.title))
+        names = 3 * (close(got.get("company", ""), item.company) or close(got.get("title", ""), item.company)) \
+            + 2 * (close(got.get("title", ""), item.title) or close(got.get("company", ""), item.title))
     else:
-        names = 3 * _close(got.get("school", ""), item.school) + 2 * _close(got.get("degree", ""), item.degree) \
-            + _close(got.get("field", ""), item.field)
+        names = 3 * close(got.get("school", ""), item.school) + 2 * close(got.get("degree", ""), item.degree) \
+            + close(got.get("field", ""), item.field)
     dates = sum(1 for a in ("start", "end") if getattr(item, a) and _month_of(got.get(a, "")) == getattr(item, a))
     return 2 * names + dates
 
