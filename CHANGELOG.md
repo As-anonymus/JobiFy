@@ -7,6 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.28.3] - 2026-12-29
+
+### Fixed
+- A Chrome that stayed open after a scan got stuck (for example because the computer went to sleep) no longer blocks that
+  site's scans until a restart: JobiFy closes it and goes on. Windows you opened yourself are never closed.
+- Mac app: JobiFy's own Chrome windows hide again after they open.
+- Workday: when a company's list says "No matches found", the list shown under it is no longer taken for results. A field of
+  study such as "Computer Science and Engineering" is then looked up as "Computer Science", else what was there stays.
+
 ## [1.28.2] - 2026-12-29
 
 ### Fixed

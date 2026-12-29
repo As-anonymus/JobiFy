@@ -69,6 +69,7 @@ PROMPT_POPUP = '[data-automation-id="responsiveMonikerPrompt"][data-associated-w
 PROMPT_BUSY_ATTR = "aria-busy"  # "true" while loading (#203)
 PROMPT_TITLE = '[data-automation-id="promptTitle"]'  # "Search Results" after a server search (#218)
 PROMPT_RESULTS_TITLE = "Search Results"
+PROMPT_NO_MATCH_TITLE = "No matches found"  # live TIAA: the whole list follows it, only the rows in view in the page
 PROMPT_LIST = '[data-automation-id="activeListContainer"]'
 PROMPT_OPTION = '[data-automation-id="activeListContainer"] [data-automation-id="promptOption"]'
 # Single vs multi is only visible on the opened popper (`data-automation-type="singleSelectPrompt"`);

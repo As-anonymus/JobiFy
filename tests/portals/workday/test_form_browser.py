@@ -107,7 +107,14 @@ function showPrompt(input, search) {
   // __SEARCH_ALL: every search returns the whole list (a prompt that ignores the text).
   const words = q.split(/\s+/).filter(Boolean);
   const hit = o => words.every(w => o.toLowerCase().split(/[^a-z0-9+]+/).some(x => x.startsWith(w)));
-  const items = search ? (window.__SEARCH_ALL ? all : all.filter(hit)) : all.slice(0, 2);
+  let items = search ? (window.__SEARCH_ALL ? all : all.filter(hit)) : all.slice(0, 2);
+  let title = 'Search Results';
+  if (search && !items.length && window.__NO_MATCHES) {
+    // Live TIAA: "No matches found" above the whole list, of which only the rows in view are in the page:
+    // the ones near the typed text the first time, the first ones after that.
+    title = 'No matches found';
+    items = window.__noMatches++ ? all.filter(o => o < 'Com') : all.filter(o => o.startsWith('Com'));
+  }
   const prompt = el('div', {'data-associated-widget': container.id, 'data-automation-id': 'responsiveMonikerPrompt',
                             'data-automation-type': 'singleSelectPrompt', 'aria-busy': 'true'});
   const popper = el('div', {'data-behavior-click-outside-close': 'topmost', 'data-popper-placement': 'bottom'});
@@ -116,8 +123,8 @@ function showPrompt(input, search) {
   setTimeout(() => {
     if (search) {
       const header = el('div', {'data-automation-id': 'multiSelectHeader'});
-      header.appendChild(el('div', {'data-automation-id': 'promptTitle', title: 'Search Results'}, 'Search Results'));
-      header.appendChild(el('div', {}, '(' + items.length + ')'));
+      header.appendChild(el('div', {'data-automation-id': 'promptTitle', title}, title));
+      if (title === 'Search Results') header.appendChild(el('div', {}, '(' + items.length + ')'));
       prompt.appendChild(header);
     }
     const list = el('div', {'data-automation-id': 'activeListContainer', role: 'listbox'});
@@ -1253,3 +1260,28 @@ async def test_a_filled_field_of_study_is_corrected_or_kept(page, saved, shown):
     assert out.unsupported is None and out.unknown == ()
     pills = page.locator('[data-automation-id="formField-fieldOfStudy"] [data-automation-id="selectedItem"]')
     assert await pills.all_inner_texts() == [shown]
+
+
+NO_MATCHES = COVER_SEARCH_WHEN_FILLED + """
+window.__NO_MATCHES = true; window.__noMatches = 0;
+window.__PROMPTS.fieldOfStudy = ['Accounting', 'Biology', 'Communication', 'Computer Science', 'Dance'];
+"""
+
+
+@pytest.mark.parametrize("had, saved, shown", [
+    ("Computer Science", "Computer Science and Engineering", ["Computer Science"]),  # live TIAA: close enough, put back
+    ("Dance", "Computer Science and Engineering", ["Computer Science"]),  # its first part is on the list
+    (None, "Computer Science and Engineering", ["Computer Science"]),  # live PwC: nothing there yet
+    (None, "Naval Architecture", []),  # optional and not on the list: left empty
+])
+async def test_no_matches_found_is_not_taken_for_results(page, had, saved, shown):
+    await load(page, "07_my_experience.html", NO_MATCHES)
+    if had:
+        f = by_key(await read(page))["fieldOfStudy"]
+        await form.PlaywrightStepDriver(page).choose_prompt(f, had, had)
+    bank = AnswerBank([E(1, "Degree", "Bachelors", ["degree"], "choice")],
+                      History(education=(Education("Example Institute", "B.Tech", saved),)))
+    out = await fill_step(page, await read(page), bank, no_sleep)
+    assert out.unsupported is None and out.unknown == ()
+    pills = page.locator('[data-automation-id="formField-fieldOfStudy"] [data-automation-id="selectedItem"]')
+    assert await pills.all_inner_texts() == shown

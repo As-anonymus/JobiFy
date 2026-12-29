@@ -1,6 +1,8 @@
 import pytest
 import asyncio
 
+from playwright.async_api import Error as PlaywrightError
+
 import jobapp.browser as browser_mod
 from jobapp.browser import BrowserManager
 
@@ -323,3 +325,78 @@ async def test_every_portal_browser_keeps_its_security_sandbox(monkeypatch, tmp_
     _patch(monkeypatch, pw, [])
     await BrowserManager(tmp_path).context("workday")
     assert pw.kwargs["chromium_sandbox"] is True
+
+
+# A Chrome that outlived its scan (the Mac slept while it was being closed) blocks every later launch.
+
+def _table(folder, me=100):
+    chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --flag"
+    mine = f"{chrome} --user-data-dir={folder} --remote-debugging-pipe --no-startup-window"
+    return [(me, 1, "python -m jobapp"), (150, me, "node playwright run-driver"), (900, 1, "python other jobapp tool"),
+            (950, 900, "node playwright run-driver")], mine, chrome
+
+
+def test_only_jobifys_own_leftover_chrome_counts_as_stray(monkeypatch, tmp_path):
+    folder = tmp_path / "Application Support" / "naukri"
+    base, mine, chrome = _table(folder)
+    monkeypatch.setattr(browser_mod.os, "getpid", lambda: 100)
+    rows = base + [
+        (201, 150, mine),  # started by this JobiFy, then forgotten
+        (202, 1, mine),  # left by a JobiFy that is gone
+        (203, 950, mine),  # another JobiFy tool is using it
+        (204, 201, mine + " --type=renderer"),
+        (205, 1, f"{chrome} --user-data-dir={folder}"),  # a window the owner opened
+        (206, 1, mine.replace("naukri", "naukri2")),
+        (207, 1, chrome)]
+    monkeypatch.setattr(browser_mod, "_processes", lambda: rows)
+    assert browser_mod._stray_chromes(folder) == [201, 202]
+
+
+def test_windows_quotes_and_missing_parents(monkeypatch, tmp_path):
+    folder = r"C:\Users\A B\JobiFy\browser\naukri"
+    rows = [(7, 4242, f'"C:\\Program Files\\Google\\Chrome\\chrome.exe" "--user-data-dir={folder}" --remote-debugging-pipe about:blank')]
+    monkeypatch.setattr(browser_mod, "_processes", lambda: rows)
+    assert browser_mod._stray_chromes(folder) == [7]
+
+
+class BlockedPw(FakePw):
+    """Launching fails while a stray Chrome holds the folder."""
+
+    def __init__(self, stray):
+        super().__init__([])
+        self.stray = stray
+
+    async def launch_persistent_context(self, *a, **k):
+        if self.stray:
+            self.launches += 1
+            raise PlaywrightError("BrowserType.launch_persistent_context: Opening in existing browser session.")
+        return await super().launch_persistent_context(*a, **k)
+
+
+async def test_a_stray_chrome_is_closed_and_the_launch_tried_once_more(monkeypatch, tmp_path):
+    stray, ended = [201], []
+    pw = BlockedPw(stray)
+    _patch(monkeypatch, pw, [])
+    monkeypatch.setattr(browser_mod, "end_stray_chrome", lambda d: (ended.append(d.name), stray.clear())[0] is None)
+    assert await BrowserManager(tmp_path).context("naukri")
+    assert ended == ["naukri"] and pw.launches == 2
+
+
+async def test_a_launch_that_fails_without_a_stray_is_not_repeated(monkeypatch, tmp_path):
+    pw = BlockedPw([1])
+    _patch(monkeypatch, pw, [])
+    monkeypatch.setattr(browser_mod, "end_stray_chrome", lambda d: False)
+    with pytest.raises(PlaywrightError):
+        await BrowserManager(tmp_path).context("naukri")
+    assert pw.launches == 1
+
+
+async def test_a_chrome_that_does_not_close_after_a_hung_scan_is_ended(monkeypatch, tmp_path):
+    ended = []
+    _patch(monkeypatch, FakePw([FakeCtx(hang=True), FakeCtx()]), [])
+    monkeypatch.setattr(browser_mod, "end_stray_chrome", lambda d: ended.append(d.name) or True)
+    m = BrowserManager(tmp_path)
+    for name in ("naukri", "workday"):
+        await m.context(name)
+        await m.drop(name, close_timeout=0.05)
+    assert ended == ["naukri"]
