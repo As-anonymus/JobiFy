@@ -522,7 +522,8 @@ class _Action:
     label: str = ""  # prompt: the option to pick, known after the search
     day_month_year: tuple[int, int, int] | None = None
     question: str = ""  # My Experience: what to ask when the saved value is not on a prompt's list
-    old: str = ""  # a prompt's wrong value, removed before the right one is chosen
+    old: str = ""  # a prompt's wrong value: it hides the search box, so it is removed before the search
+    keep: bool = False  # `old` says nearly the same: good enough when the list lacks the saved value
 
 
 class _Unknown(NamedTuple):
@@ -696,9 +697,12 @@ def _decide_saved(f: FieldView, w: experience.Wanted, bank: AnswerBank):
             return ask
         return None if now == opt else _Action(f, "choose", opt, entry_id)
     if f.kind == "choice":
-        if now and (experience.same_text(now, value) or fuzz.ratio(norm(now), norm(value)) >= experience.CLOSE):
+        mine = str(w.value).strip()  # right too: `said` may be another company's name for the same school
+        if now and (experience.same_text(now, value) or experience.same_text(now, mine)
+                    or fuzz.ratio(norm(now), norm(value)) >= experience.CLOSE):
             return None
-        return _Action(f, "prompt", value, entry_id, question=w.question, old=f.value.strip())
+        return _Action(f, "prompt", value, entry_id, question=w.question, old=f.value.strip(),
+                       keep=experience.close(now, value) or experience.close(now, mine))
     return False
 
 
@@ -812,8 +816,6 @@ async def _apply(driver: StepDriver, a: _Action) -> None:
     elif a.op == "choose":
         await driver.choose_option(a.field, a.value)
     elif a.op == "prompt":
-        if a.old:
-            await driver.remove_pill(a.field, a.old)
         await driver.choose_prompt(a.field, a.value, a.label)
     elif a.op == "check":
         await driver.check(a.field)
@@ -871,33 +873,35 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
                 ready.append(a)
                 continue
             # A prompt's options exist only after a search: look first (nothing is selected), so an
-            # answer matching no option is asked before anything on the step is filled.
+            # answer matching no option is asked before anything on the step is filled. A prompt that holds
+            # a wrong value is put right here, in one go: it has no search box until that value is gone.
             await delay()
             text = a.question or question_text(a.field, step, company)
-            try:
-                options = await driver.prompt_options(a.field, a.value)
-            except AutoChosen as auto:  # round 5: accept it only when it is exactly the answer, else undo
-                if _exact_hit(a, auto.label):
-                    if a.entry_id is not None:
-                        accepted.append(a.entry_id)
-                    continue
-                await _undo(driver, a.field, auto.label, delay)
-                if a.field.required:
-                    offer = tuple(dict.fromkeys((auto.label, *await _browse(driver, a.field, a.value, delay))))
-                    unknown.append((i, Question(text, "choice", offer)))
+            if a.old:
+                await driver.remove_pill(a.field, a.old)
+                await delay()
+            label, chosen, options = await _look_up(driver, a, text, bank, delay)
+            if label and a.old:
+                await delay()
+                await driver.choose_prompt(a.field, a.value, label)
+                chosen = True
+            if chosen:
+                if a.entry_id is not None:
+                    accepted.append(a.entry_id)
                 continue
-            if len(options) == 1:  # round 7: a lone result is taken only when it is exactly the answer
-                label = options[0] if _exact_hit(a, options[0]) else None
-            elif a.question:
-                label = map_option(a.value, options)
-            else:
-                r = _resolve(bank, Question(text, "choice", options), is_consent(a.field))
-                label = r.value if r is not None else (
-                    _pick_code(a.value, options) if field_key(a.field) == COUNTRY_CODE_KEY else None)
             if label:
-                ready.append(replace(a, label=str(label)))
-            elif a.field.required:
+                ready.append(replace(a, label=label))
+                continue
+            ask = (a.field.required or a.field.rejected) and not a.keep
+            if ask:
                 options = options or await _browse(driver, a.field, a.value, delay)
+            if a.old and not a.field.rejected:
+                await delay()
+                try:
+                    await driver.choose_prompt(a.field, a.old, a.old)
+                except FillError:  # it cannot be put back: the owner chooses
+                    ask = True
+            if ask:
                 unknown.append((i, Question(text, "choice", options) if options else Question(text, "text")))
     except (FillError, PlaywrightError) as e:
         return FillOutcome((), _unique(unknown), _reason(e))
@@ -913,6 +917,29 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
     except (FillError, PlaywrightError) as e:
         return FillOutcome(tuple(filled), (), _reason(e))
     return FillOutcome(tuple(filled), (), None, reread=any(is_current_job_box(a.field) for a in ready))
+
+
+async def _look_up(driver, a: _Action, text: str, bank: AnswerBank, delay: Delay) -> tuple[str | None, bool, tuple[str, ...]]:
+    """Search a prompt for the action's value: (the option to pick, whether the prompt already picked the
+    right one by itself, the options to offer the owner when there is none)."""
+    try:
+        options = await driver.prompt_options(a.field, a.value)
+    except AutoChosen as auto:  # round 5: accept it only when it is exactly the answer, else undo
+        if _exact_hit(a, auto.label):
+            return None, True, ()
+        await _undo(driver, a.field, auto.label, delay)
+        if not (a.field.required or a.field.rejected) or a.keep:
+            return None, False, ()
+        return None, False, tuple(dict.fromkeys((auto.label, *await _browse(driver, a.field, a.value, delay))))
+    if len(options) == 1:  # round 7: a lone result is taken only when it is exactly the answer
+        label = options[0] if _exact_hit(a, options[0]) else None
+    elif a.question:
+        label = map_option(a.value, options)
+    else:
+        r = _resolve(bank, Question(text, "choice", options), is_consent(a.field))
+        label = r.value if r is not None else (
+            _pick_code(a.value, options) if field_key(a.field) == COUNTRY_CODE_KEY else None)
+    return str(label) if label else None, False, options
 
 
 async def _skill_picks(driver, a: _Action, delay: Delay) -> tuple[list[_Action], int]:
@@ -1272,6 +1299,7 @@ class PlaywrightStepDriver:
             before = await self._pills(container)
             _, box, popup, labels, auto = await self._search(f, search)
         except PlaywrightError as e:
+            log.warning("Workday list %r: %s", f.label, str(e).splitlines()[0])
             raise FillError(f"Could not search the options of '{f.label}'") from e
         if auto is None:
             try:
