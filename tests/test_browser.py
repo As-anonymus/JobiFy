@@ -12,7 +12,8 @@ _REAL_HIDE = browser_mod.hide_chrome
 @pytest.fixture(autouse=True)
 def _no_real_hiding(monkeypatch):
     monkeypatch.setattr(browser_mod, "hide_chrome", lambda d: False)
-    monkeypatch.setattr(browser_mod, "HIDE_DELAYS_S", (0, 0))
+    monkeypatch.setattr(browser_mod, "LAUNCH_HIDE_SECONDS", 0.01)
+    monkeypatch.setattr(browser_mod, "TAB_HIDE_SECONDS", 0.01)
 
 
 class FakeCtx:
@@ -267,13 +268,12 @@ async def test_open_page_with_a_plain_context_uses_new_page():
 async def test_headed_launch_hides_that_chrome(monkeypatch, tmp_path):
     hidden = []
     monkeypatch.setattr(browser_mod, "hide_chrome", lambda d: hidden.append(d) or True)
-    monkeypatch.setattr(browser_mod, "HIDE_DELAYS_S", (0, 0))
+    monkeypatch.setattr(browser_mod.sys, "platform", "darwin")
     pw, starts = FakePw([]), []
     _patch(monkeypatch, pw, starts)
     await BrowserManager(tmp_path).context("naukri")
-    for _ in range(5):
-        await asyncio.sleep(0)
-    assert hidden == [tmp_path / "browser" / "naukri"] * 2
+    await asyncio.sleep(0.05)
+    assert hidden and set(hidden) == {tmp_path / "browser" / "naukri"}
 
 
 @pytest.mark.parametrize("kwargs", [{"headless": True}, {"fit_window": True}])
@@ -290,7 +290,7 @@ async def test_hide_failure_does_not_break_the_launch(monkeypatch, tmp_path):
     def boom(d):
         raise OSError("no osascript")
     monkeypatch.setattr(browser_mod, "hide_chrome", boom)
-    monkeypatch.setattr(browser_mod, "HIDE_DELAYS_S", (0, 0))
+    monkeypatch.setattr(browser_mod.sys, "platform", "darwin")
     pw, starts = FakePw([]), []
     _patch(monkeypatch, pw, starts)
     assert await BrowserManager(tmp_path).context("naukri") is not None
@@ -400,3 +400,108 @@ async def test_a_chrome_that_does_not_close_after_a_hung_scan_is_ended(monkeypat
         await m.context(name)
         await m.drop(name, close_timeout=0.05)
     assert ended == ["naukri"]
+
+
+class _Tab(_Page):
+    def __init__(self, url="about:blank"):
+        super().__init__()
+        self.url, self.handlers = url, []
+
+    def on(self, event, handler):
+        assert event == "close"
+        self.handlers.append(handler)
+
+
+class TabCtx(FakeCtx):
+    """A Chrome with its blank first tab, whose job tabs open and close."""
+
+    def __init__(self, **k):
+        super().__init__(**k)
+        self.pages = [_Tab()]
+
+    def open(self, url="https://jobs.example.com"):
+        tab = _Tab(url)
+        self.pages.append(tab)
+        for h in self.handlers.get("page", []):
+            h(tab)
+        return tab
+
+    def close_tab(self, tab):
+        self.pages.remove(tab)
+        for h in tab.handlers:
+            h(tab)
+
+
+async def _tab_browser(monkeypatch, tmp_path, *ctxs, idle=999.0, **kwargs):
+    hidden = []
+    monkeypatch.setattr(browser_mod, "hide_chrome", lambda d: hidden.append(d.name) or True)
+    monkeypatch.setattr(browser_mod, "show_chrome", lambda d: hidden.append("shown") or True)
+    monkeypatch.setattr(browser_mod.sys, "platform", "darwin")
+    monkeypatch.setattr(browser_mod, "IDLE_CLOSE_SECONDS", idle)
+    pw = FakePw(ctxs)
+    _patch(monkeypatch, pw, [])
+    m = BrowserManager(tmp_path, **kwargs)
+    ctx = await m.context("naukri")
+    await asyncio.sleep(0.05)
+    hidden.clear()
+    return m, ctx, pw, hidden
+
+
+async def test_a_new_tab_hides_the_window_again(monkeypatch, tmp_path):
+    """Opening a tab makes macOS show a hidden Chrome (seen on macOS 27)."""
+    _, ctx, _, hidden = await _tab_browser(monkeypatch, tmp_path, TabCtx())
+    ctx.open()
+    await asyncio.sleep(0.05)
+    assert "naukri" in hidden
+
+
+async def test_a_window_the_owner_is_using_stays_until_their_tab_is_closed(monkeypatch, tmp_path):
+    m, ctx, _, hidden = await _tab_browser(monkeypatch, tmp_path, TabCtx())
+    tab = ctx.open()
+    assert await m.show("naukri")
+    assert hidden[-1] == "shown"
+    hidden.clear()
+    popup = ctx.open()
+    ctx.close_tab(popup)
+    await asyncio.sleep(0.05)
+    assert hidden == []
+    ctx.close_tab(tab)
+    await asyncio.sleep(0.05)
+    assert "naukri" in hidden
+
+
+async def test_an_idle_chrome_is_closed_and_opened_again_when_needed(monkeypatch, tmp_path):
+    m, ctx, pw, _ = await _tab_browser(monkeypatch, tmp_path, TabCtx(), TabCtx(), idle=0.1)
+    tab = ctx.open()
+    await asyncio.sleep(0.3)
+    assert not ctx.closed  # a job is open in it
+    ctx.close_tab(tab)
+    await asyncio.sleep(0.02)
+    assert not ctx.closed  # the next job may follow at once
+    await asyncio.sleep(0.4)
+    assert ctx.closed
+    assert await m.context("naukri") is not ctx and pw.launches == 2
+
+
+async def test_asking_for_the_browser_again_puts_the_idle_close_off(monkeypatch, tmp_path):
+    m, ctx, _, _ = await _tab_browser(monkeypatch, tmp_path, TabCtx(), idle=0.2)
+    for _ in range(6):
+        assert await m.context("naukri") is ctx
+        await asyncio.sleep(0.08)
+    assert not ctx.closed
+
+
+async def test_an_idle_chrome_that_will_not_close_is_ended(monkeypatch, tmp_path):
+    ended = []
+    monkeypatch.setattr(browser_mod, "end_stray_chrome", lambda d: ended.append(d.name) or True)
+    monkeypatch.setattr(browser_mod, "CLOSE_TIMEOUT_SECONDS", 0.02)
+    m, _, _, _ = await _tab_browser(monkeypatch, tmp_path, TabCtx(hang=True), idle=0.05)
+    await asyncio.sleep(0.3)
+    assert ended == ["naukri"]
+    await m.close()
+
+
+async def test_the_owners_own_tools_are_never_closed_for_being_idle(monkeypatch, tmp_path):
+    _, ctx, _, _ = await _tab_browser(monkeypatch, tmp_path, TabCtx(), idle=0.02, fit_window=True)
+    await asyncio.sleep(0.15)
+    assert not ctx.closed
