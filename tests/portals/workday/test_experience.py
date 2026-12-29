@@ -3,7 +3,7 @@ from jobapp.answers import AnswerBank
 from jobapp.history import Education, History, Work
 from jobapp.portals.workday import experience
 from jobapp.models import AnswerEntry
-from jobapp.portals.workday.form import FieldView, StepView, fill_step
+from jobapp.portals.workday.form import FieldView, FillError, StepView, fill_step
 from helpers import no_sleep
 
 DEGREES = ("High School", "Associates", "Bachelors", "Masters", "Doctorate", "MBA")
@@ -13,8 +13,8 @@ def E(label, answer, kind="text"):
     return AnswerEntry(id=1, label=label, answer=answer, aliases=[], kind=kind)
 
 
-def F(aid, label, kind="text", options=(), required=False, value=""):
-    return FieldView(aid, label, kind, tuple(options), required, value)
+def F(aid, label, kind="text", options=(), required=False, value="", rejected=False):
+    return FieldView(aid, label, kind, tuple(options), required, value, rejected=rejected)
 
 ACME = Work("Senior Engineer", "Acme Labs", "Pune", "2021-07", "", True, "Built the ranking service.")
 GLOBEX = Work("Data Analyst", "Globex Ltd", "", "2018-03", "2021-06", False, "")
@@ -137,3 +137,64 @@ async def test_a_degree_the_list_does_not_have_is_asked_for_that_school_only():
 async def test_without_saved_history_nothing_changes():
     out, did = await run(work(4, "Wrong", "Wrong", "1/2001", "1/2002"), History())
     assert did == [] and out.unknown == ()
+
+
+# A prompt that takes one value has no search box while it holds one (live TIAA, PwC, Philips).
+
+CSE = Education("Example University", "B.Tech", "Computer Science and Engineering", "2020", "2024")
+FOS, UNI = "education-1--fieldOfStudy", "education-1--school"
+
+
+class OneValue(Driver):
+    """Prompts as Workday draws them: searching one that still holds a value fails."""
+
+    def __init__(self, held, lists):
+        super().__init__(lists)
+        self.held = dict(held)
+
+    async def prompt_options(self, f, search):
+        if self.held.get(f.automation_id):
+            raise FillError(f"Could not search the options of '{f.label}'")
+        return tuple(self.results.get(f.automation_id, ()))
+
+    async def remove_pill(self, f, label):
+        assert self.held.pop(f.automation_id) == label
+
+    async def choose_prompt(self, f, search, label):
+        await self.prompt_options(f, search)
+        self.held[f.automation_id] = label
+
+
+async def one_value(field, lists, entries=()):
+    others = [F("education-1--degree", "Degree", "choice", DEGREES, True, "Bachelors")]
+    if field.automation_id != UNI:
+        others.append(F("education-1--schoolName", "School or University", value="Example University"))
+    d = OneValue({field.automation_id: field.value}, {field.automation_id: lists})
+    out = await fill_step(d, StepView("My Experience", (*others, field), False), AnswerBank(list(entries), History(education=(CSE,))), no_sleep)
+    return out, d.held.get(field.automation_id)
+
+
+async def test_a_filled_prompt_is_cleared_before_the_saved_value_is_searched():
+    out, now = await one_value(F(FOS, "Field of Study", "choice", value="Dance"), ("Computer Science and Engineering", "Computer Science"))
+    assert out.unsupported is None and out.unknown == () and now == "Computer Science and Engineering"
+
+
+async def test_what_workday_read_stays_when_the_list_lacks_the_saved_value():
+    out, now = await one_value(F(FOS, "Field of Study", "choice", required=True, value="Computer Science"), ())
+    assert out.unsupported is None and out.unknown == () and now == "Computer Science"
+
+
+async def test_a_different_required_value_is_asked_and_put_back():
+    out, now = await one_value(F(FOS, "Field of Study", "choice", required=True, value="Dance"), ("Drama", "Design"))
+    assert out.unsupported is None and [q.options for q in out.unknown] == [("Drama", "Design")] and now == "Dance"
+
+
+async def test_the_school_of_the_profile_is_right_even_when_another_company_needed_other_words():
+    said = E("Education — School or University for B.Tech, Example University (2024)", "Example Institute Of Science & Technology ( Deemed University)")
+    out, now = await one_value(F(UNI, "School or University", "choice", required=True, value="Example University"), (), [said])
+    assert out.unsupported is None and out.unknown == () and now == "Example University"
+
+
+async def test_a_value_workday_refused_is_never_kept():
+    out, now = await one_value(F(FOS, "Field of Study", "choice", required=True, value="Computer Science", rejected=True), ("Drama",))
+    assert len(out.unknown) == 1
