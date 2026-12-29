@@ -2,15 +2,74 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-from playwright.async_api import Browser, BrowserContext, Page, Playwright, async_playwright
+from playwright.async_api import Browser, BrowserContext, Error as PlaywrightError, Page, Playwright, async_playwright
 
 CLOSE_TIMEOUT_SECONDS = 10
 HIDE_DELAYS_S = (1.0, 2.0)  # hide after the launch window appears, and once more in case it came up late
+STRAY_EXIT_SECONDS = 8  # a leftover Chrome gets this long to save and quit before it is ended
 log = logging.getLogger(__name__)
+
+
+def _runs_on(cmd: str, user_data_dir: Path | str) -> bool:
+    """This command line is the main process of the Chrome on this folder (whose path may hold spaces)."""
+    cmd = f" {cmd.replace(chr(34), '')} "
+    return f" --user-data-dir={user_data_dir} " in cmd and " --type=" not in cmd
+
+
+def _processes() -> list[tuple[int, int, str]]:
+    """Every process as (id, parent's id, command line)."""
+    if sys.platform == "win32":
+        script = ("Get-CimInstance Win32_Process | ForEach-Object "
+                  "{ '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }")
+        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+        out = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=30,
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout
+    else:
+        out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, errors="replace",
+                             timeout=5).stdout
+    rows = [line.split(None, 2) for line in out.splitlines()]
+    return [(int(r[0]), int(r[1]), r[2]) for r in rows if len(r) == 3 and r[0].isdigit() and r[1].isdigit()]
+
+
+def _stray_chromes(user_data_dir: Path | str) -> list[int]:
+    """Automation Chromes on this folder that this JobiFy started, or that a JobiFy left behind when it ended.
+    Never a window the owner opened (no automation pipe), nor one another running JobiFy tool is using."""
+    rows = _processes()
+    parent = {pid: ppid for pid, ppid, _ in rows}
+    return [pid for pid, ppid, cmd in rows
+            if _runs_on(cmd, user_data_dir) and "--remote-debugging-pipe" in cmd
+            and (ppid <= 1 or ppid not in parent or parent[ppid] == os.getpid())]
+
+
+def end_stray_chrome(user_data_dir: Path) -> bool:
+    """End the leftover Chromes on this folder, so a new one can start. True when there was one and it is gone."""
+    pids = _stray_chromes(user_data_dir)
+    if not pids:
+        return False
+    for step in ("ask", "force"):
+        for pid in pids:
+            try:
+                if sys.platform == "win32":
+                    subprocess.run(["taskkill", "/PID", str(pid), "/T", *(["/F"] if step == "force" else [])],
+                                   capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+                else:
+                    os.kill(pid, signal.SIGTERM if step == "ask" else signal.SIGKILL)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        until = time.monotonic() + STRAY_EXIT_SECONDS
+        while time.monotonic() < until:
+            time.sleep(0.5)
+            pids = _stray_chromes(user_data_dir)
+            if not pids:
+                return True
+    return False
 
 
 def hide_chrome(user_data_dir: Path) -> bool:
@@ -19,12 +78,10 @@ def hide_chrome(user_data_dir: Path) -> bool:
     left alone. Hidden windows keep rendering (the launch flags keep occluded windows running)."""
     if sys.platform != "darwin":
         return False
-    flag = f"--user-data-dir={user_data_dir}"
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
     for line in out.splitlines():
         pid, _, cmd = line.strip().partition(" ")
-        args = cmd.split(" ")
-        if flag in args and not any(a.startswith("--type=") for a in args) and pid.isdigit():
+        if _runs_on(cmd, user_data_dir) and pid.isdigit():
             script = (f'ObjC.import("AppKit"); var a = $.NSRunningApplication'
                       f'.runningApplicationWithProcessIdentifier({int(pid)}); if (a) a.hide;')
             subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=5)
@@ -38,12 +95,10 @@ def show_chrome(user_data_dir: Path) -> bool:
     Chrome process; the owner's own Chrome is left alone."""
     if sys.platform != "darwin":
         return False
-    flag = f"--user-data-dir={user_data_dir}"
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
     for line in out.splitlines():
         pid, _, cmd = line.strip().partition(" ")
-        args = cmd.split(" ")
-        if flag in args and not any(a.startswith("--type=") for a in args) and pid.isdigit():
+        if _runs_on(cmd, user_data_dir) and pid.isdigit():
             # 2 = NSApplicationActivateIgnoringOtherApps
             script = (f'ObjC.import("AppKit"); var a = $.NSRunningApplication'
                       f'.runningApplicationWithProcessIdentifier({int(pid)}); if (a && !a.isNil()) {{ a.unhide; a.activateWithOptions(2); }}')
@@ -106,8 +161,7 @@ class BrowserManager:
             # real window and nothing (e.g. the chat's Save button) is cut off. Everything else, the app
             # included, keeps the fixed size.
             screen = {"no_viewport": True} if self._fit_window else {"viewport": {"width": 1366, "height": 860}}
-            ctx = await self._pw.chromium.launch_persistent_context(
-                str(user_data_dir),
+            options = dict(
                 channel="chrome",
                 # Playwright turns Chrome's sandbox off unless asked; the robots open arbitrary company sites.
                 chromium_sandbox=True,
@@ -125,6 +179,13 @@ class BrowserManager:
                     "--disable-component-extensions-with-background-pages",
                 ],
             )
+            try:
+                ctx = await self._pw.chromium.launch_persistent_context(str(user_data_dir), **options)
+            except PlaywrightError:
+                # A Chrome that outlived its scan still holds this folder and would block every launch from now on.
+                if not await self._end_stray(portal):
+                    raise
+                ctx = await self._pw.chromium.launch_persistent_context(str(user_data_dir), **options)
             # Forget the context when its window is closed or Chrome dies, so the next
             # call relaunches instead of handing out a dead context.
             ctx.on("close", lambda _: self._forget(portal, ctx))
@@ -136,6 +197,16 @@ class BrowserManager:
                 self._hiding.add(task)  # keep a reference until it finishes
                 task.add_done_callback(self._hiding.discard)
             return ctx
+
+    async def _end_stray(self, portal: str) -> bool:
+        try:
+            ended = await asyncio.to_thread(end_stray_chrome, self._data_dir / "browser" / portal)
+        except Exception as e:
+            log.warning("could not look for a leftover %s Chrome (%s)", portal, type(e).__name__)
+            return False
+        if ended:
+            log.warning("closed a leftover %s Chrome that blocked new ones", portal)
+        return ended
 
     async def show(self, portal: str) -> bool:
         """Bring the portal's own Chrome window into view on the Mac (it hides itself after launch)."""
@@ -185,8 +256,11 @@ class BrowserManager:
             return
         try:
             await asyncio.wait_for(ctx.close(), timeout=close_timeout)
-        except Exception:
-            pass
+        except Exception as e:  # e.g. the Mac fell asleep meanwhile: that Chrome would block the next launch
+            log.warning("the %s Chrome did not close (%s)", portal, type(e).__name__)
+            async with self._lock:
+                if portal not in self._contexts:
+                    await self._end_stray(portal)
 
     async def close(self) -> None:
         async with self._lock:

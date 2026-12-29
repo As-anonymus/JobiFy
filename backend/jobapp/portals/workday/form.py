@@ -881,6 +881,16 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
                 await driver.remove_pill(a.field, a.old)
                 await delay()
             label, chosen, options = await _look_up(driver, a, text, bank, delay)
+            if not (label or chosen) and (part := _first_part(a)):
+                await delay()
+                shorter = replace(a, value=part)
+                label, chosen, more = await _look_up(driver, shorter, text, bank, delay)
+                if label and norm(label) != norm(part):  # only exactly that: nothing near a near match
+                    label = None
+                if label or chosen:
+                    a = shorter
+                else:
+                    options = options or more
             if label and a.old:
                 await delay()
                 await driver.choose_prompt(a.field, a.value, label)
@@ -917,6 +927,20 @@ async def fill_step(page, step: StepView, bank: AnswerBank, delay: Delay, *, com
     except (FillError, PlaywrightError) as e:
         return FillOutcome(tuple(filled), (), _reason(e))
     return FillOutcome(tuple(filled), (), None, reread=any(is_current_job_box(a.field) for a in ready))
+
+
+def _is_history(f: FieldView) -> bool:
+    """A field of one job or school in My Experience."""
+    return f.automation_id.startswith(("education-", "workExperience-"))
+
+
+def _first_part(a: _Action) -> str:
+    """"Computer Science and Engineering" → "Computer Science": what a list without the full name of a field of
+    study may have. "" for anything else, and when only one word would be left ("Electronics and …")."""
+    if not a.question or field_key(a.field) != "fieldOfStudy":
+        return ""
+    part = re.split(r"\s+(?:and|with)\s+|\s*[&,(/]\s*", a.value.strip(), maxsplit=1, flags=re.I)[0].strip()
+    return part if part != a.value.strip() and len(part.split()) > 1 else ""
 
 
 async def _look_up(driver, a: _Action, text: str, bank: AnswerBank, delay: Delay) -> tuple[str | None, bool, tuple[str, ...]]:
@@ -1257,15 +1281,21 @@ class PlaywrightStepDriver:
                 return True
             if not await popup.count() or await popup.get_attribute(S.PROMPT_BUSY_ATTR) == "true":
                 return False
-            title = popup.locator(S.PROMPT_TITLE)
-            return await title.count() > 0 and (await title.first.inner_text()).strip() == S.PROMPT_RESULTS_TITLE
+            return await self._list_title(popup) in (S.PROMPT_RESULTS_TITLE, S.PROMPT_NO_MATCH_TITLE)
         await _poll(results, PROMPT_TIMEOUT_S)  # no "Search Results" header in time: use what is listed
         new = [p for p in await self._pills(container) if p not in before]
         if new:
             return container, box, popup, (), new[0]
+        if _is_history(f) and await self._list_title(popup) == S.PROMPT_NO_MATCH_TITLE:
+            return container, box, popup, (), None  # what is listed under it are not results
         labels = await popup.locator(S.PROMPT_OPTION).evaluate_all(
             "els => els.map(e => (e.getAttribute('data-automation-label') || e.textContent).trim())")
         return container, box, popup, tuple(x for x in labels if x), None
+
+    @staticmethod
+    async def _list_title(popup) -> str:
+        title = popup.locator(S.PROMPT_TITLE)
+        return (await title.first.inner_text()).strip() if await title.count() else ""
 
     async def _click_outside(self) -> bool:
         """Click a page heading that nothing covers (Workday lists close on a click outside them).
