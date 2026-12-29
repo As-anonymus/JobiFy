@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.28.4] - 2026-12-30
+
+### Fixed
+- JobiFy's own Chrome windows no longer stay open with a blank page: a site's Chrome is closed after 5 minutes without
+  work, and opened again for its next scan or application.
+- Mac: those windows stay hidden while a scan or application runs; opening a job's page used to bring them back. A window
+  you use for Take over or signing in stays in view until you are done.
+
 ## [1.28.3] - 2026-12-29
 
 ### Fixed
