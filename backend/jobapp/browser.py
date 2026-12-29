@@ -12,7 +12,9 @@ from pathlib import Path
 from playwright.async_api import Browser, BrowserContext, Error as PlaywrightError, Page, Playwright, async_playwright
 
 CLOSE_TIMEOUT_SECONDS = 10
-HIDE_DELAYS_S = (1.0, 2.0)  # hide after the launch window appears, and once more in case it came up late
+LAUNCH_HIDE_SECONDS = 4.0  # from before the launch until its window has settled
+TAB_HIDE_SECONDS = 1.5  # macOS shows a hidden Chrome again when a tab opens in it
+IDLE_CLOSE_SECONDS = 5 * 60  # a Chrome with no job open for this long is closed; the next job opens it again
 STRAY_EXIT_SECONDS = 8  # a leftover Chrome gets this long to save and quit before it is ended
 log = logging.getLogger(__name__)
 
@@ -82,8 +84,10 @@ def hide_chrome(user_data_dir: Path) -> bool:
     for line in out.splitlines():
         pid, _, cmd = line.strip().partition(" ")
         if _runs_on(cmd, user_data_dir) and pid.isdigit():
-            script = (f'ObjC.import("AppKit"); var a = $.NSRunningApplication'
-                      f'.runningApplicationWithProcessIdentifier({int(pid)}); if (a) a.hide;')
+            # For a moment, not once: the window may be on its way back.
+            script = (f'ObjC.import("AppKit"); var end = Date.now() + 400; while (Date.now() < end) {{ '
+                      f'var a = $.NSRunningApplication.runningApplicationWithProcessIdentifier({int(pid)}); '
+                      f'if (!a.isNil() && !a.hidden) a.hide; $.NSThread.sleepForTimeInterval(0.03); }}')
             subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, timeout=5)
             return True
     return False
@@ -147,10 +151,14 @@ class BrowserManager:
         self._contexts: dict[str, BrowserContext] = {}
         self._lock = asyncio.Lock()
         self._render: Browser | None = None
-        self._hiding: set[asyncio.Task] = set()
+        self._hiding: dict[str, asyncio.Task] = {}
+        self._shown: set[str] = set()  # windows the owner is working in: never hidden, never closed as idle
+        self._used: dict[str, float] = {}  # portal -> when its Chrome was last asked for or a tab opened or closed
+        self._idle: dict[str, asyncio.Task] = {}
 
     async def context(self, portal: str) -> BrowserContext:
         async with self._lock:
+            self._used[portal] = time.monotonic()
             if portal in self._contexts:
                 return self._contexts[portal]
             if self._pw is None:
@@ -179,6 +187,8 @@ class BrowserManager:
                     "--disable-component-extensions-with-background-pages",
                 ],
             )
+            self._shown.discard(portal)
+            self._keep_hidden(portal, LAUNCH_HIDE_SECONDS)
             try:
                 ctx = await self._pw.chromium.launch_persistent_context(str(user_data_dir), **options)
             except PlaywrightError:
@@ -190,12 +200,9 @@ class BrowserManager:
             # call relaunches instead of handing out a dead context.
             ctx.on("close", lambda _: self._forget(portal, ctx))
             self._contexts[portal] = ctx
-            if not self._headless and not self._fit_window:
-                # macOS brings a newly launched Chrome to the front; the app's own windows go out of sight.
-                # Owner-driven tools (fit_window) stay visible.
-                task = asyncio.get_running_loop().create_task(self._hide_soon(portal, user_data_dir))
-                self._hiding.add(task)  # keep a reference until it finishes
-                task.add_done_callback(self._hiding.discard)
+            if not self._fit_window:  # the owner's own tools stay open and visible
+                ctx.on("page", lambda page: self._tab_opened(portal, ctx, page))
+                self._idle[portal] = asyncio.create_task(self._close_when_idle(portal, ctx))
             return ctx
 
     async def _end_stray(self, portal: str) -> bool:
@@ -208,10 +215,73 @@ class BrowserManager:
             log.warning("closed a leftover %s Chrome that blocked new ones", portal)
         return ended
 
+    @staticmethod
+    def _tabs(ctx: BrowserContext) -> list[Page]:
+        return [p for p in getattr(ctx, "pages", []) if not p.is_closed()]
+
+    def _in_use(self, ctx: BrowserContext) -> bool:
+        """A job or the owner has a page open, beside the blank first tab."""
+        tabs = self._tabs(ctx)
+        return len(tabs) > 1 or any(p.url not in ("", "about:blank") for p in tabs)
+
+    def _tab_opened(self, portal: str, ctx: BrowserContext, page: Page) -> None:
+        self._used[portal] = time.monotonic()
+        page.on("close", lambda _: self._tab_closed(portal, ctx))
+        self._keep_hidden(portal, TAB_HIDE_SECONDS)
+
+    def _tab_closed(self, portal: str, ctx: BrowserContext) -> None:
+        self._used[portal] = time.monotonic()
+        if portal in self._shown and self._contexts.get(portal) is ctx and not self._in_use(ctx):
+            self._shown.discard(portal)  # the owner is done with it
+            self._keep_hidden(portal, TAB_HIDE_SECONDS)
+
+    def _keep_hidden(self, portal: str, seconds: float) -> None:
+        """Keep this Chrome out of sight for the next moments (macOS only; elsewhere there is no hiding)."""
+        if self._headless or self._fit_window or portal in self._shown or sys.platform != "darwin":
+            return
+        old = self._hiding.get(portal)
+        if old is not None and not old.done():
+            old.cancel()
+        self._hiding[portal] = asyncio.create_task(self._hide_for(portal, seconds))
+
+    async def _hide_for(self, portal: str, seconds: float) -> None:
+        until = time.monotonic() + seconds
+        try:
+            while time.monotonic() < until and portal not in self._shown:
+                if not await asyncio.to_thread(hide_chrome, self._data_dir / "browser" / portal):
+                    await asyncio.sleep(0.05)  # not started yet
+        except Exception as e:
+            log.warning("could not hide the %s Chrome window (%s)", portal, type(e).__name__)
+
+    async def _close_when_idle(self, portal: str, ctx: BrowserContext) -> None:
+        while True:
+            await asyncio.sleep(max(self._used[portal] + IDLE_CLOSE_SECONDS - time.monotonic(), 0.01))
+            async with self._lock:
+                if self._contexts.get(portal) is not ctx:
+                    return
+                if self._in_use(ctx):
+                    self._used[portal] = time.monotonic()
+                    continue
+                if time.monotonic() - self._used[portal] < IDLE_CLOSE_SECONDS:
+                    continue
+                del self._contexts[portal]  # the lock is held until it is gone: the next one uses the same folder
+                self._shown.discard(portal)
+                try:
+                    await asyncio.wait_for(ctx.close(), timeout=CLOSE_TIMEOUT_SECONDS)
+                    log.info("closed the idle %s Chrome", portal)
+                except Exception as e:
+                    log.warning("the idle %s Chrome did not close (%s)", portal, type(e).__name__)
+                    await self._end_stray(portal)
+                return
+
     async def show(self, portal: str) -> bool:
-        """Bring the portal's own Chrome window into view on the Mac (it hides itself after launch)."""
+        """Bring the portal's own Chrome window into view on the Mac, until the owner's page in it is closed."""
         if self._headless:
             return False
+        self._shown.add(portal)
+        hiding = self._hiding.get(portal)
+        if hiding is not None:
+            await asyncio.wait({hiding}, timeout=3)  # it stops by itself now, so it can't hide the window after this
         try:
             return await asyncio.to_thread(show_chrome, self._data_dir / "browser" / portal)
         except Exception as e:
@@ -222,17 +292,8 @@ class BrowserManager:
         """Put the portal's Chrome window out of sight again after `show`."""
         if self._headless:
             return False
+        self._shown.discard(portal)
         return await asyncio.to_thread(hide_chrome, self._data_dir / "browser" / portal)
-
-    @staticmethod
-    async def _hide_soon(portal: str, user_data_dir: Path) -> None:
-        try:
-            for delay in HIDE_DELAYS_S:
-                await asyncio.sleep(delay)
-                found = await asyncio.to_thread(hide_chrome, user_data_dir)
-            log.info("hid the %s Chrome window: %s", portal, found)
-        except Exception as e:
-            log.warning("could not hide the %s Chrome window (%s)", portal, type(e).__name__)
 
     async def render_browser(self) -> Browser:
         """A headless Chrome with no profile, for rendering resume PDFs (separate from every portal context)."""
@@ -247,6 +308,7 @@ class BrowserManager:
     def _forget(self, portal: str, ctx: BrowserContext) -> None:
         if self._contexts.get(portal) is ctx:
             del self._contexts[portal]
+            self._shown.discard(portal)
 
     async def drop(self, portal: str, close_timeout: float = CLOSE_TIMEOUT_SECONDS) -> None:
         """Forget the portal's context and try to close it (e.g. after a hung scan)."""
@@ -264,6 +326,8 @@ class BrowserManager:
 
     async def close(self) -> None:
         async with self._lock:
+            for task in (*self._idle.values(), *self._hiding.values()):
+                task.cancel()
             contexts, pw, render = list(self._contexts.values()), self._pw, self._render
             self._render = None
             self._contexts.clear()
